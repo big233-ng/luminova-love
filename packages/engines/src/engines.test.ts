@@ -16,6 +16,10 @@ test('parseMediaUrl accepts supported public embeds and rejects unsafe protocols
   assert.equal(directVideo?.kind, 'mp4');
   assert.equal(directVideo?.supportsSync, true);
 
+  const hlsStream = parseMediaUrl('https://cdn.example.com/live.m3u8');
+  assert.equal(hlsStream?.kind, 'hls');
+  assert.equal(hlsStream?.supportsSync, true);
+
   assert.equal(parseMediaUrl('javascript:alert(1)'), null);
 });
 
