@@ -312,4 +312,3 @@ ALTER TABLE "BillingCheckout" ADD CONSTRAINT "BillingCheckout_roomId_fkey" FOREI
 
 -- AddForeignKey
 ALTER TABLE "BillingCheckout" ADD CONSTRAINT "BillingCheckout_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
