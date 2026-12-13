@@ -76,6 +76,8 @@ EXPO_PUBLIC_SERVER_URL=http://192.168.1.10:4000 npm run start -w @luminova/mobil
 | `CLIENT_ORIGIN` | `http://localhost:3000` | Allowed browser origin (CORS) |
 | `NEXT_PUBLIC_SERVER_URL` | `http://localhost:4000` | Web app's socket server |
 | `EXPO_PUBLIC_SERVER_URL` | `http://localhost:4000` | Mobile app's socket server |
+| `DATABASE_URL` | unset | Supabase transaction pooler URL; enables Prisma/Postgres |
+| `DIRECT_URL` | unset | Supabase direct/session URL for Prisma migrations |
 
 ---
 
@@ -143,6 +145,7 @@ romantic gradients. All tokens live in `packages/tokens`:
 - `docs/API.md` — REST endpoints
 - `docs/SOCKET_EVENTS.md` — every realtime event and payload
 - `docs/WAVES.md` — the complete 70-wave implementation and provider boundaries
+- `docs/SUPABASE.md` — shared Supabase/Postgres setup for web and Android
 
 ---
 
