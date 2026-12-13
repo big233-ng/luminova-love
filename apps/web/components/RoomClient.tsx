@@ -1,0 +1,636 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { useRouter, useSearchParams } from 'next/navigation';
+import type {
+  ActivityType,
+  Character,
+  ChatMessage,
+  InteractionAction,
+  MovieSyncState,
+  MusicState,
+  DrawingStroke,
+  TimelineEntry,
+  WorldState,
+  MediaCategory,
+  MediaType,
+  GameState,
+  User,
+  WaveId,
+  WaveState,
+} from '@luminova/types';
+import { getSocket, loadSession, request, type SessionUser } from '@/lib/socket';
+import { Events } from '@/lib/events';
+import type { CharacterUpdate, RoomState } from '@/lib/types';
+import { GlassPanel } from '@luminova/ui';
+import { playSfx } from '@luminova/engines';
+import { ActivityBar } from './ActivityBar';
+import { CharacterStage } from './CharacterStage';
+import { ChatPanel } from './ChatPanel';
+import { DrawingPanel } from './DrawingPanel';
+import { GamesPanel } from './GamesPanel';
+import { MovieStage } from './MovieStage';
+import { MusicPanel } from './MusicPanel';
+import { TimelinePanel } from './TimelinePanel';
+import { WorldPanel } from './WorldPanel';
+import { WavesPanel } from './WavesPanel';
+
+const emptyRoom: RoomState = {
+  room: null,
+  messages: [],
+  timeline: [],
+  movie: null,
+  music: null,
+  drawing: [],
+  world: null,
+  game: null,
+  waves: [],
+  members: [],
+};
+
+interface SocketResponse<T = unknown> {
+  ok: boolean;
+  error?: string;
+  [key: string]: unknown;
+}
+
+export default function RoomClient({ roomCode }: { roomCode: string }) {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const token = searchParams.get('token') ?? '';
+
+  const [session, setSession] = useState<SessionUser | null>(null);
+  const [state, setState] = useState<RoomState>(emptyRoom);
+  const [ready, setReady] = useState(false);
+  const [error, setError] = useState('');
+  const [activity, setActivity] = useState<ActivityType>('movie');
+  const [selectedGame, setSelectedGame] = useState('glow-sync');
+  const [partnerTyping, setPartnerTyping] = useState(false);
+  const [online, setOnline] = useState<Record<string, boolean>>({});
+  const [animations, setAnimations] = useState<Record<string, CharacterUpdate>>({});
+  const [reactions, setReactions] = useState<{ id: number; emoji: string }[]>([]);
+  const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState('');
+  const roomIdRef = useRef<string>('');
+  const lastInteractionRef = useRef(0);
+
+  useEffect(() => {
+    let disposed = false;
+    const stored = loadSession();
+    if (!stored) {
+      router.replace('/');
+      return;
+    }
+    setSession(stored);
+
+    const socket = getSocket();
+    
+    const connectAndJoin = async () => {
+      try {
+        if (!socket.connected) {
+          await new Promise<void>((resolve, reject) => {
+            const timeout = setTimeout(() => reject(new Error('Connection timeout')), 10000);
+            socket.once('connect', () => {
+              clearTimeout(timeout);
+              resolve();
+            });
+          });
+        }
+        if (disposed) return;
+
+        const resumed = await request<{ ok: boolean; user?: SessionUser; error?: string }>(Events.RESUME, {
+          userId: stored.id,
+        });
+        
+        if (!resumed.ok) {
+          const identified = await request<{ ok: boolean; user?: SessionUser; error?: string }>(
+            Events.IDENTIFY, 
+            { name: stored.name, character: stored.character }
+          );
+          if (!identified.ok || !identified.user) {
+            setError('Could not establish session. Please refresh.');
+            return;
+          }
+        }
+        
+        const joined = await request<SocketResponse & RoomState>(Events.ROOM_JOIN, {
+          code: roomCode,
+          token,
+        });
+        
+        if (disposed) return;
+        if (!joined.ok) {
+          setError(joined.error ?? 'This invite did not work.');
+          return;
+        }
+        
+        if (!joined.room) {
+          setError('Room data not received.');
+          return;
+        }
+        
+        roomIdRef.current = joined.room.id;
+        setState({
+          room: joined.room,
+          messages: joined.messages ?? [],
+          timeline: joined.timeline ?? [],
+          movie: joined.movie ?? null,
+          music: joined.music ?? null,
+          drawing: joined.drawing ?? [],
+          world: joined.world ?? null,
+          game: joined.game ?? null,
+          waves: joined.waves ?? [],
+          members: joined.members ?? [],
+        });
+        setActivity((joined.room.activity as ActivityType) ?? 'movie');
+        setOnline(Object.fromEntries((joined.members ?? []).map((u) => [u.id, true])));
+        setReady(true);
+      } catch (err) {
+        if (!disposed) {
+          setError(err instanceof Error ? err.message : 'Connection failed');
+        }
+      }
+    };
+    
+    void connectAndJoin();
+
+    const onChat = (message: ChatMessage) =>
+      setState((prev) => ({ ...prev, messages: [...prev.messages, message] }));
+
+    const onChatReaction = (payload: { messageId: string; reactions: Record<string, number> }) =>
+      setState((prev) => ({
+        ...prev,
+        messages: prev.messages.map((message) =>
+          message.id === payload.messageId ? { ...message, reactions: payload.reactions } : message,
+        ),
+      }));
+      
+    const onTyping = (payload: { userId: string; typing: boolean }) => {
+      if (payload.userId !== stored.id) setPartnerTyping(payload.typing);
+    };
+    
+    const onCharacter = (update: CharacterUpdate) => {
+      void playSfx(update.event.expression.sfx);
+      setAnimations((prev) => ({ ...prev, [update.userId]: update }));
+      const tint = update.world?.tint;
+      if (tint) {
+        setState((prev) => ({
+          ...prev,
+          world: prev.world ? { ...prev.world, tint } : prev.world,
+        }));
+      }
+    };
+    
+    const onPresence = (payload: { userId: string; online: boolean }) =>
+      setOnline((prev) => ({ ...prev, [payload.userId]: payload.online }));
+      
+    const onMovie = (movie: MovieSyncState) => setState((prev) => ({ ...prev, movie }));
+
+    const onMusic = (music: MusicState) => setState((prev) => ({ ...prev, music }));
+    
+    const onMediaLoaded = (payload: { state: MovieSyncState }) => {
+      setState((prev) => ({ ...prev, movie: payload.state }));
+    };
+    
+    const onReaction = (payload: { emoji: string }) => {
+      setReactions((prev) => [...prev, { id: Date.now() + Math.random(), emoji: payload.emoji }]);
+    };
+    
+    const onTimeline = (entry: TimelineEntry) =>
+      setState((prev) => ({ ...prev, timeline: [...prev.timeline, entry] }));
+      
+    const onWorld = (world: WorldState) => setState((prev) => ({ ...prev, world }));
+    
+    const onGame = (game: GameState) =>
+      setState((prev) => ({ ...prev, game }));
+
+    const onDrawingStroke = (stroke: DrawingStroke) =>
+      setState((prev) => ({
+        ...prev,
+        drawing: prev.drawing.some((item) => item.id === stroke.id)
+          ? prev.drawing
+          : [...prev.drawing, stroke],
+      }));
+
+    const onDrawingClear = () => setState((prev) => ({ ...prev, drawing: [] }));
+
+    const onActivity = (payload: { activity: ActivityType }) => setActivity(payload.activity);
+
+    const onWaveState = (wave: WaveState) =>
+      setState((prev) => ({
+        ...prev,
+        waves: prev.waves.some((item) => item.waveId === wave.waveId)
+          ? prev.waves.map((item) => item.waveId === wave.waveId ? wave : item)
+          : [...prev.waves, wave],
+      }));
+      
+    const onMemberJoined = (user: User) =>
+      setState((prev) => ({
+        ...prev,
+        members: prev.members.some((m) => m.id === user.id)
+          ? prev.members
+          : [...prev.members, user],
+      }));
+      
+    const onMemberLeft = (payload: { userId: string }) =>
+      setState((prev) => ({ ...prev, members: prev.members.filter((m) => m.id !== payload.userId) }));
+
+    socket.on(Events.ROOM_MEMBER_JOINED, onMemberJoined);
+    socket.on(Events.ROOM_MEMBER_LEFT, onMemberLeft);
+    socket.on(Events.CHAT_NEW, onChat);
+    socket.on(Events.CHAT_REACTION_UPDATE, onChatReaction);
+    socket.on(Events.CHAT_TYPING, onTyping);
+    socket.on(Events.CHARACTER_UPDATE, onCharacter);
+    socket.on(Events.PRESENCE_UPDATE, onPresence);
+    socket.on(Events.MOVIE_STATE, onMovie);
+    socket.on(Events.MUSIC_STATE, onMusic);
+    socket.on(Events.MEDIA_LOADED, onMediaLoaded);
+    socket.on(Events.REACTION_NEW, onReaction);
+    socket.on(Events.TIMELINE_NEW, onTimeline);
+    socket.on(Events.WORLD_STATE, onWorld);
+    socket.on(Events.GAME_STATE, onGame);
+    socket.on(Events.DRAWING_STROKE, onDrawingStroke);
+    socket.on(Events.DRAWING_CLEAR, onDrawingClear);
+    socket.on(Events.ROOM_ACTIVITY_UPDATE, onActivity);
+    socket.on(Events.WAVE_STATE, onWaveState);
+
+    const heartbeat = setInterval(() => {
+      if (roomIdRef.current) socket.emit(Events.PRESENCE_HEARTBEAT, { roomId: roomIdRef.current });
+    }, 5000);
+
+    return () => {
+      disposed = true;
+      clearInterval(heartbeat);
+      socket.off(Events.ROOM_MEMBER_JOINED, onMemberJoined);
+      socket.off(Events.ROOM_MEMBER_LEFT, onMemberLeft);
+      socket.off(Events.CHAT_NEW, onChat);
+      socket.off(Events.CHAT_REACTION_UPDATE, onChatReaction);
+      socket.off(Events.CHAT_TYPING, onTyping);
+      socket.off(Events.CHARACTER_UPDATE, onCharacter);
+      socket.off(Events.PRESENCE_UPDATE, onPresence);
+      socket.off(Events.MOVIE_STATE, onMovie);
+      socket.off(Events.MUSIC_STATE, onMusic);
+      socket.off(Events.MEDIA_LOADED, onMediaLoaded);
+      socket.off(Events.REACTION_NEW, onReaction);
+      socket.off(Events.TIMELINE_NEW, onTimeline);
+      socket.off(Events.WORLD_STATE, onWorld);
+      socket.off(Events.GAME_STATE, onGame);
+      socket.off(Events.DRAWING_STROKE, onDrawingStroke);
+      socket.off(Events.DRAWING_CLEAR, onDrawingClear);
+      socket.off(Events.ROOM_ACTIVITY_UPDATE, onActivity);
+      socket.off(Events.WAVE_STATE, onWaveState);
+    };
+  }, [roomCode, token, router]);
+
+  const emitAction = useCallback((action: InteractionAction) => {
+    if (!roomIdRef.current || !session) return;
+    getSocket().emit(Events.INTERACTION, {
+      roomId: roomIdRef.current,
+      action,
+      stylePack: session.character.stylePack,
+    });
+  }, [session]);
+
+  // Global taps/scrolls mirror the couple's real interactions into cute animations.
+  useEffect(() => {
+    const onPointer = () => {
+      const now = Date.now();
+      if (now - lastInteractionRef.current < 500) return;
+      lastInteractionRef.current = now;
+      emitAction('TAP');
+    };
+    const onScroll = () => {
+      const now = Date.now();
+      if (now - lastInteractionRef.current < 900) return;
+      lastInteractionRef.current = now;
+      emitAction('SCROLL');
+    };
+    window.addEventListener('pointerdown', onPointer);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', onPointer);
+      window.removeEventListener('scroll', onScroll);
+    };
+  }, [emitAction]);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setReactions((prev) => prev.filter((r) => Date.now() - r.id < 1600));
+    }, 600);
+    return () => clearInterval(timer);
+  }, []);
+
+  const partner = useMemo(() => {
+    if (!session) return null;
+    return state.members.find((member) => member.id !== session.id) ?? null;
+  }, [state.members, session]);
+
+  const partnerCharacter: Character = partner?.character ?? {
+    id: 'waiting',
+    userId: 'waiting',
+    name: 'Waiting for you…',
+    skinTone: '#E8B58F',
+    hairStyle: 'curly',
+    outfit: 'cozy-hoodie',
+    stylePack: 'cute',
+    accent: '#7B2CBF',
+  };
+
+  const sendMessage = useCallback((text: string, kind: 'text' | 'sticker') => {
+    if (!roomIdRef.current) return;
+    getSocket().emit(Events.CHAT_SEND, { roomId: roomIdRef.current, text, kind });
+    emitAction(text.includes('❤️') ? 'HEART_EMOJI' : 'TAP');
+  }, [emitAction]);
+
+  const syncMovie = useCallback((playing: boolean, time: number) => {
+    if (!roomIdRef.current) return;
+    getSocket().emit(Events.MOVIE_SYNC, { roomId: roomIdRef.current, playing, time });
+  }, []);
+
+  const loadMedia = useCallback((
+    url: string,
+    mediaType: MediaType,
+    category: MediaCategory,
+  ) => {
+    if (!roomIdRef.current) return;
+    getSocket().emit(Events.MEDIA_LOAD, {
+      roomId: roomIdRef.current,
+      url,
+      mode: activity === 'anime' ? 'anime' : 'movie',
+      mediaType,
+      category,
+      title: url,
+    });
+    emitAction('TAP');
+  }, [activity, emitAction]);
+
+  const loadMusic = useCallback((url: string, kind: 'audio' | 'youtube') => {
+    if (!roomIdRef.current) return;
+    getSocket().emit(Events.MUSIC_LOAD, { roomId: roomIdRef.current, url, kind });
+    emitAction('MUSIC_PLAY');
+  }, [emitAction]);
+
+  const syncMusic = useCallback((playing: boolean, time: number) => {
+    if (!roomIdRef.current) return;
+    getSocket().emit(Events.MUSIC_SYNC, { roomId: roomIdRef.current, playing, time });
+  }, []);
+
+  const copyInvite = useCallback(async () => {
+    if (!state.room) return;
+    const link = `${window.location.origin}/room/${state.room.code}?token=${state.room.inviteToken}`;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(link);
+      } else {
+        const input = document.createElement('textarea');
+        input.value = link;
+        input.style.position = 'fixed';
+        input.style.opacity = '0';
+        document.body.appendChild(input);
+        input.select();
+        const copiedSuccessfully = document.execCommand('copy');
+        input.remove();
+        if (!copiedSuccessfully) throw new Error('Clipboard unavailable');
+      }
+      setCopyError('');
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setCopyError('Could not copy automatically. Copy the room code and invite token below.');
+    }
+  }, [state.room]);
+
+  const updateWave = useCallback((waveId: WaveId, patch: Record<string, unknown>) => {
+    getSocket().emit(Events.WAVE_UPDATE, {
+      roomId: roomIdRef.current,
+      waveId,
+      patch,
+    });
+  }, []);
+
+  const checkout = useCallback(async (priceId: string) => {
+    if (!session || !state.room) {
+      return { ok: false, error: 'Room session is not ready.' };
+    }
+    const serverUrl = process.env.NEXT_PUBLIC_SERVER_URL ?? 'http://localhost:4000';
+    try {
+      const response = await fetch(`${serverUrl}/api/billing/checkout`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          priceId,
+          roomId: state.room.id,
+          userId: session.id,
+        }),
+      });
+      return await response.json() as {
+        ok: boolean;
+        url?: string;
+        error?: string;
+      };
+    } catch {
+      return { ok: false, error: 'Checkout service is unavailable.' };
+    }
+  }, [session, state.room]);
+
+  if (error) {
+    return (
+      <main className="flex min-h-screen items-center justify-center p-6">
+        <GlassPanel className="max-w-md text-center">
+          <p className="text-4xl">💔</p>
+          <h1 className="mt-3 text-xl font-semibold">We couldn't open that room</h1>
+          <p className="mt-2 text-sm text-white/60">{error}</p>
+          <button className="btn-primary mt-5" onClick={() => router.push('/')}>Back home</button>
+        </GlassPanel>
+      </main>
+    );
+  }
+
+  if (!ready || !session) {
+    return (
+      <main className="flex min-h-screen items-center justify-center">
+        <motion.div animate={{ scale: [1, 1.12, 1] }} transition={{ repeat: Infinity, duration: 1.4 }} className="text-6xl">
+          💗
+        </motion.div>
+      </main>
+    );
+  }
+
+  return (
+    <main className="relative mx-auto max-w-[1500px] px-4 py-5 sm:px-7">
+      <div className="pointer-events-none fixed inset-0 overflow-hidden">
+        <AnimatePresence>
+          {reactions.map((reaction) => (
+            <motion.span
+              key={reaction.id}
+              className="absolute bottom-20 left-1/2 text-5xl"
+              initial={{ y: 0, opacity: 1, scale: 0.6 }}
+              animate={{ y: -420, opacity: 0, scale: 1.5, x: (Math.random() - 0.5) * 180 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 1.6, ease: 'easeOut' }}
+            >
+              {reaction.emoji}
+            </motion.span>
+          ))}
+        </AnimatePresence>
+      </div>
+
+      <header className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="font-hand text-2xl text-white/70">our space</p>
+          <h1 className="font-heading text-2xl font-semibold">{state.room?.name}</h1>
+        </div>
+        <div className="flex items-center gap-2">
+          <button className="btn-ghost text-sm" onClick={copyInvite}>
+            {copied ? '✓ copied' : 'Copy invite link'}
+          </button>
+          <span className="rounded-full border border-white/15 bg-white/10 px-3 py-1.5 font-mono text-xs tracking-widest">
+            {state.room?.code}
+          </span>
+          <span className="text-xs text-white/50">{partner && online[partner.id] ? '● together' : '○ waiting'}</span>
+        </div>
+        {copyError && <p className="basis-full text-right text-xs text-[#FF8FAB]" role="alert">{copyError}</p>}
+      </header>
+
+      <ActivityBar active={activity} onChange={(next) => {
+        setActivity(next);
+        getSocket().emit(Events.ROOM_ACTIVITY, { roomId: roomIdRef.current, activity: next });
+        emitAction('TAP');
+      }} />
+
+      <div className="mt-4 grid gap-4 xl:grid-cols-[1fr_360px]">
+        <div className="min-w-0 space-y-4">
+          <CharacterStage
+            me={session.character}
+            partner={partnerCharacter}
+            partnerOnline={Boolean(partner && online[partner.id])}
+            partnerTyping={partnerTyping}
+            myUpdate={animations[session.id] ?? null}
+            partnerUpdate={partner ? animations[partner.id] ?? null : null}
+          />
+
+          <GlassPanel padded className="min-h-[440px]" id="activity-panel">
+            {activity === 'movie' || activity === 'anime' ? (
+              <MovieStage
+                mode={activity}
+                state={state.movie}
+                onSync={syncMovie}
+                onLoad={loadMedia}
+                onReaction={(emoji) => {
+                  getSocket().emit(Events.REACTION_SEND, { roomId: roomIdRef.current, emoji });
+                }}
+                onAction={emitAction}
+              />
+            ) : activity === 'music' ? (
+              <MusicPanel
+                state={state.music}
+                onLoad={loadMusic}
+                onSync={syncMusic}
+                onAction={emitAction}
+              />
+            ) : activity === 'drawing' ? (
+              <DrawingPanel
+                strokes={state.drawing}
+                onStroke={(stroke) => {
+                  getSocket().emit(Events.DRAWING_STROKE, { roomId: roomIdRef.current, stroke });
+                }}
+                onClear={() => {
+                  getSocket().emit(Events.DRAWING_CLEAR, { roomId: roomIdRef.current });
+                }}
+                onAction={emitAction}
+              />
+            ) : activity === 'games' ? (
+              <GamesPanel
+                game={state.game}
+                myId={session.id}
+                partnerId={partner?.id ?? null}
+                selected={selectedGame}
+                onSelect={(id) => { setSelectedGame(id); emitAction('TAP'); }}
+                onAction={emitAction}
+                onGameAction={(game, action) => {
+                  getSocket().emit(Events.GAME_ACTION, { roomId: roomIdRef.current, game, action });
+                }}
+              />
+            ) : activity === 'world' ? (
+              <WorldPanel
+                world={state.world}
+                onUpdate={(patch) => {
+                  getSocket().emit(Events.WORLD_UPDATE, { roomId: roomIdRef.current, patch });
+                }}
+                onAction={emitAction}
+              />
+            ) : activity === 'waves' ? (
+              <WavesPanel
+                waves={state.waves}
+                onUpdate={(waveId, patch) => {
+                  updateWave(waveId, patch);
+                }}
+                onAI={(prompt) =>
+                  request<{ ok: boolean; response?: { text?: string }; error?: string }>(
+                    Events.AI_REQUEST,
+                    { roomId: roomIdRef.current, prompt },
+                  )
+                }
+                onBiometric={(sample) => {
+                  getSocket().emit(Events.BIOMETRIC_SAMPLE, {
+                    roomId: roomIdRef.current,
+                    sample,
+                  });
+                }}
+                onCheckout={checkout}
+              />
+            ) : activity === 'characters' ? (
+              <div className="flex min-h-[400px] flex-col items-center justify-center gap-4 text-center">
+                <p className="font-hand text-4xl">two little versions of us ♡</p>
+                <p className="max-w-md text-white/60">
+                  Everything you do — typing, tapping, hearts, shy stickers — happens right here
+                  in your characters. They breathe, bounce and bloom with your real actions.
+                </p>
+                <div className="flex gap-3">
+                  {(['HEART_EMOJI', 'SHY_STICKER', 'LAUGH_EMOJI', 'MUSIC_PLAY'] as InteractionAction[]).map((action) => (
+                    <button key={action} className="btn-ghost text-sm" onClick={() => emitAction(action)}>
+                      {action.toLowerCase().replaceAll('_', ' ')}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="flex min-h-[400px] flex-col items-center justify-center gap-3 text-center">
+                <span className="text-6xl">💬</span>
+                <p className="font-hand text-3xl">just us</p>
+                <p className="max-w-sm text-white/60">Use the chat on the right. Your characters will act out every message.</p>
+              </div>
+            )}
+          </GlassPanel>
+        </div>
+
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-1">
+          <div className="min-h-[520px] xl:max-h-[620px]">
+            <ChatPanel
+              messages={state.messages}
+              myId={session.id}
+              typing={partnerTyping}
+              onSend={sendMessage}
+              onTyping={(typing) => {
+                getSocket().emit(Events.CHAT_TYPING, { roomId: roomIdRef.current, typing });
+              }}
+              onAction={emitAction}
+              onReact={(messageId, emoji) => {
+                getSocket().emit(Events.REACTION_SEND, {
+                  roomId: roomIdRef.current,
+                  messageId,
+                  emoji,
+                });
+                emitAction(emoji === '❤️' ? 'HEART_EMOJI' : 'TAP');
+              }}
+            />
+          </div>
+          <div className="min-h-[300px] xl:max-h-[320px]">
+            <TimelinePanel entries={state.timeline} />
+          </div>
+        </div>
+      </div>
+    </main>
+  );
+}

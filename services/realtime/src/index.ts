@@ -1,0 +1,1031 @@
+import { randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
+import cors from 'cors';
+import express from 'express';
+import { Server, type Socket } from 'socket.io';
+import {
+  acceptCommand,
+  createWatchInvite,
+  orchestrate,
+  parseMediaUrl,
+  sanitizeTime,
+} from '@luminova/engines';
+import type {
+  ActivityType,
+  BiometricSample,
+  Character,
+  DrawingStroke,
+  InteractionAction,
+  MediaCategory,
+  MediaType,
+  MusicState,
+  StylePackId,
+  WaveId,
+} from '@luminova/types';
+import { MEDIA_CATEGORIES, MEDIA_TYPES } from '@luminova/types';
+import { Events } from '@luminova/engines';
+import { db, flushPersistence, roomSnapshot } from './database';
+import {
+  addSubscription,
+  notifyAll,
+  pushConfigured,
+  removeSubscription,
+  webPushPublicKey,
+} from './push';
+import { askCompanion, CompanionProviderError } from './ai';
+import { BillingProviderError, createStripeCheckout } from './billing';
+
+const PORT = Number(process.env.PORT ?? 4000);
+const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN ?? 'http://localhost:3000';
+
+const app = express();
+app.use(cors({ origin: CLIENT_ORIGIN }));
+app.use(express.json({ limit: '1mb' }));
+
+const httpServer = createServer(app);
+const io = new Server(httpServer, {
+  cors: { origin: CLIENT_ORIGIN, methods: ['GET', 'POST'] },
+});
+
+// ---------------------------------------------------------------- REST -----
+app.get('/health', (_req, res) => {
+  res.json({ ok: true, service: 'luminova-realtime', at: Date.now() });
+});
+
+// ------------------------------------------------------------ push --------
+app.get('/api/push/config', (_req, res) => {
+  res.json({ enabled: pushConfigured(), publicKey: webPushPublicKey() });
+});
+
+app.post('/api/push/subscribe', async (req, res) => {
+  const { subscription, userId } = req.body as {
+    subscription?: { endpoint: string; keys: { p256dh: string; auth: string } };
+    userId?: string;
+  };
+  if (!subscription?.endpoint || !subscription.keys?.p256dh || !subscription.keys?.auth) {
+    res.status(400).json({ error: 'Invalid subscription' });
+    return;
+  }
+  await addSubscription({ ...subscription, kind: 'web', userId });
+  res.json({ ok: true });
+});
+
+app.post('/api/push/mobile', async (req, res) => {
+  const { token, userId } = req.body as { token?: string; userId?: string };
+  if (!token) {
+    res.status(400).json({ error: 'Missing push token' });
+    return;
+  }
+  await addSubscription({
+    endpoint: token,
+    keys: { p256dh: '', auth: '' },
+    kind: 'mobile',
+    userId,
+  });
+  res.json({ ok: true });
+});
+
+app.post('/api/push/unsubscribe', async (req, res) => {
+  const { endpoint } = req.body as { endpoint?: string };
+  if (endpoint) await removeSubscription(endpoint);
+  res.json({ ok: true });
+});
+
+app.post('/api/billing/checkout', async (req, res) => {
+  const { priceId, roomId, userId } = req.body as {
+    priceId?: string;
+    roomId?: string;
+    userId?: string;
+  };
+  if (!priceId || !roomId || !userId) {
+    res.status(400).json({ error: 'priceId, roomId and userId are required.' });
+    return;
+  }
+  const room = await db.findRoom(roomId);
+  if (!room || !room.members.includes(userId)) {
+    res.status(403).json({ error: 'User is not a member of this room.' });
+    return;
+  }
+  try {
+    const checkout = await createStripeCheckout(priceId, room.id, userId);
+    await db.addBillingCheckout({
+      id: randomUUID(),
+      sessionId: checkout.sessionId,
+      roomId: room.id,
+      userId,
+      priceId,
+      url: checkout.url,
+      status: 'pending',
+      createdAt: Date.now(),
+    });
+    res.json({ ok: true, ...checkout });
+  } catch (error) {
+    const message = error instanceof BillingProviderError
+      ? error.message
+      : 'Billing provider request failed.';
+    res.status(error instanceof BillingProviderError ? 503 : 502).json({ error: message });
+  }
+});
+
+app.post('/api/rooms', async (req, res) => {
+  const { name, ownerId, activity, season } = req.body as {
+    name?: string;
+    ownerId?: string;
+    activity?: ActivityType;
+    season?: 'winter' | 'spring' | 'summer' | 'autumn';
+  };
+  if (!ownerId || !await db.getUser(ownerId)) {
+    res.status(400).json({ error: 'Identify a user first (socket user:identify).' });
+    return;
+  }
+  const room = await db.createRoom({
+    name: name || 'Our room',
+    ownerId,
+    activity: validateActivity(activity),
+    season: validateSeason(season),
+  });
+  res.status(201).json({
+    room,
+    inviteUrl: `${CLIENT_ORIGIN}/room/${room.code}?token=${room.inviteToken}`,
+  });
+});
+
+app.get('/api/rooms/:code', async (req, res) => {
+  const room = await db.findRoom(req.params.code);
+  if (!room) {
+    res.status(404).json({ error: 'Room not found' });
+    return;
+  }
+  const { inviteToken: _inviteToken, ...publicRoom } = room;
+  res.json({ ...await roomSnapshot(room), room: publicRoom });
+});
+
+app.get('/api/rooms/:code/messages', async (req, res) => {
+  const room = await db.findRoom(req.params.code);
+  if (!room) {
+    res.status(404).json({ error: 'Room not found' });
+    return;
+  }
+  res.json({ messages: await db.messages(room.id) });
+});
+
+app.get('/api/rooms/:code/timeline', async (req, res) => {
+  const room = await db.findRoom(req.params.code);
+  if (!room) {
+    res.status(404).json({ error: 'Room not found' });
+    return;
+  }
+  res.json({ timeline: await db.timeline(room.id) });
+});
+
+// ------------------------------------------------------------- helpers -----
+interface SocketData {
+  userId?: string;
+}
+
+function userIdOf(socket: Socket): string | null {
+  return (socket.data as SocketData).userId ?? null;
+}
+
+async function requireUser(socket: Socket, ack?: (payload: unknown) => void) {
+  const id = userIdOf(socket);
+  if (!id) {
+    ack?.({ ok: false, error: 'Identify first.' });
+    return null;
+  }
+  const user = await db.getUser(id);
+  if (!user) {
+    ack?.({ ok: false, error: 'Unknown user.' });
+    return null;
+  }
+  return user;
+}
+
+async function resolveRoom(socket: Socket, roomId: string, ack?: (payload: unknown) => void) {
+  const room = await db.findRoom(roomId);
+  if (!room) {
+    ack?.({ ok: false, error: 'Room not found.' });
+    return null;
+  }
+  if (!socket.rooms.has(room.id)) {
+    ack?.({ ok: false, error: 'Join this room first.' });
+    return null;
+  }
+  return room;
+}
+
+function validateString(value: unknown, maxLength: number, defaultValue: string): string {
+  if (typeof value !== 'string') return defaultValue;
+  return value.trim().slice(0, maxLength) || defaultValue;
+}
+
+function validateBoolean(value: unknown): boolean {
+  return value === true;
+}
+
+function validateNumber(value: unknown, min: number, max: number, defaultValue: number): number {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return defaultValue;
+  return Math.max(min, Math.min(max, n));
+}
+
+function validateActivity(value: unknown): ActivityType {
+  const activities: ActivityType[] = [
+    'movie', 'anime', 'games', 'chat', 'world', 'characters', 'music', 'drawing', 'waves',
+  ];
+  return activities.includes(value as ActivityType) ? value as ActivityType : 'movie';
+}
+
+function validateWaveId(value: unknown): WaveId | null {
+  const id = Number(value);
+  return Number.isInteger(id) && id >= 1 && id <= 70 ? id as WaveId : null;
+}
+
+function validateWavePatch(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  if (JSON.stringify(value).length > 16384) return null;
+  return value as Record<string, unknown>;
+}
+
+function validateSeason(value: unknown): 'winter' | 'spring' | 'summer' | 'autumn' {
+  const seasons = ['winter', 'spring', 'summer', 'autumn'] as const;
+  return seasons.includes(value as (typeof seasons)[number])
+    ? value as (typeof seasons)[number]
+    : 'spring';
+}
+
+function validateMediaType(value: unknown): MediaType {
+  return MEDIA_TYPES.includes(value as MediaType) ? value as MediaType : 'movie';
+}
+
+function validateMediaCategory(value: unknown): MediaCategory {
+  return MEDIA_CATEGORIES.includes(value as MediaCategory)
+    ? value as MediaCategory
+    : 'other';
+}
+
+function validateInteraction(value: unknown): InteractionAction {
+  const actions: InteractionAction[] = [
+    'TAP', 'FAST_TAP', 'LONG_PRESS', 'HOLD', 'SWIPE', 'SCROLL', 'DRAG', 'PINCH', 'ZOOM',
+    'TEXTING', 'FAST_TYPING', 'PAUSE', 'DELETE', 'HEART_EMOJI', 'LAUGH_EMOJI', 'SHY_EMOJI',
+    'STICKER', 'MUSIC_PLAY', 'SLEEP_MODE', 'TRAVEL_UPDATE', 'WORLD_DECORATE', 'GAME_ACTION',
+    'INVESTING', 'SHY_STICKER', 'IDLE',
+  ];
+  return actions.includes(value as InteractionAction) ? value as InteractionAction : 'IDLE';
+}
+
+function validateStylePack(value: unknown): StylePackId {
+  return value === 'calm' || value === 'playful' ? value : 'cute';
+}
+
+// ------------------------------------------------------------- socket ------
+io.on('connection', (socket) => {
+  socket.on(Events.IDENTIFY, async (payload: { name?: string; character?: Character }, ack) => {
+    try {
+      const name = validateString(payload?.name, 40, 'Guest');
+      const character: Character = payload?.character ?? {
+        id: randomUUID(),
+        userId: '',
+        name,
+        skinTone: '#FFD9BE',
+        hairStyle: 'wave',
+        outfit: 'cozy-hoodie',
+        stylePack: 'cute',
+        accent: '#FF4D67',
+      };
+      const user = await db.createUser(name, character);
+      (socket.data as SocketData).userId = user.id;
+      await db.setPresence(user.id, { online: true, lastSeen: Date.now() });
+      ack?.({ ok: true, user });
+      socket.emit(Events.CONNECTED, { user });
+    } catch (error) {
+      ack?.({ ok: false, error: 'Failed to identify.' });
+      console.error('[identify] Error:', error);
+    }
+  });
+
+  socket.on(Events.RESUME, async (payload: { userId?: string }, ack) => {
+    try {
+      const userId = validateString(payload?.userId, 64, '');
+      const user = await db.getUser(userId);
+      if (!user) {
+        ack?.({ ok: false, error: 'Session expired. Please start again.' });
+        return;
+      }
+      (socket.data as SocketData).userId = user.id;
+      await db.setPresence(user.id, { online: true, lastSeen: Date.now() });
+      ack?.({ ok: true, user });
+      socket.emit(Events.CONNECTED, { user });
+    } catch (error) {
+      ack?.({ ok: false, error: 'Failed to resume session.' });
+      console.error('[resume] Error:', error);
+    }
+  });
+
+  socket.on(
+    Events.ROOM_CREATE,
+    async (payload: { name?: string; activity?: ActivityType; season?: 'winter' | 'spring' | 'summer' | 'autumn' }, ack) => {
+      try {
+        const user = await requireUser(socket, ack);
+        if (!user) return;
+        const room = await db.createRoom({
+          name: validateString(payload?.name, 60, 'Our room'),
+          ownerId: user.id,
+          activity: validateActivity(payload?.activity),
+          season: validateSeason(payload?.season),
+        });
+        socket.join(room.id);
+        ack?.({
+          ok: true,
+          ...await roomSnapshot(room),
+          inviteUrl: `${CLIENT_ORIGIN}/room/${room.code}?token=${room.inviteToken}`,
+        });
+        io.to(room.id).emit(Events.PRESENCE_UPDATE, { userId: user.id, online: true });
+      } catch (error) {
+        ack?.({ ok: false, error: 'Failed to create room.' });
+        console.error('[room:create] Error:', error);
+      }
+    },
+  );
+
+  socket.on(
+    Events.ROOM_JOIN,
+    async (payload: { code?: string; token?: string }, ack) => {
+      try {
+        const user = await requireUser(socket, ack);
+        if (!user) return;
+        const code = validateString(payload?.code, 12, '');
+        const token = validateString(payload?.token, 64, '');
+        const existingRoom = await db.findRoom(code);
+        if (existingRoom && !existingRoom.members.includes(user.id) && existingRoom.members.length >= 2) {
+          ack?.({ ok: false, error: 'This room already has two members.' });
+          return;
+        }
+        const room = await db.joinRoom(code, token, user.id);
+        if (!room) {
+          ack?.({ ok: false, error: 'Invalid invite code or token.' });
+          return;
+        }
+        socket.join(room.id);
+        await db.setPresence(user.id, { online: true, lastSeen: Date.now() });
+        ack?.({ ok: true, ...await roomSnapshot(room) });
+        socket.to(room.id).emit(Events.ROOM_MEMBER_JOINED, { user });
+        io.to(room.id).emit(Events.PRESENCE_UPDATE, { userId: user.id, online: true });
+      } catch (error) {
+        ack?.({ ok: false, error: 'Failed to join room.' });
+        console.error('[room:join] Error:', error);
+      }
+    },
+  );
+
+  socket.on(
+    Events.CHAT_SEND,
+    async (payload: { roomId?: string; text?: string; kind?: 'text' | 'sticker' }, ack) => {
+      try {
+        const user = await requireUser(socket, ack);
+        if (!user) return;
+        const roomId = validateString(payload?.roomId, 64, '');
+        const room = await resolveRoom(socket, roomId, ack);
+        if (!room) return;
+        const text = validateString(payload?.text, 2000, '');
+        if (!text) {
+          ack?.({ ok: false, error: 'Message cannot be empty.' });
+          return;
+        }
+        const message = await db.addMessage({
+          id: randomUUID(),
+          roomId: room.id,
+          senderId: user.id,
+          senderName: user.name,
+          text,
+          kind: payload?.kind === 'sticker' ? 'sticker' : 'text',
+          createdAt: Date.now(),
+          reactions: {},
+        });
+        await db.setPresence(user.id, { typing: false });
+        ack?.({ ok: true, message });
+        io.to(room.id).emit(Events.CHAT_NEW, message);
+        void notifyAll({
+          title: `${user.name} sent you something 💗`,
+          body: text.slice(0, 140),
+          url: `/room/${room.code}?token=${room.inviteToken}`,
+          tag: 'chat',
+        });
+      } catch (error) {
+        ack?.({ ok: false, error: 'Failed to send message.' });
+        console.error('[chat:send] Error:', error);
+      }
+    },
+  );
+
+  socket.on(Events.CHAT_TYPING, async (payload: { roomId?: string; typing?: boolean }) => {
+    try {
+      const user = await requireUser(socket);
+      if (!user) return;
+      const roomId = validateString(payload?.roomId, 64, '');
+      const room = await resolveRoom(socket, roomId);
+      if (!room) return;
+      await db.setPresence(user.id, { typing: validateBoolean(payload?.typing), lastSeen: Date.now() });
+      socket.to(room.id).emit(Events.CHAT_TYPING, { userId: user.id, typing: validateBoolean(payload?.typing) });
+    } catch (error) {
+      console.error('[chat:typing] Error:', error);
+    }
+  });
+
+  socket.on(
+    Events.MEDIA_LOAD,
+    async (
+      payload: {
+        roomId?: string;
+        url?: string;
+        mode?: 'movie' | 'anime';
+        mediaType?: MediaType;
+        category?: MediaCategory;
+        title?: string;
+      },
+      ack,
+    ) => {
+      try {
+        const user = await requireUser(socket, ack);
+        if (!user) return;
+        const roomId = validateString(payload?.roomId, 64, '');
+        const room = await resolveRoom(socket, roomId, ack);
+        if (!room) return;
+        const url = validateString(payload?.url, 2000, '');
+        const source = parseMediaUrl(url);
+        if (!source) {
+          ack?.({ ok: false, error: 'That link could not be parsed.' });
+          return;
+        }
+        await db.setActivity(room.id, payload?.mode === 'anime' ? 'anime' : 'movie');
+        const state = await db.setMovie(room.id, {
+          roomId: room.id,
+          url: source.embedUrl ?? url,
+          playing: false,
+          time: 0,
+          updatedAt: Date.now(),
+          updatedBy: user.id,
+          mediaType: validateMediaType(payload?.mediaType ?? payload?.mode),
+          category: validateMediaCategory(payload?.category),
+          title: validateString(payload?.title, 160, source.title),
+        });
+        await db.addTimeline({
+          id: randomUUID(),
+          roomId: room.id,
+          type: 'media',
+          label: `Added ${source.title}`,
+          createdAt: Date.now(),
+        });
+        ack?.({ ok: true, source, state });
+        io.to(room.id).emit(Events.MEDIA_LOADED, { source, state });
+      } catch (error) {
+        ack?.({ ok: false, error: 'Failed to load media.' });
+        console.error('[media:load] Error:', error);
+      }
+    },
+  );
+
+  socket.on(
+    Events.MOVIE_SYNC,
+    async (payload: { roomId?: string; playing?: boolean; time?: unknown }, ack) => {
+      try {
+        const user = await requireUser(socket, ack);
+        if (!user) return;
+        const roomId = validateString(payload?.roomId, 64, '');
+        const room = await resolveRoom(socket, roomId, ack);
+        if (!room) return;
+        const current = await db.movie(room.id);
+        const incoming = {
+          roomId: room.id,
+          url: current?.url ?? '',
+          mediaType: current?.mediaType ?? 'movie',
+          category: current?.category ?? 'other',
+          title: current?.title ?? '',
+          playing: validateBoolean(payload?.playing),
+          time: sanitizeTime(payload?.time),
+          updatedAt: Date.now(),
+          updatedBy: user.id,
+        };
+        const decision = acceptCommand(
+          current ?? { ...incoming, updatedAt: 0 },
+          incoming,
+        );
+        if (!decision.accepted) {
+          ack?.({ ok: true, state: current, note: 'Command superseded by newer sync.' });
+          return;
+        }
+        const state = await db.setMovie(room.id, {
+          ...decision.frame,
+          roomId: room.id,
+          url: current?.url ?? '',
+          mediaType: current?.mediaType ?? 'movie',
+          category: current?.category ?? 'other',
+          title: current?.title ?? '',
+        });
+        ack?.({ ok: true, state });
+        socket.to(room.id).emit(Events.MOVIE_STATE, state);
+      } catch (error) {
+        ack?.({ ok: false, error: 'Failed to sync playback.' });
+        console.error('[movie:sync] Error:', error);
+      }
+    },
+  );
+
+  socket.on(Events.MOVIE_REQUEST, async (payload: { roomId?: string }, ack) => {
+    try {
+      const roomId = validateString(payload?.roomId, 64, '');
+      const room = await resolveRoom(socket, roomId);
+      if (!room) return;
+      const state = await db.movie(room.id);
+      ack?.({ ok: true, state });
+      if (state) socket.emit(Events.MOVIE_STATE, state);
+    } catch (error) {
+      console.error('[movie:state:request] Error:', error);
+    }
+  });
+
+  socket.on(
+    Events.INTERACTION,
+    async (payload: { roomId?: string; action?: InteractionAction; stylePack?: StylePackId }, ack) => {
+      try {
+        const user = await requireUser(socket, ack);
+        if (!user) return;
+        const roomId = validateString(payload?.roomId, 64, '');
+        const room = await resolveRoom(socket, roomId, ack);
+        if (!room) return;
+        const action = validateInteraction(payload?.action);
+        const output = orchestrate(action, user.id, validateStylePack(payload?.stylePack));
+        const entry = await db.addTimeline({
+          id: randomUUID(),
+          roomId: room.id,
+          type: output.timelineType,
+          label: `${user.name} · ${action.toLowerCase().replaceAll('_', ' ')}`,
+          animation: output.event.animation,
+          particles: output.particles?.type,
+          createdAt: Date.now(),
+        });
+        const update = {
+          userId: user.id,
+          userName: user.name,
+          ...output,
+          entry,
+        };
+        ack?.({ ok: true, update });
+        io.to(room.id).emit(Events.CHARACTER_UPDATE, update);
+        io.to(room.id).emit(Events.TIMELINE_NEW, entry);
+      } catch (error) {
+        ack?.({ ok: false, error: 'Failed to process interaction.' });
+        console.error('[interaction:trigger] Error:', error);
+      }
+    },
+  );
+
+  socket.on(Events.REACTION_SEND, async (
+    payload: { roomId?: string; messageId?: string; emoji?: string },
+    ack,
+  ) => {
+    try {
+      const user = await requireUser(socket);
+      if (!user) return;
+      const roomId = validateString(payload?.roomId, 64, '');
+      const room = await resolveRoom(socket, roomId);
+      if (!room) return;
+      const emoji = validateString(payload?.emoji, 8, '❤️');
+      const allowedEmoji = ['❤️', '😂', '😮', '🥺', '🔥', '✨', '👏', '💗'];
+      if (!allowedEmoji.includes(emoji)) {
+        ack?.({ ok: false, error: 'Unsupported reaction.' });
+        return;
+      }
+      const messageId = validateString(payload.messageId, 64, '');
+      if (messageId) {
+        const message = await db.reactToMessage(room.id, messageId, emoji);
+        if (!message) {
+          ack?.({ ok: false, error: 'Message not found.' });
+          return;
+        }
+        io.to(room.id).emit(Events.CHAT_REACTION_UPDATE, {
+          messageId: message.id,
+          reactions: message.reactions,
+        });
+      }
+      io.to(room.id).emit(Events.REACTION_NEW, {
+        userId: user.id,
+        emoji,
+        at: Date.now(),
+      });
+      ack?.({ ok: true });
+    } catch (error) {
+      console.error('[reaction:send] Error:', error);
+    }
+  });
+
+  socket.on(Events.PRESENCE_HEARTBEAT, async (payload: { roomId?: string; typing?: boolean }) => {
+    try {
+      const user = await requireUser(socket);
+      if (!user) return;
+      const roomId = validateString(payload?.roomId, 64, '');
+      const room = await resolveRoom(socket, roomId);
+      if (!room) return;
+      const presence = await db.setPresence(user.id, {
+        online: true,
+        typing: validateBoolean(payload?.typing),
+        lastSeen: Date.now(),
+      });
+      io.to(room.id).emit(Events.PRESENCE_UPDATE, { userId: user.id, ...presence });
+    } catch (error) {
+      console.error('[presence:heartbeat] Error:', error);
+    }
+  });
+
+  socket.on(
+    Events.GAME_ACTION,
+    async (payload: {
+      roomId?: string;
+      game?: string;
+      action?: 'tap' | 'reset';
+      patch?: Record<string, unknown>;
+    }, ack) => {
+      try {
+        const user = await requireUser(socket, ack);
+        if (!user) return;
+        const roomId = validateString(payload?.roomId, 64, '');
+        const room = await resolveRoom(socket, roomId, ack);
+        if (!room) return;
+        const game = validateString(payload?.game, 32, 'glow-sync');
+        if (!['glow-sync', 'heart-link', 'tap-race'].includes(game)) {
+          ack?.({ ok: false, error: 'Unsupported game.' });
+          return;
+        }
+        if (!payload?.action) {
+          ack?.({ ok: false, error: 'A game action is required.' });
+          return;
+        }
+        const state = payload.action === 'reset'
+          ? await db.resetGame(room.id, game)
+          : await db.tapGame(room.id, game, user.id);
+        ack?.({ ok: true, state });
+        io.to(room.id).emit(Events.GAME_STATE, state);
+      } catch (error) {
+        ack?.({ ok: false, error: 'Failed to update game.' });
+        console.error('[game:action] Error:', error);
+      }
+    },
+  );
+
+  socket.on(
+    Events.ROOM_ACTIVITY,
+    async (payload: { roomId?: string; activity?: ActivityType }, ack) => {
+      try {
+        const user = await requireUser(socket, ack);
+        if (!user) return;
+        const roomId = validateString(payload?.roomId, 64, '');
+        const room = await resolveRoom(socket, roomId, ack);
+        if (!room) return;
+        const activity = validateActivity(payload?.activity);
+        await db.setActivity(room.id, activity);
+        ack?.({ ok: true, activity });
+        io.to(room.id).emit(Events.ROOM_ACTIVITY_UPDATE, { activity });
+      } catch (error) {
+        ack?.({ ok: false, error: 'Failed to change activity.' });
+        console.error('[room:activity] Error:', error);
+      }
+    },
+  );
+
+  socket.on(
+    Events.WAVE_UPDATE,
+    async (payload: { roomId?: string; waveId?: unknown; patch?: unknown }, ack) => {
+      try {
+        const user = await requireUser(socket, ack);
+        if (!user) return;
+        const roomId = validateString(payload?.roomId, 64, '');
+        const room = await resolveRoom(socket, roomId, ack);
+        if (!room) return;
+        const waveId = validateWaveId(payload?.waveId);
+        const patch = validateWavePatch(payload?.patch);
+        if (!waveId || !patch) {
+          ack?.({ ok: false, error: 'A valid wave ID and state patch are required.' });
+          return;
+        }
+        const state = await db.patchWave(room.id, waveId, patch, user.id);
+        ack?.({ ok: true, state });
+        io.to(room.id).emit(Events.WAVE_STATE, state);
+      } catch (error) {
+        ack?.({ ok: false, error: 'Failed to update Couple OS wave.' });
+        console.error('[wave:update] Error:', error);
+      }
+    },
+  );
+
+  socket.on(Events.WAVE_REQUEST, async (payload: { roomId?: string }, ack) => {
+    try {
+      const roomId = validateString(payload?.roomId, 64, '');
+      const room = await resolveRoom(socket, roomId);
+      if (!room) return;
+      ack?.({ ok: true, waves: await db.waves(room.id) });
+    } catch (error) {
+      console.error('[wave:state:request] Error:', error);
+    }
+  });
+
+  socket.on(
+    Events.AI_REQUEST,
+    (
+      payload: { roomId?: string; prompt?: string; context?: string[] },
+      ack,
+    ) => {
+      void (async () => {
+        try {
+          const user = await requireUser(socket, ack);
+          if (!user) return;
+          const roomId = validateString(payload?.roomId, 64, '');
+          const room = await resolveRoom(socket, roomId, ack);
+          if (!room) return;
+          const prompt = validateString(payload?.prompt, 1000, '');
+          if (!prompt) {
+            ack?.({ ok: false, error: 'A companion prompt is required.' });
+            return;
+          }
+          const context = Array.isArray(payload?.context)
+            ? payload.context.slice(0, 12).map((item) => validateString(item, 500, ''))
+            : [];
+          const response = await askCompanion(prompt, context);
+          await db.addAiResponse({
+            id: randomUUID(),
+            roomId: room.id,
+            userId: user.id,
+            prompt,
+            response: {
+              text: response.text,
+              createdAt: response.createdAt,
+            },
+            model: response.model,
+            provider: response.provider,
+            createdAt: response.createdAt,
+          });
+          await db.patchWave(room.id, 15, { response }, user.id);
+          await db.patchWave(room.id, 70, { response }, user.id);
+          ack?.({ ok: true, response });
+          io.to(room.id).emit(Events.AI_RESPONSE, {
+            userId: user.id,
+            response,
+          });
+        } catch (error) {
+          const message = error instanceof CompanionProviderError
+            ? error.message
+            : 'AI companion request failed.';
+          ack?.({ ok: false, error: message });
+          console.error('[ai:request] Error:', error);
+        }
+      })();
+    },
+  );
+
+  socket.on(
+    Events.BIOMETRIC_SAMPLE,
+    async (payload: { roomId?: string; sample?: BiometricSample }, ack) => {
+      try {
+        const user = await requireUser(socket, ack);
+        if (!user) return;
+        const roomId = validateString(payload?.roomId, 64, '');
+        const room = await resolveRoom(socket, roomId, ack);
+        if (!room) return;
+        const sample = payload?.sample;
+        if (
+          !sample
+          || (sample.kind !== 'heartbeat' && sample.kind !== 'breathing')
+          || !Number.isFinite(sample.value)
+          || sample.value <= 0
+          || !['healthkit', 'googlefit', 'camera-ppg', 'microphone', 'accelerometer'].includes(sample.source)
+        ) {
+          ack?.({ ok: false, error: 'A valid real biometric sample is required.' });
+          return;
+        }
+        const normalized: BiometricSample = {
+          userId: user.id,
+          kind: sample.kind,
+          value: validateNumber(sample.value, 0.1, 300, 0),
+          unit: sample.kind === 'heartbeat' ? 'bpm' : 'brpm',
+          source: sample.source,
+          sampledAt: validateNumber(sample.sampledAt, 0, Date.now(), Date.now()),
+        };
+        const waveId: WaveId = normalized.kind === 'heartbeat' ? 3 : 4;
+        await db.addBiometricSample(room.id, normalized);
+        await db.patchWave(room.id, waveId, { sample: normalized }, user.id);
+        await db.patchWave(room.id, 18, { sample: normalized }, user.id);
+        ack?.({ ok: true, sample: normalized });
+        io.to(room.id).emit(Events.BIOMETRIC_STATE, normalized);
+      } catch (error) {
+        ack?.({ ok: false, error: 'Failed to store biometric sample.' });
+        console.error('[biometric:sample] Error:', error);
+      }
+    },
+  );
+
+  socket.on(
+    Events.WORLD_UPDATE,
+    async (payload: { roomId?: string; patch?: Record<string, unknown> }, ack) => {
+      try {
+        const user = await requireUser(socket, ack);
+        if (!user) return;
+        const roomId = validateString(payload?.roomId, 64, '');
+        const room = await resolveRoom(socket, roomId, ack);
+        if (!room) return;
+        const state = await db.patchWorld(
+          room.id,
+          (payload?.patch ?? {}) as Partial<import('@luminova/types').WorldState>,
+        );
+        ack?.({ ok: true, state });
+        io.to(room.id).emit(Events.WORLD_STATE, state);
+      } catch (error) {
+        ack?.({ ok: false, error: 'Failed to update world.' });
+        console.error('[world:update] Error:', error);
+      }
+    },
+  );
+
+  // Drawing together
+  socket.on(
+    Events.DRAWING_STROKE,
+    async (payload: { roomId?: string; stroke?: Omit<DrawingStroke, 'id' | 'roomId' | 'createdAt'> }, ack) => {
+      try {
+        const user = await requireUser(socket, ack);
+        if (!user) return;
+        const roomId = validateString(payload?.roomId, 64, '');
+        const room = await resolveRoom(socket, roomId, ack);
+        if (!room) return;
+        if (!payload?.stroke) {
+          ack?.({ ok: false, error: 'Stroke data required.' });
+          return;
+        }
+        if (!Array.isArray(payload.stroke.points) || payload.stroke.points.length === 0) {
+          ack?.({ ok: false, error: 'Stroke points required.' });
+          return;
+        }
+        const points = payload.stroke.points
+          .slice(0, 1000)
+          .map((point) => ({
+            x: validateNumber(point?.x, 0, 1, 0),
+            y: validateNumber(point?.y, 0, 1, 0),
+          }));
+        const stroke: DrawingStroke = {
+          id: randomUUID(),
+          roomId: room.id,
+          userId: user.id,
+          userName: user.name,
+          color: validateString(payload.stroke.color, 16, '#FF4D67'),
+          width: validateNumber(payload.stroke.width, 1, 50, 4),
+          points,
+          createdAt: Date.now(),
+        };
+        await db.addStroke(stroke);
+        ack?.({ ok: true, stroke });
+        io.to(room.id).emit(Events.DRAWING_STROKE, stroke);
+      } catch (error) {
+        ack?.({ ok: false, error: 'Failed to add stroke.' });
+        console.error('[drawing:stroke] Error:', error);
+      }
+    },
+  );
+
+  socket.on(Events.DRAWING_CLEAR, async (payload: { roomId?: string }, ack) => {
+    try {
+      const user = await requireUser(socket);
+      if (!user) return;
+      const roomId = validateString(payload?.roomId, 64, '');
+      const room = await resolveRoom(socket, roomId);
+      if (!room) return;
+      await db.clearDrawing(room.id);
+      ack?.({ ok: true });
+      io.to(room.id).emit(Events.DRAWING_CLEAR, { clearedBy: user.id });
+    } catch (error) {
+      console.error('[drawing:clear] Error:', error);
+    }
+  });
+
+  socket.on(Events.DRAWING_STATE, async (payload: { roomId?: string }, ack) => {
+    try {
+      const roomId = validateString(payload?.roomId, 64, '');
+      const room = await resolveRoom(socket, roomId);
+      if (!room) return;
+      const strokes = await db.drawing(room.id);
+      ack?.({ ok: true, strokes });
+    } catch (error) {
+      console.error('[drawing:state] Error:', error);
+    }
+  });
+
+  // Shared music
+  socket.on(
+    Events.MUSIC_LOAD,
+    async (payload: { roomId?: string; url?: string; kind?: 'audio' | 'youtube' }, ack) => {
+      try {
+        const user = await requireUser(socket, ack);
+        if (!user) return;
+        const roomId = validateString(payload?.roomId, 64, '');
+        const room = await resolveRoom(socket, roomId, ack);
+        if (!room) return;
+        const url = validateString(payload?.url, 2000, '');
+        if (!url) {
+          ack?.({ ok: false, error: 'URL required.' });
+          return;
+        }
+        const state: MusicState = await db.setMusic(room.id, {
+          roomId: room.id,
+          url,
+          kind: payload?.kind ?? 'audio',
+          playing: false,
+          time: 0,
+          updatedAt: Date.now(),
+          updatedBy: user.id,
+        });
+        ack?.({ ok: true, state });
+        io.to(room.id).emit(Events.MUSIC_STATE, state);
+      } catch (error) {
+        ack?.({ ok: false, error: 'Failed to load music.' });
+        console.error('[music:load] Error:', error);
+      }
+    },
+  );
+
+  socket.on(
+    Events.MUSIC_SYNC,
+    async (payload: { roomId?: string; playing?: boolean; time?: unknown }, ack) => {
+      try {
+        const user = await requireUser(socket, ack);
+        if (!user) return;
+        const roomId = validateString(payload?.roomId, 64, '');
+        const room = await resolveRoom(socket, roomId, ack);
+        if (!room) return;
+        const current = await db.music(room.id);
+        if (!current) {
+          ack?.({ ok: false, error: 'No music loaded.' });
+          return;
+        }
+        const state: MusicState = await db.setMusic(room.id, {
+          ...current,
+          playing: validateBoolean(payload?.playing),
+          time: sanitizeTime(payload?.time),
+          updatedAt: Date.now(),
+          updatedBy: user.id,
+        });
+        ack?.({ ok: true, state });
+        socket.to(room.id).emit(Events.MUSIC_STATE, state);
+      } catch (error) {
+        ack?.({ ok: false, error: 'Failed to sync music.' });
+        console.error('[music:sync] Error:', error);
+      }
+    },
+  );
+
+  // Watch-together invitations
+  socket.on(
+    Events.WATCH_INVITE,
+    async (payload: { roomId?: string; url?: string }, ack) => {
+      try {
+        const user = await requireUser(socket, ack);
+        if (!user) return;
+        const roomId = validateString(payload?.roomId, 64, '');
+        const room = await resolveRoom(socket, roomId, ack);
+        if (!room) return;
+        const url = validateString(payload?.url, 2000, '');
+        const source = parseMediaUrl(url);
+        if (!source) {
+          ack?.({ ok: false, error: 'Could not parse media URL.' });
+          return;
+        }
+        const invite = createWatchInvite(room.code, room.inviteToken, source, CLIENT_ORIGIN);
+        ack?.({ ok: true, invite });
+      } catch (error) {
+        ack?.({ ok: false, error: 'Failed to create watch invite.' });
+        console.error('[watch:invite] Error:', error);
+      }
+    },
+  );
+
+  socket.on('disconnecting', async () => {
+    try {
+      const user = await requireUser(socket);
+      if (!user) return;
+      for (const roomId of socket.rooms) {
+        if (roomId === socket.id) continue;
+        await db.setPresence(user.id, { online: false, lastSeen: Date.now() });
+        socket.to(roomId).emit(Events.PRESENCE_UPDATE, { userId: user.id, online: false });
+        socket.to(roomId).emit(Events.ROOM_MEMBER_LEFT, { userId: user.id });
+      }
+    } catch (error) {
+      console.error('[disconnecting] Error:', error);
+    }
+  });
+});
+
+httpServer.listen(PORT, () => {
+  console.log(`[luminova] realtime API ready at http://localhost:${PORT}`);
+});
+
+const shutdown = async () => {
+  await flushPersistence();
+  httpServer.close(() => process.exit(0));
+};
+process.once('SIGINT', shutdown);
+process.once('SIGTERM', shutdown);

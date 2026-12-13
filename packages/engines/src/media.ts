@@ -1,0 +1,238 @@
+/**
+ * Converts pasted movie/anime links into officially supported embeds.
+ *
+ * Important: this module never bypasses DRM, paywalls, or embedding restrictions.
+ * If a site does not expose a public embed player, we return `mode: 'external'`
+ * and the couple opens the site together with a shared sync clock instead.
+ */
+
+export type MediaKind =
+  | 'youtube'
+  | 'vimeo'
+  | 'dailymotion'
+  | 'bilibili'
+  | 'mp4'
+  | 'hls'
+  | 'external';
+
+export interface MediaSource {
+  kind: MediaKind;
+  embedUrl: string | null;
+  originalUrl: string;
+  siteName: string;
+  title: string;
+  mode: 'embed' | 'external';
+  supportsSync: boolean;
+  note?: string;
+}
+
+/** Only these hosts may ever be placed inside our iframe. */
+export const ALLOWED_EMBED_HOSTS = [
+  'youtube.com',
+  'www.youtube.com',
+  'youtube-nocookie.com',
+  'www.youtube-nocookie.com',
+  'player.vimeo.com',
+  'dailymotion.com',
+  'www.dailymotion.com',
+  'player.bilibili.com',
+] as const;
+
+export function isAllowedEmbedHost(url: string): boolean {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return ALLOWED_EMBED_HOSTS.some(
+      (allowed) => host === allowed || host.endsWith(`.${allowed.replace(/^www\./, '')}`),
+    );
+  } catch {
+    return false;
+  }
+}
+
+function youtubeId(url: URL): string | null {
+  const host = url.hostname.replace(/^www\./, '');
+  if (host === 'youtu.be') return url.pathname.slice(1).split('/')[0] || null;
+  if (host.endsWith('youtube.com') || host.endsWith('youtube-nocookie.com')) {
+    const v = url.searchParams.get('v');
+    if (v) return v;
+    const parts = url.pathname.split('/');
+    const idx = parts.findIndex((p) => p === 'embed' || p === 'shorts' || p === 'live');
+    if (idx >= 0 && parts[idx + 1]) return parts[idx + 1];
+  }
+  return null;
+}
+
+function vimeoId(url: URL): string | null {
+  const host = url.hostname.replace(/^www\./, '');
+  if (!host.endsWith('vimeo.com')) return null;
+  return url.pathname.match(/\/(\d+)/)?.[1] ?? null;
+}
+
+function dailyMotionId(url: URL): string | null {
+  const host = url.hostname.replace(/^www\./, '');
+  if (!host.endsWith('dailymotion.com') && !host.endsWith('dai.ly')) return null;
+  const match =
+    url.pathname.match(/\/video\/([a-z0-9]+)/i) ??
+    url.pathname.match(/\/([a-z0-9]+)/i);
+  const id = match?.[1];
+  return id && id.toLowerCase() !== 'embed' ? id : null;
+}
+
+function bilibiliId(url: URL): string | null {
+  const host = url.hostname.replace(/^www\./, '');
+  if (!host.endsWith('bilibili.com') && !host.endsWith('b23.tv')) return null;
+  const match = url.pathname.match(/\/video\/(BV[0-9A-Za-z]+)/);
+  return match?.[1] ?? url.searchParams.get('bvid');
+}
+
+function siteNameOf(hostname: string): string {
+  return hostname
+    .replace(/^www\./, '')
+    .split('.')
+    .slice(0, -1)
+    .join('.')
+    .replace(/^./, (c) => c.toUpperCase());
+}
+
+/** Providers with a documented public embed player. */
+export function parseMediaUrl(raw: string): MediaSource | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  let url: URL;
+  try {
+    url = new URL(trimmed.startsWith('http') ? trimmed : `https://${trimmed}`);
+  } catch {
+    return null;
+  }
+  if (!['http:', 'https:'].includes(url.protocol)) return null;
+
+  const originalUrl = url.toString();
+  const siteName = siteNameOf(url.hostname);
+
+  const yt = youtubeId(url);
+  if (yt) {
+    const embedUrl = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(yt)}?enablejsapi=1&playsinline=1&rel=0`;
+    return {
+      kind: 'youtube',
+      embedUrl,
+      originalUrl,
+      siteName: 'YouTube',
+      title: `YouTube · ${yt}`,
+      mode: 'embed',
+      supportsSync: true,
+    };
+  }
+
+  const vm = vimeoId(url);
+  if (vm) {
+    return {
+      kind: 'vimeo',
+      embedUrl: `https://player.vimeo.com/video/${vm}?title=0&byline=0`,
+      originalUrl,
+      siteName: 'Vimeo',
+      title: `Vimeo · ${vm}`,
+      mode: 'embed',
+      supportsSync: true,
+    };
+  }
+
+  const dm = dailyMotionId(url);
+  if (dm) {
+    return {
+      kind: 'dailymotion',
+      embedUrl: `https://www.dailymotion.com/embed/video/${dm}`,
+      originalUrl,
+      siteName: 'Dailymotion',
+      title: `Dailymotion · ${dm}`,
+      mode: 'embed',
+      supportsSync: true,
+    };
+  }
+
+  const bili = bilibiliId(url);
+  if (bili) {
+    return {
+      kind: 'bilibili',
+      embedUrl: `https://player.bilibili.com/player.html?bvid=${encodeURIComponent(bili)}&page=1&high_quality=1`,
+      originalUrl,
+      siteName: 'Bilibili',
+      title: `Bilibili · ${bili}`,
+      mode: 'embed',
+      supportsSync: true,
+      note: 'Bilibili’s official player. Some region/account restrictions may apply.',
+    };
+  }
+
+  if (/\.(mp4|m4v|webm)(\?|$)/i.test(url.pathname)) {
+    return {
+      kind: 'mp4',
+      embedUrl: originalUrl,
+      originalUrl,
+      siteName: 'Video file',
+      title: 'Video file',
+      mode: 'embed',
+      supportsSync: true,
+    };
+  }
+
+  if (/\.m3u8(\?|$)/i.test(url.pathname)) {
+    return {
+      kind: 'hls',
+      embedUrl: originalUrl,
+      originalUrl,
+      siteName: 'HLS stream',
+      title: 'HLS stream',
+      mode: 'embed',
+      supportsSync: true,
+      note: 'Direct HLS stream. DRM-protected streams are not bypassed.',
+    };
+  }
+
+  return {
+    kind: 'external',
+    embedUrl: null,
+    originalUrl,
+    siteName,
+    title: siteName,
+    mode: 'external',
+    supportsSync: false,
+    note: `${siteName} does not expose a public embed player. Use “Open together” — both of you open it and the app keeps a shared clock, chat and reactions.`,
+  };
+}
+
+export interface WatchInvite {
+  roomCode: string;
+  token: string;
+  url: string;
+  deepLink: string;
+  message: string;
+  at: number;
+}
+
+/** Builds the invite your partner taps to join the same watch session. */
+export function createWatchInvite(
+  roomCode: string,
+  token: string,
+  source: MediaSource,
+  webOrigin = 'http://localhost:3000',
+): WatchInvite {
+  const link = `${webOrigin}/room/${roomCode}?token=${encodeURIComponent(token)}&watch=${encodeURIComponent(source.originalUrl)}`;
+  return {
+    roomCode,
+    token,
+    url: source.originalUrl,
+    deepLink: link,
+    message: `Let’s watch this together 💗 ${link}`,
+    at: Date.now(),
+  };
+}
+
+export function readWatchParam(value: string | null): string | null {
+  if (!value) return null;
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return null;
+  }
+}

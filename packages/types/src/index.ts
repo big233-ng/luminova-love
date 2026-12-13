@@ -1,0 +1,272 @@
+/** Shared domain types across web, mobile, and realtime services. */
+
+export type ActivityType =
+  | 'movie'
+  | 'anime'
+  | 'games'
+  | 'chat'
+  | 'world'
+  | 'characters'
+  | 'music'
+  | 'drawing'
+  | 'waves';
+
+export type Mood =
+  | 'happy' | 'sad' | 'stressed' | 'excited'
+  | 'tired' | 'romantic' | 'playful' | 'neutral';
+
+export type LoveLanguage =
+  | 'words_of_affirmation' | 'quality_time' | 'acts_of_service'
+  | 'physical_touch' | 'gifts';
+
+export type StylePackId = 'cute' | 'calm' | 'playful';
+export type SeasonId = 'winter' | 'spring' | 'summer' | 'autumn';
+
+export type MediaType =
+  | 'movie'
+  | 'anime'
+  | 'series'
+  | 'episode'
+  | 'trailer'
+  | 'live'
+  | 'short';
+
+export type MediaCategory =
+  | 'action'
+  | 'adventure'
+  | 'animation'
+  | 'comedy'
+  | 'crime'
+  | 'documentary'
+  | 'drama'
+  | 'family'
+  | 'fantasy'
+  | 'historical'
+  | 'horror'
+  | 'isekai'
+  | 'kids'
+  | 'mecha'
+  | 'mystery'
+  | 'romance'
+  | 'sci-fi'
+  | 'seinen'
+  | 'shonen'
+  | 'shojo'
+  | 'slice-of-life'
+  | 'sports'
+  | 'supernatural'
+  | 'thriller'
+  | 'other';
+
+export const MEDIA_TYPES: readonly MediaType[] = [
+  'movie', 'anime', 'series', 'episode', 'trailer', 'live', 'short',
+] as const;
+
+export const MEDIA_CATEGORIES: readonly MediaCategory[] = [
+  'action', 'adventure', 'animation', 'comedy', 'crime', 'documentary',
+  'drama', 'family', 'fantasy', 'historical', 'horror', 'isekai', 'kids',
+  'mecha', 'mystery', 'romance', 'sci-fi', 'seinen', 'shonen', 'shojo',
+  'slice-of-life', 'sports', 'supernatural', 'thriller', 'other',
+] as const;
+
+/** Explicit actions — never inferred emotions. */
+export type InteractionAction =
+  | 'TAP' | 'FAST_TAP' | 'LONG_PRESS' | 'HOLD'
+  | 'SWIPE' | 'SCROLL' | 'DRAG' | 'PINCH' | 'ZOOM'
+  | 'TEXTING' | 'FAST_TYPING' | 'PAUSE' | 'DELETE'
+  | 'HEART_EMOJI' | 'LAUGH_EMOJI' | 'SHY_EMOJI'
+  | 'STICKER' | 'MUSIC_PLAY' | 'SLEEP_MODE'
+  | 'TRAVEL_UPDATE' | 'WORLD_DECORATE' | 'GAME_ACTION'
+  | 'INVESTING' | 'SHY_STICKER' | 'IDLE';
+
+export type AnimationType =
+  | 'idle' | 'idle_breathe' | 'idle_sway'
+  | 'jump' | 'spin' | 'glow' | 'hold_glow' | 'hold_pulse'
+  | 'heartbeat_pulse' | 'breath_bloom'
+  | 'dance' | 'sleep_curl' | 'wave_goodbye' | 'stretch'
+  | 'paint' | 'peek' | 'shrink_bounce' | 'grow_pop'
+  | 'drag_wiggle' | 'scroll_float' | 'tap_pop' | 'tap_spark'
+  | 'tap_shiver' | 'tap_soft' | 'typing_wiggle' | 'typing_hyper'
+  | 'typing_pause_dotdotdot' | 'erase_scribble' | 'rewrite_loop'
+  | 'shy_blush' | 'shy_peek' | 'heart_pop' | 'heart_bloom'
+  | 'giggle_bounce' | 'laugh_shake' | 'focus_glow' | 'focus_zoom_in'
+  | 'thinking_dotdotdot' | 'thinking_cloud'
+  | 'hesitate_wiggle' | 'hesitate_peek' | 'beat_bounce';
+
+export type ParticleType =
+  | 'blush_dust' | 'heart_sparkles' | 'giggle_bubbles'
+  | 'focus_rays' | 'typing_spark' | 'erase_dust' | 'tap_spark'
+  | 'soft_glow' | 'snow' | 'petal' | 'sun' | 'leaf' | 'sparkles';
+
+export type SfxId =
+  | 'tap-pop' | 'heart-bloom' | 'giggle-bubble'
+  | 'shy-peek' | 'scroll-whoosh' | 'sparkle-ting' | 'idle-breathe';
+
+export interface Character {
+  id: string;
+  userId: string;
+  name: string;
+  skinTone: string;
+  hairStyle: string;
+  outfit: string;
+  stylePack: StylePackId;
+  accent: string;
+}
+
+export interface AnimatedCharacter extends Character {
+  animation: AnimationType;
+  intensity: number;
+  particles: ParticleType | null;
+  sfx: SfxId | null;
+}
+
+export interface User {
+  id: string;
+  name: string;
+  character: Character;
+  mood?: Mood;
+  loveLanguage?: LoveLanguage;
+}
+
+export interface Room {
+  id: string;
+  code: string;
+  inviteToken: string;
+  name: string;
+  createdAt: number;
+  members: string[];
+  activity: ActivityType;
+  mediaUrl?: string;
+  season: SeasonId;
+}
+
+export interface ChatMessage {
+  id: string;
+  roomId: string;
+  senderId: string;
+  senderName: string;
+  text: string;
+  kind: 'text' | 'sticker' | 'system';
+  createdAt: number;
+  reactions: Record<string, number>;
+}
+
+export interface Presence {
+  userId: string;
+  online: boolean;
+  typing: boolean;
+  lastSeen: number;
+}
+
+export interface MovieSyncState {
+  roomId: string;
+  url: string;
+  playing: boolean;
+  time: number;
+  updatedAt: number;
+  updatedBy: string;
+  mediaType: MediaType;
+  category: MediaCategory;
+  title: string;
+}
+
+export interface GameState {
+  roomId: string;
+  game: string;
+  state: Record<string, unknown>;
+  updatedAt: number;
+}
+
+export interface WorldState {
+  roomId: string;
+  season: SeasonId;
+  tint: string;
+  weather: string;
+  decoration: Record<string, string>;
+  updatedAt: number;
+}
+
+export interface TimelineEntry {
+  id: string;
+  roomId: string;
+  type: string;
+  label: string;
+  animation?: AnimationType;
+  particles?: ParticleType;
+  createdAt: number;
+}
+
+export interface DrawingPoint {
+  x: number;
+  y: number;
+}
+
+export interface DrawingStroke {
+  id: string;
+  roomId: string;
+  userId: string;
+  userName: string;
+  color: string;
+  width: number;
+  points: DrawingPoint[];
+  createdAt: number;
+}
+
+export interface MusicState {
+  roomId: string;
+  url: string;
+  kind: 'audio' | 'youtube';
+  playing: boolean;
+  time: number;
+  updatedAt: number;
+  updatedBy: string;
+}
+
+export interface WatchInvitePayload {
+  roomCode: string;
+  url: string;
+  deepLink: string;
+  message: string;
+  mode: 'embed' | 'external';
+}
+
+export interface PushSubscriptionRecord {
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
+  kind: 'web' | 'mobile';
+  userId?: string;
+}
+
+export interface AiResponseRecord {
+  id: string;
+  roomId: string;
+  userId: string;
+  prompt: string;
+  response: Record<string, unknown>;
+  model: string;
+  provider: string;
+  createdAt: number;
+}
+
+export interface BillingCheckoutRecord {
+  id: string;
+  sessionId: string;
+  roomId: string;
+  userId: string;
+  priceId: string;
+  url: string;
+  status: 'pending' | 'complete' | 'expired' | 'cancelled';
+  createdAt: number;
+}
+
+/** Biometrics are optional and must come from a real device sensor. Never fabricated. */
+export interface BiometricSample {
+  userId: string;
+  kind: 'heartbeat' | 'breathing';
+  value: number;
+  unit: 'bpm' | 'brpm';
+  source: 'healthkit' | 'googlefit' | 'camera-ppg' | 'microphone' | 'accelerometer';
+  sampledAt: number;
+}
+
+export * from './waves';

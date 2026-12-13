@@ -1,0 +1,286 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum ActivityType {
+  movie
+  anime
+  games
+  chat
+  world
+  characters
+  music
+  drawing
+  waves
+}
+
+enum SeasonId {
+  winter
+  spring
+  summer
+  autumn
+}
+
+enum ChatKind {
+  text
+  sticker
+  system
+}
+
+enum PushKind {
+  web
+  mobile
+}
+
+enum BiometricKind {
+  heartbeat
+  breathing
+}
+
+enum BiometricSource {
+  healthkit
+  googlefit
+  camera_ppg
+  microphone
+  accelerometer
+}
+
+enum CheckoutStatus {
+  pending
+  complete
+  expired
+  cancelled
+}
+
+model User {
+  id        String   @id
+  name      String
+  character Json
+  online    Boolean  @default(false)
+  typing    Boolean  @default(false)
+  lastSeen  DateTime @default(now())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  rooms          RoomMember[]
+  sentMessages   ChatMessage[]
+  drawingStrokes DrawingStroke[]
+  waveUpdates    WaveState[]
+  aiResponses    AiResponse[]
+  samples        BiometricSample[]
+  checkouts      BillingCheckout[]
+  pushSubscriptions PushSubscription[]
+  movieUpdates   MovieState[] @relation("MovieUpdater")
+  musicUpdates   MusicState[] @relation("MusicUpdater")
+}
+
+model Room {
+  id          String       @id
+  code        String       @unique
+  inviteToken String       @unique
+  name        String
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  activity    ActivityType @default(movie)
+  season      SeasonId     @default(spring)
+  mediaUrl    String?
+
+  members     RoomMember[]
+  messages    ChatMessage[]
+  timeline    TimelineEntry[]
+  movie       MovieState?
+  music       MusicState?
+  drawings    DrawingStroke[]
+  game        GameState?
+  world       WorldState?
+  waves       WaveState[]
+  aiResponses AiResponse[]
+  samples     BiometricSample[]
+  checkouts   BillingCheckout[]
+}
+
+model RoomMember {
+  roomId   String
+  userId   String
+  role     String   @default("member")
+  joinedAt DateTime @default(now())
+
+  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([roomId, userId])
+  @@index([userId])
+}
+
+model ChatMessage {
+  id         String   @id
+  roomId     String
+  senderId   String
+  senderName String
+  text       String
+  kind       ChatKind @default(text)
+  reactions  Json      @default("{}")
+  createdAt  DateTime @default(now())
+
+  room   Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  sender User @relation(fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([roomId, createdAt])
+}
+
+model TimelineEntry {
+  id        String   @id
+  roomId    String
+  type      String
+  label     String
+  animation String?
+  particles String?
+  createdAt DateTime @default(now())
+
+  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@index([roomId, createdAt])
+}
+
+model MovieState {
+  roomId    String   @id
+  url       String
+  playing   Boolean  @default(false)
+  time      Float    @default(0)
+  updatedAt DateTime @default(now())
+  updatedBy String
+  mediaType String   @default("movie")
+  category  String   @default("other")
+  title     String   @default("")
+
+  room         Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  updatedByUser User @relation("MovieUpdater", fields: [updatedBy], references: [id], onDelete: Cascade)
+}
+
+model MusicState {
+  roomId    String   @id
+  url       String
+  kind      String
+  playing   Boolean  @default(false)
+  time      Float    @default(0)
+  updatedAt DateTime @default(now())
+  updatedBy String
+
+  room         Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  updatedByUser User @relation("MusicUpdater", fields: [updatedBy], references: [id], onDelete: Cascade)
+}
+
+model DrawingStroke {
+  id        String   @id
+  roomId    String
+  userId    String
+  userName  String
+  color     String
+  width     Float
+  points    Json
+  createdAt DateTime @default(now())
+
+  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([roomId, createdAt])
+}
+
+model GameState {
+  roomId    String   @id
+  game      String
+  state     Json      @default("{}")
+  updatedAt DateTime @default(now())
+
+  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+}
+
+model WorldState {
+  roomId     String   @id
+  season     SeasonId @default(spring)
+  tint       String
+  weather    String
+  decoration Json      @default("{}")
+  updatedAt  DateTime @default(now())
+
+  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+}
+
+model WaveState {
+  roomId    String
+  waveId    Int
+  state     Json      @default("{}")
+  updatedAt DateTime @default(now())
+  updatedBy String
+
+  room         Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  updatedByUser User @relation(fields: [updatedBy], references: [id], onDelete: Cascade)
+
+  @@id([roomId, waveId])
+  @@index([updatedAt])
+}
+
+model PushSubscription {
+  endpoint String    @id
+  keys     Json
+  kind     PushKind
+  userId   String?
+  createdAt DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+}
+
+model AiResponse {
+  id        String   @id
+  roomId    String
+  userId    String
+  prompt    String
+  response  Json
+  model     String
+  provider  String
+  createdAt DateTime @default(now())
+
+  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([roomId, createdAt])
+}
+
+model BiometricSample {
+  id        String          @id
+  roomId    String
+  userId    String
+  kind      BiometricKind
+  value     Float
+  unit      String
+  source    BiometricSource
+  sampledAt DateTime
+  createdAt DateTime        @default(now())
+
+  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([roomId, sampledAt])
+}
+
+model BillingCheckout {
+  id        String         @id
+  sessionId String         @unique
+  roomId    String
+  userId    String
+  priceId   String
+  url       String
+  status    CheckoutStatus @default(pending)
+  createdAt DateTime       @default(now())
+
+  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([roomId, createdAt])
+}

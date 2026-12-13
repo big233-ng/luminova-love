@@ -1,0 +1,10 @@
+node_modules/
+.next/
+dist/
+*.log
+.env
+.env.local
+data/*.json
+services/realtime/data/*.json
+.expo/
+.DS_Store

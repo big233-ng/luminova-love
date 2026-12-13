@@ -1,0 +1,433 @@
+import { randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import {
+  generateInviteToken,
+  generateRoomCode,
+  normalizeCode,
+} from '@luminova/engines';
+import type {
+  ActivityType,
+  AiResponseRecord,
+  BillingCheckoutRecord,
+  BiometricSample,
+  ChatMessage,
+  Character,
+  DrawingStroke,
+  GameState,
+  MusicState,
+  MovieSyncState,
+  Room,
+  SeasonId,
+  TimelineEntry,
+  User,
+  WaveId,
+  WaveState,
+  WorldState,
+} from '@luminova/types';
+
+export interface StoredUser extends User {
+  online: boolean;
+  typing: boolean;
+  lastSeen: number;
+}
+
+interface Database {
+  rooms: Record<string, Room>;
+  aiResponses: Record<string, AiResponseRecord[]>;
+  biometricSamples: Record<string, BiometricSample[]>;
+  billingCheckouts: Record<string, BillingCheckoutRecord[]>;
+  messages: Record<string, ChatMessage[]>;
+  timeline: Record<string, TimelineEntry[]>;
+  movie: Record<string, MovieSyncState>;
+  music: Record<string, MusicState>;
+  drawings: Record<string, DrawingStroke[]>;
+  games: Record<string, GameState>;
+  worlds: Record<string, WorldState>;
+  waves: Record<string, Record<number, WaveState>>;
+  users: Record<string, StoredUser>;
+}
+
+const FILE = resolve(process.cwd(), 'data', 'db.json');
+
+function empty(): Database {
+  return {
+    rooms: {}, messages: {}, timeline: {}, movie: {}, music: {}, drawings: {}, games: {}, worlds: {}, waves: {}, users: {},
+    aiResponses: {}, biometricSamples: {}, billingCheckouts: {},
+  };
+}
+
+function load(): Database {
+  if (!existsSync(FILE)) return empty();
+  try {
+    const parsed = JSON.parse(readFileSync(FILE, 'utf8')) as Partial<Database>;
+    return { ...empty(), ...parsed };
+  } catch {
+    return empty();
+  }
+}
+
+const data = load();
+let saveTimer: NodeJS.Timeout | null = null;
+
+/** Debounced persistence so high-frequency sync events never block the event loop. */
+function persistNow(): void {
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  try {
+    mkdirSync(dirname(FILE), { recursive: true });
+    writeFileSync(FILE, JSON.stringify(data, null, 2), 'utf8');
+  } catch (error) {
+    console.error('[store] failed to persist:', error);
+  }
+}
+
+function persist(): void {
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = setTimeout(persistNow, 350);
+}
+
+function ensureRoomList(map: Record<string, unknown[]>, id: string) {
+  if (!map[id]) map[id] = [];
+  return map[id];
+}
+
+export const db = {
+  // users ------------------------------------------------------------------
+  createUser(name: string, character: Character): StoredUser {
+    const id = randomUUID();
+    const user: StoredUser = {
+      id,
+      name,
+      character,
+      online: false,
+      typing: false,
+      lastSeen: Date.now(),
+    };
+    data.users[id] = user;
+    persist();
+    return user;
+  },
+  getUser(id: string) {
+    return data.users[id] ?? null;
+  },
+  setPresence(id: string, patch: Partial<Pick<StoredUser, 'online' | 'typing' | 'lastSeen'>>) {
+    const user = data.users[id];
+    if (!user) return null;
+    Object.assign(user, patch);
+    persist();
+    return user;
+  },
+
+  // rooms ------------------------------------------------------------------
+  createRoom(input: { name: string; ownerId: string; activity: ActivityType; season: SeasonId }): Room {
+    codeLoop: while (true) {
+      const code = generateRoomCode();
+      if (data.rooms[code]) continue codeLoop;
+      const room: Room = {
+        id: randomUUID(),
+        code,
+        inviteToken: generateInviteToken(),
+        name: input.name || `${input.ownerId.slice(0, 4)}'s room`,
+        createdAt: Date.now(),
+        members: [input.ownerId],
+        activity: input.activity,
+        season: input.season,
+      };
+      data.rooms[code] = room;
+      ensureRoomList(data.messages, room.id);
+      ensureRoomList(data.timeline, room.id);
+      data.worlds[room.id] = {
+        roomId: room.id,
+        season: input.season,
+        tint: '#2A1246',
+        weather: 'clear',
+        decoration: {},
+        updatedAt: Date.now(),
+      };
+      persist();
+      return room;
+    }
+  },
+  findRoom(codeOrId: string): Room | null {
+    const code = normalizeCode(codeOrId);
+    if (data.rooms[code]) return data.rooms[code];
+    return Object.values(data.rooms).find((room) => room.id === codeOrId) ?? null;
+  },
+  joinRoom(code: string, token: string, userId: string): Room | null {
+    const room = this.findRoom(code);
+    if (!room || room.inviteToken !== token) return null;
+    if (!room.members.includes(userId)) room.members.push(userId);
+    ensureRoomList(data.messages, room.id);
+    ensureRoomList(data.timeline, room.id);
+    persist();
+    return room;
+  },
+  setActivity(roomId: string, activity: ActivityType) {
+    const room = Object.values(data.rooms).find((r) => r.id === roomId);
+    if (room) {
+      room.activity = activity;
+      persist();
+    }
+    return room ?? null;
+  },
+
+  // chat -------------------------------------------------------------------
+  addMessage(message: ChatMessage) {
+    const list = ensureRoomList(data.messages, message.roomId) as ChatMessage[];
+    list.push(message);
+    if (list.length > 500) list.splice(0, list.length - 500);
+    persist();
+    return message;
+  },
+  reactToMessage(roomId: string, messageId: string, emoji: string): ChatMessage | null {
+    const message = (ensureRoomList(data.messages, roomId) as ChatMessage[])
+      .find((item) => item.id === messageId);
+    if (!message) return null;
+    message.reactions = {
+      ...message.reactions,
+      [emoji]: Math.min(99, (message.reactions[emoji] ?? 0) + 1),
+    };
+    persist();
+    return message;
+  },
+  messages(roomId: string): ChatMessage[] {
+    return ensureRoomList(data.messages, roomId) as ChatMessage[];
+  },
+
+  // timeline ---------------------------------------------------------------
+  addTimeline(entry: TimelineEntry) {
+    const list = ensureRoomList(data.timeline, entry.roomId) as TimelineEntry[];
+    list.push(entry);
+    if (list.length > 1000) list.splice(0, list.length - 1000);
+    persist();
+    return entry;
+  },
+  timeline(roomId: string): TimelineEntry[] {
+    return ensureRoomList(data.timeline, roomId) as TimelineEntry[];
+  },
+
+  // media ------------------------------------------------------------------
+  setMovie(roomId: string, state: MovieSyncState) {
+    data.movie[roomId] = state;
+    persist();
+    return state;
+  },
+  movie(roomId: string) {
+    return data.movie[roomId] ?? null;
+  },
+
+  // shared music ------------------------------------------------------------
+  setMusic(roomId: string, state: MusicState) {
+    data.music[roomId] = state;
+    persist();
+    return state;
+  },
+  music(roomId: string) {
+    return data.music[roomId] ?? null;
+  },
+
+  // drawing -----------------------------------------------------------------
+  addStroke(stroke: DrawingStroke) {
+    const list = ensureRoomList(data.drawings, stroke.roomId) as DrawingStroke[];
+    list.push(stroke);
+    if (list.length > 2000) list.splice(0, list.length - 2000);
+    persist();
+    return stroke;
+  },
+  clearDrawing(roomId: string) {
+    data.drawings[roomId] = [];
+    persist();
+  },
+  drawing(roomId: string) {
+    return ensureRoomList(data.drawings, roomId) as DrawingStroke[];
+  },
+
+  // games / world ----------------------------------------------------------
+  patchGame(roomId: string, game: string, patch: Record<string, unknown>): GameState {
+    const current = data.games[roomId] ?? {
+      roomId,
+      game,
+      state: {},
+      updatedAt: Date.now(),
+    };
+    const next: GameState = {
+      ...current,
+      game,
+      state: { ...current.state, ...patch },
+      updatedAt: Date.now(),
+    };
+    data.games[roomId] = next;
+    persist();
+    return next;
+  },
+  tapGame(roomId: string, game: string, userId: string): GameState {
+    const current = data.games[roomId]?.game === game
+      ? data.games[roomId]
+      : { roomId, game, state: {}, updatedAt: Date.now() };
+    const state = current.state as {
+      glow?: number;
+      taps?: Record<string, number>;
+      winner?: string | null;
+      target?: number;
+    };
+    const taps = { ...(state.taps ?? {}) };
+    const nextTaps = (taps[userId] ?? 0) + 1;
+    taps[userId] = nextTaps;
+
+    const target = game === 'tap-race' ? 20 : 100;
+    const glowIncrement = game === 'heart-link' ? 6 : game === 'tap-race' ? 5 : 4;
+    const glow = game === 'tap-race'
+      ? Math.min(100, nextTaps * 5)
+      : Math.min(100, (state.glow ?? 0) + glowIncrement);
+    const winner = game === 'tap-race' && nextTaps >= target ? userId : state.winner ?? null;
+    const next: GameState = {
+      roomId,
+      game,
+      state: {
+        glow,
+        taps,
+        target,
+        winner,
+      },
+      updatedAt: Date.now(),
+    };
+    data.games[roomId] = next;
+    persist();
+    return next;
+  },
+  resetGame(roomId: string, game: string): GameState {
+    const next: GameState = {
+      roomId,
+      game,
+      state: {
+        glow: 0,
+        taps: {},
+        target: game === 'tap-race' ? 20 : 100,
+        winner: null,
+      },
+      updatedAt: Date.now(),
+    };
+    data.games[roomId] = next;
+    persist();
+    return next;
+  },
+  game(roomId: string) {
+    return data.games[roomId] ?? null;
+  },
+  patchWorld(roomId: string, patch: Partial<WorldState>): WorldState {
+    const current: WorldState = data.worlds[roomId] ?? {
+      roomId,
+      season: 'spring',
+      tint: '#2A1246',
+      weather: 'clear',
+      decoration: {},
+      updatedAt: Date.now(),
+    };
+
+    const next: WorldState = {
+      ...current,
+      ...patch,
+      roomId,
+      decoration: { ...current.decoration, ...(patch.decoration ?? {}) },
+      updatedAt: Date.now(),
+    };
+    data.worlds[roomId] = next;
+    persist();
+    return next;
+  },
+  world(roomId: string) {
+    return data.worlds[roomId] ?? null;
+  },
+
+  // Couple OS waves --------------------------------------------------------
+  patchWave(
+    roomId: string,
+    waveId: WaveId,
+    patch: Record<string, unknown>,
+    updatedBy: string,
+  ): WaveState {
+    const roomWaves = data.waves[roomId] ?? {};
+    const current = roomWaves[waveId] ?? {
+      roomId,
+      waveId,
+      state: {},
+      updatedAt: Date.now(),
+      updatedBy,
+    };
+    const next: WaveState = {
+      roomId,
+      waveId,
+      state: { ...current.state, ...patch },
+      updatedAt: Date.now(),
+      updatedBy,
+    };
+    roomWaves[waveId] = next;
+    data.waves[roomId] = roomWaves;
+    persist();
+    return next;
+  },
+  resetWave(roomId: string, waveId: WaveId, updatedBy: string): WaveState {
+    const next: WaveState = {
+      roomId,
+      waveId,
+      state: { active: false, value: 0, note: '', payload: {} },
+      updatedAt: Date.now(),
+      updatedBy,
+    };
+    const roomWaves = data.waves[roomId] ?? {};
+    roomWaves[waveId] = next;
+    data.waves[roomId] = roomWaves;
+    persist();
+    return next;
+  },
+  wave(roomId: string, waveId: WaveId): WaveState | null {
+    return data.waves[roomId]?.[waveId] ?? null;
+  },
+  waves(roomId: string): WaveState[] {
+    return Object.values(data.waves[roomId] ?? {}).sort((a, b) => a.waveId - b.waveId);
+  },
+
+  addAiResponse(record: AiResponseRecord) {
+    const list = ensureRoomList(data.aiResponses, record.roomId) as AiResponseRecord[];
+    list.push(record);
+    persist();
+    return record;
+  },
+  addBiometricSample(_roomId: string, record: BiometricSample) {
+    const list = ensureRoomList(data.biometricSamples, record.userId) as BiometricSample[];
+    list.push(record);
+    persist();
+    return record;
+  },
+  addBillingCheckout(record: BillingCheckoutRecord) {
+    const list = ensureRoomList(data.billingCheckouts, record.roomId) as BillingCheckoutRecord[];
+    list.push(record);
+    persist();
+    return record;
+  },
+};
+
+export function flushPersistence(): void {
+  persistNow();
+}
+
+export function roomSnapshot(room: Room) {
+  return {
+    room,
+    messages: db.messages(room.id),
+    timeline: db.timeline(room.id),
+    movie: db.movie(room.id),
+    music: db.music(room.id),
+    drawing: db.drawing(room.id),
+    world: db.world(room.id),
+    waves: db.waves(room.id),
+    game: db.game(room.id),
+    members: room.members
+      .map((id) => db.getUser(id))
+      .filter((user): user is StoredUser => Boolean(user))
+      .map(({ id, name, character }) => ({ id, name, character })),
+  };
+}

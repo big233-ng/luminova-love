@@ -1,0 +1,19 @@
+{
+  "expo": {
+    "name": "Luminova Love",
+    "slug": "luminova-love",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "luminova",
+    "userInterfaceStyle": "dark",
+    "splash": {
+      "resizeMode": "contain",
+      "backgroundColor": "#150B26"
+    },
+    "assetBundlePattern": "**/*",
+    "plugins": ["expo-router"],
+    "experiments": {
+      "typedRoutes": false
+    }
+  }
+}
