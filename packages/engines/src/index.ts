@@ -6,6 +6,7 @@ export * from './interaction-classifier';
 export * from './orchestrator';
 export * from './invite';
 export * from './media';
+export * from './music';
 export * from './sync';
 export * from './sfx';
 export * from './events';

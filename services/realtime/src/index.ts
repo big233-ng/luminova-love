@@ -23,7 +23,7 @@ import type {
   WaveId,
 } from '@luminova/types';
 import { MEDIA_CATEGORIES, MEDIA_TYPES } from '@luminova/types';
-import { Events } from '@luminova/engines';
+import { Events, parseMusicUrl } from '@luminova/engines';
 import { db, flushPersistence, roomSnapshot } from './database';
 import {
   addSubscription,
@@ -918,22 +918,22 @@ io.on('connection', (socket) => {
   // Shared music
   socket.on(
     Events.MUSIC_LOAD,
-    async (payload: { roomId?: string; url?: string; kind?: 'audio' | 'youtube' }, ack) => {
+    async (payload: { roomId?: string; url?: string }, ack) => {
       try {
         const user = await requireUser(socket, ack);
         if (!user) return;
         const roomId = validateString(payload?.roomId, 64, '');
         const room = await resolveRoom(socket, roomId, ack);
         if (!room) return;
-        const url = validateString(payload?.url, 2000, '');
-        if (!url) {
-          ack?.({ ok: false, error: 'URL required.' });
+        const parsed = parseMusicUrl(validateString(payload?.url, 2000, ''));
+        if (!parsed) {
+          ack?.({ ok: false, error: 'Use a YouTube Music/video, SoundCloud track, or direct secure audio link.' });
           return;
         }
         const state: MusicState = await db.setMusic(room.id, {
           roomId: room.id,
-          url,
-          kind: payload?.kind ?? 'audio',
+          url: parsed.url,
+          kind: parsed.kind,
           playing: false,
           time: 0,
           updatedAt: Date.now(),

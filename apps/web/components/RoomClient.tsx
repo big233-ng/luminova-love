@@ -365,7 +365,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
     emitAction('TAP');
   }, [activity, emitAction]);
 
-  const loadMusic = useCallback((url: string, kind: 'audio' | 'youtube') => {
+  const loadMusic = useCallback((url: string, kind: MusicState['kind']) => {
     if (!roomIdRef.current) return;
     getSocket().emit(Events.MUSIC_LOAD, { roomId: roomIdRef.current, url, kind });
     emitAction('MUSIC_PLAY');

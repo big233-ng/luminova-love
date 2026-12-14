@@ -215,7 +215,7 @@ export interface DrawingStroke {
 export interface MusicState {
   roomId: string;
   url: string;
-  kind: 'audio' | 'youtube';
+  kind: 'audio' | 'youtube' | 'soundcloud';
   playing: boolean;
   time: number;
   updatedAt: number;

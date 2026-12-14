@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { InteractionTracker } from './interaction-classifier';
 import { parseMediaUrl } from './media';
+import { parseMusicUrl } from './music';
 import { needsCorrection, projectTime, sanitizeTime } from './sync';
 import { playSfx } from './sfx';
 import { WAVE_CATALOG } from '@luminova/types';
@@ -21,6 +22,22 @@ test('parseMediaUrl accepts supported public embeds and rejects unsafe protocols
   assert.equal(hlsStream?.supportsSync, true);
 
   assert.equal(parseMediaUrl('javascript:alert(1)'), null);
+});
+
+test('parseMusicUrl validates YouTube Music, SoundCloud and secure direct audio links', () => {
+  assert.deepEqual(
+    parseMusicUrl('https://music.youtube.com/watch?v=dQw4w9WgXcQ&list=PL123'),
+    {
+      kind: 'youtube',
+      url: 'https://music.youtube.com/watch?v=dQw4w9WgXcQ&list=PL123',
+      youtubeVideoId: 'dQw4w9WgXcQ',
+    },
+  );
+  assert.equal(parseMusicUrl('https://soundcloud.com/artist/track')?.kind, 'soundcloud');
+  assert.equal(parseMusicUrl('https://cdn.example.com/song.mp3')?.kind, 'audio');
+  assert.equal(parseMusicUrl('http://cdn.example.com/song.mp3'), null);
+  assert.equal(parseMusicUrl('https://music.youtube.com/playlist?list=PL123'), null);
+  assert.equal(parseMusicUrl('javascript:alert(1)'), null);
 });
 
 test('playback projection and correction use the authoritative clock', () => {

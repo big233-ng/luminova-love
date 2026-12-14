@@ -1,7 +1,31 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { parseMusicUrl } from '@luminova/engines';
 import type { InteractionAction, MusicState } from '@luminova/types';
+
+interface SoundCloudWidget {
+  bind: (event: string, callback: () => void) => void;
+  play: () => void;
+  pause: () => void;
+  seekTo: (milliseconds: number) => void;
+  getPosition: (callback: (milliseconds: number) => void) => void;
+}
+
+interface SoundCloudApi {
+  Widget: {
+    (frame: HTMLIFrameElement): SoundCloudWidget;
+    Events: { READY: string; PLAY: string; PAUSE: string; FINISH: string };
+  };
+}
+
+declare global {
+  interface Window {
+    SC?: SoundCloudApi;
+  }
+}
+
+let soundCloudApiPromise: Promise<SoundCloudApi> | null = null;
 
 function formatTime(total: number): string {
   const seconds = Math.max(0, Math.floor(total % 60));
@@ -12,8 +36,47 @@ function formatTime(total: number): string {
 function youtubeCommand(frame: HTMLIFrameElement | null, func: string, args: unknown[] = []) {
   frame?.contentWindow?.postMessage(
     JSON.stringify({ event: 'command', func, args }),
-    'https://www.youtube.com',
+    'https://www.youtube-nocookie.com',
   );
+}
+
+function loadSoundCloudApi(): Promise<SoundCloudApi> {
+  if (window.SC) return Promise.resolve(window.SC);
+  if (soundCloudApiPromise) return soundCloudApiPromise;
+
+  soundCloudApiPromise = new Promise((resolve, reject) => {
+    let script = document.querySelector<HTMLScriptElement>('script[data-soundcloud-widget]');
+    if (!script) {
+      script = document.createElement('script');
+      script.src = 'https://w.soundcloud.com/player/api.js';
+      script.async = true;
+      script.dataset.soundcloudWidget = 'true';
+      document.head.append(script);
+    }
+
+    script.addEventListener('load', () => {
+      if (window.SC) resolve(window.SC);
+      else reject(new Error('SoundCloud player API did not initialize.'));
+    }, { once: true });
+    script.addEventListener('error', () => reject(new Error('Could not load the SoundCloud player API.')), { once: true });
+  }).catch((error: unknown) => {
+    soundCloudApiPromise = null;
+    throw error;
+  });
+
+  return soundCloudApiPromise;
+}
+
+function soundcloudEmbedUrl(url: string): string {
+  return `https://w.soundcloud.com/player/?url=${encodeURIComponent(url)}&auto_play=false&visual=true`;
+}
+
+function canAnalyzeAudio(url: string): boolean {
+  try {
+    return new URL(url).origin === window.location.origin;
+  } catch {
+    return false;
+  }
 }
 
 export function MusicPanel({
@@ -23,7 +86,7 @@ export function MusicPanel({
   onAction,
 }: {
   state: MusicState | null;
-  onLoad: (url: string, kind: 'audio' | 'youtube') => void;
+  onLoad: (url: string, kind: MusicState['kind']) => void;
   onSync: (playing: boolean, time: number) => void;
   onAction: (action: InteractionAction) => void;
 }) {
@@ -34,11 +97,17 @@ export function MusicPanel({
   const [visualizerError, setVisualizerError] = useState('');
   const audioRef = useRef<HTMLAudioElement>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
+  const soundcloudWidgetRef = useRef<SoundCloudWidget | null>(null);
+  const currentStateRef = useRef(state);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const contextRef = useRef<AudioContext | null>(null);
   const sourceRef = useRef<MediaElementAudioSourceNode | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const frameAnimationRef = useRef(0);
+
+  useEffect(() => {
+    currentStateRef.current = state;
+  }, [state]);
 
   const drawVisualizer = useCallback(() => {
     const canvas = canvasRef.current;
@@ -67,13 +136,11 @@ export function MusicPanel({
 
   const setupVisualizer = useCallback(() => {
     const audio = audioRef.current;
-    if (!audio) return;
+    if (!audio || !state || state.kind !== 'audio' || !canAnalyzeAudio(state.url)) return;
     try {
       const AudioContextCtor = window.AudioContext
         ?? (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!AudioContextCtor) {
-        throw new Error('Web Audio is unavailable in this browser.');
-      }
+      if (!AudioContextCtor) throw new Error('Web Audio is unavailable in this browser.');
       const context = contextRef.current ?? new AudioContextCtor();
       contextRef.current = context;
       if (!sourceRef.current) {
@@ -92,7 +159,7 @@ export function MusicPanel({
     } catch (cause) {
       setVisualizerError(cause instanceof Error ? cause.message : 'Visualizer unavailable.');
     }
-  }, [drawVisualizer]);
+  }, [drawVisualizer, state]);
 
   useEffect(() => {
     if (!state) return;
@@ -102,74 +169,150 @@ export function MusicPanel({
       const audio = audioRef.current;
       if (!audio) return;
       if (Math.abs(audio.currentTime - state.time) > 1) audio.currentTime = state.time;
-      if (state.playing) void audio.play().catch(() => setPlaying(false));
-      else audio.pause();
-    } else {
+      if (state.playing) {
+        void audio.play().catch(() => {
+          setPlaying(false);
+          setError('This audio source could not be played in your browser.');
+        });
+      } else {
+        audio.pause();
+      }
+    } else if (state.kind === 'youtube') {
       youtubeCommand(frameRef.current, state.playing ? 'playVideo' : 'pauseVideo');
       youtubeCommand(frameRef.current, 'seekTo', [state.time, true]);
+    } else if (soundcloudWidgetRef.current) {
+      soundcloudWidgetRef.current.seekTo(state.time * 1000);
+      if (state.playing) soundcloudWidgetRef.current.play();
+      else soundcloudWidgetRef.current.pause();
     }
   }, [state]);
 
   useEffect(() => {
-    if (state?.kind === 'audio') setupVisualizer();
+    if (state?.kind !== 'soundcloud') return;
+    let active = true;
+    soundcloudWidgetRef.current = null;
+    void loadSoundCloudApi().then((api) => {
+      const frame = frameRef.current;
+      if (!active || !frame) return;
+      const widget = api.Widget(frame);
+      soundcloudWidgetRef.current = widget;
+      widget.bind(api.Widget.Events.READY, () => {
+        if (!active) return;
+        const current = currentStateRef.current;
+        if (current?.kind !== 'soundcloud') return;
+        widget.seekTo(current.time * 1000);
+        if (current.playing) widget.play();
+        else widget.pause();
+      });
+      widget.bind(api.Widget.Events.PLAY, () => setPlaying(true));
+      widget.bind(api.Widget.Events.PAUSE, () => setPlaying(false));
+      widget.bind(api.Widget.Events.FINISH, () => {
+        setPlaying(false);
+        setLocalTime(0);
+        onSync(false, 0);
+      });
+    }).catch((cause: unknown) => {
+      if (active) setError(cause instanceof Error ? cause.message : 'SoundCloud playback is unavailable.');
+    });
     return () => {
-      window.cancelAnimationFrame(frameAnimationRef.current);
+      active = false;
+      soundcloudWidgetRef.current = null;
     };
-  }, [setupVisualizer, state?.kind]);
+  }, [onSync, state?.kind, state?.url]);
 
   useEffect(() => {
-    if (!playing) return;
-    const timer = window.setInterval(() => setLocalTime((time) => time + 0.25), 250);
+    if (state?.kind !== 'soundcloud' || !playing) return;
+    const timer = window.setInterval(() => {
+      soundcloudWidgetRef.current?.getPosition((milliseconds) => {
+        const seconds = milliseconds / 1000;
+        setLocalTime(seconds);
+        onSync(true, seconds);
+      });
+    }, 1000);
     return () => window.clearInterval(timer);
-  }, [playing]);
+  }, [onSync, playing, state?.kind]);
+
+  useEffect(() => {
+    if (state?.kind !== 'audio') return;
+    if (!canAnalyzeAudio(state.url)) {
+      setVisualizerError('External audio plays normally; its host does not expose waveform data to this app.');
+    } else {
+      setupVisualizer();
+    }
+    return () => {
+      window.cancelAnimationFrame(frameAnimationRef.current);
+      sourceRef.current?.disconnect();
+      analyserRef.current?.disconnect();
+      sourceRef.current = null;
+      analyserRef.current = null;
+    };
+  }, [setupVisualizer, state?.kind, state?.url]);
+
+  useEffect(() => {
+    if (!playing || !state) return;
+    const timer = window.setInterval(() => {
+      if (state.kind === 'audio' && audioRef.current) {
+        onSync(true, audioRef.current.currentTime);
+      } else if (state.kind === 'youtube') {
+        setLocalTime((time) => {
+          const next = time + 1;
+          onSync(true, next);
+          return next;
+        });
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [onSync, playing, state]);
 
   const load = useCallback(() => {
     const trimmed = url.trim();
     if (!trimmed) {
-      setError('Paste an audio or YouTube link first.');
+      setError('Paste a YouTube Music/video, SoundCloud track, or direct audio link.');
       return;
     }
-    try {
-      const parsed = new URL(trimmed);
-      const kind = parsed.hostname.includes('youtube.com') || parsed.hostname.includes('youtu.be')
-        ? 'youtube'
-        : 'audio';
-      if (kind === 'audio' && !/\.(mp3|m4a|aac|wav|ogg|flac)(\?|$)/i.test(parsed.pathname)) {
-        throw new Error('Use a direct audio file or YouTube link.');
-      }
-      setError('');
-      onLoad(trimmed, kind);
-      setUrl('');
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'That link is not supported.');
+    const parsed = parseMusicUrl(trimmed);
+    if (!parsed) {
+      setError('Use a YouTube Music/video track, public SoundCloud track, or secure direct audio file.');
+      return;
     }
+    setError('');
+    onLoad(parsed.url, parsed.kind);
+    setUrl('');
   }, [url, onLoad]);
 
   const toggle = useCallback(() => {
-    if (state?.kind === 'audio') setupVisualizer();
     const next = !playing;
     setPlaying(next);
+    if (state?.kind === 'audio') {
+      if (next) {
+        if (canAnalyzeAudio(state.url)) setupVisualizer();
+        void audioRef.current?.play().catch(() => {
+          setPlaying(false);
+          setError('This audio source could not be played in your browser.');
+        });
+      } else {
+        audioRef.current?.pause();
+      }
+    } else if (state?.kind === 'youtube') {
+      youtubeCommand(frameRef.current, next ? 'playVideo' : 'pauseVideo');
+    } else if (state?.kind === 'soundcloud') {
+      if (next) soundcloudWidgetRef.current?.play();
+      else soundcloudWidgetRef.current?.pause();
+    }
     onSync(next, localTime);
     onAction('MUSIC_PLAY');
-  }, [localTime, onSync, onAction, playing, setupVisualizer, state?.kind]);
+  }, [localTime, onSync, onAction, playing, setupVisualizer, state]);
 
   const seek = useCallback((seconds: number) => {
     const next = Math.max(0, localTime + seconds);
     setLocalTime(next);
+    if (state?.kind === 'audio' && audioRef.current) audioRef.current.currentTime = next;
+    else if (state?.kind === 'youtube') youtubeCommand(frameRef.current, 'seekTo', [next, true]);
+    else if (state?.kind === 'soundcloud') soundcloudWidgetRef.current?.seekTo(next * 1000);
     onSync(playing, next);
-  }, [localTime, onSync, playing]);
+  }, [localTime, onSync, playing, state]);
 
-  const youtubeId = state?.kind === 'youtube'
-    ? (() => {
-        try {
-          const parsed = new URL(state.url);
-          if (parsed.hostname === 'youtu.be') return parsed.pathname.slice(1);
-          return parsed.searchParams.get('v') ?? parsed.pathname.split('/').pop();
-        } catch {
-          return null;
-        }
-      })()
-    : null;
+  const parsedTrack = state ? parseMusicUrl(state.url) : null;
 
   return (
     <div className="flex h-full flex-col gap-4">
@@ -178,6 +321,7 @@ export function MusicPanel({
           <>
             <canvas ref={canvasRef} className="absolute inset-0 h-full w-full opacity-80" />
             <audio
+              key={state.url}
               ref={audioRef}
               src={state.url}
               onTimeUpdate={(event) => setLocalTime(event.currentTarget.currentTime)}
@@ -187,20 +331,35 @@ export function MusicPanel({
               }}
             />
           </>
-        ) : youtubeId ? (
+        ) : state?.kind === 'soundcloud' ? (
           <iframe
             ref={frameRef}
-            src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(youtubeId)}?enablejsapi=1&playsinline=1&rel=0`}
+            src={soundcloudEmbedUrl(state.url)}
+            className="h-full w-full rounded-2xl"
+            allow="autoplay"
+            title="SoundCloud shared music"
+          />
+        ) : parsedTrack?.youtubeVideoId ? (
+          <iframe
+            ref={frameRef}
+            src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(parsedTrack.youtubeVideoId)}?enablejsapi=1&playsinline=1&rel=0&origin=${encodeURIComponent(typeof window === 'undefined' ? '' : window.location.origin)}`}
             className="h-full w-full rounded-2xl"
             allow="autoplay; encrypted-media"
             allowFullScreen
             title="Shared music"
+            onLoad={() => {
+              if (!state) return;
+              window.setTimeout(() => {
+                youtubeCommand(frameRef.current, state.playing ? 'playVideo' : 'pauseVideo');
+                youtubeCommand(frameRef.current, 'seekTo', [state.time, true]);
+              }, 300);
+            }}
           />
         ) : (
           <div className="text-center">
             <p className="text-6xl">🎵</p>
             <p className="mt-4 font-heading text-2xl">A song for the two of you</p>
-            <p className="mt-2 text-sm text-white/55">Load a direct audio file or YouTube track below.</p>
+            <p className="mt-2 text-sm text-white/55">Load a YouTube Music, SoundCloud, or direct audio track below.</p>
           </div>
         )}
         {state && (
@@ -210,7 +369,7 @@ export function MusicPanel({
             </button>
             <button onClick={() => seek(-10)} aria-label="Back 10 seconds">⏪</button>
             <span className="font-mono text-xs">{formatTime(localTime)}</span>
-            <div className="h-1 flex-1 rounded-full bg-white/20">
+            <div className="h-1 flex-1 rounded-full bg-white/20" aria-label="Playback position">
               <div className="h-full rounded-full bg-gradient-to-r from-love to-rose" style={{ width: `${Math.min(100, localTime % 100)}%` }} />
             </div>
             <button onClick={() => seek(10)} aria-label="Forward 10 seconds">⏩</button>
@@ -218,13 +377,37 @@ export function MusicPanel({
         )}
       </div>
       <div>
+        <div className="mb-3 flex flex-wrap gap-2 text-xs">
+          <a
+            className="rounded-full border border-white/15 px-3 py-1.5 text-white/75 hover:bg-white/10"
+            href={`https://music.youtube.com/search?q=${encodeURIComponent('"Melt Like Butter and Let You Go" John Michael Howell')}`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Find the theme song on YouTube Music
+          </a>
+          <a
+            className="rounded-full border border-white/15 px-3 py-1.5 text-white/75 hover:bg-white/10"
+            href="https://soundcloud.com/search/sounds?q=John%20Michael%20Howell%20love%20songs"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Explore SoundCloud
+          </a>
+          {state?.kind === 'youtube' && (
+            <a className="rounded-full border border-white/15 px-3 py-1.5 text-white/75 hover:bg-white/10" href={state.url} target="_blank" rel="noreferrer">
+              Open in YouTube Music
+            </a>
+          )}
+        </div>
         <div className="flex flex-wrap gap-2">
           <input
             className="input flex-1"
             value={url}
             onChange={(event) => setUrl(event.target.value)}
             onKeyDown={(event) => event.key === 'Enter' && load()}
-            placeholder="Direct MP3 URL or YouTube link"
+            placeholder="YouTube Music, SoundCloud, or direct audio URL"
+            aria-label="Music track URL"
           />
           <button className="btn-primary" onClick={load}>Play together</button>
         </div>
@@ -232,6 +415,9 @@ export function MusicPanel({
         {visualizerError && (
           <p className="mt-2 text-xs text-white/45" role="status">{visualizerError}</p>
         )}
+        <p className="mt-2 text-xs text-white/40">
+          Playback uses official provider embeds. Account libraries, provider restrictions, ads, and unavailable tracks remain controlled by each music service.
+        </p>
       </div>
     </div>
   );
