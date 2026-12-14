@@ -1,0 +1,35 @@
+services:
+  - type: web
+    name: luminova-realtime
+    runtime: node
+    plan: starter
+    buildCommand: npm ci --include=dev && npm run prisma:generate -w @luminova/realtime
+    preDeployCommand: npm run db:migrate -w @luminova/realtime
+    startCommand: npm run start -w @luminova/realtime
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: 20.19.0
+      - key: CLIENT_ORIGIN
+        value: https://luminova-love-web.onrender.com
+      - key: DATABASE_URL
+        sync: false
+      - key: DIRECT_URL
+        sync: false
+
+  - type: web
+    name: luminova-love-web
+    runtime: node
+    plan: starter
+    buildCommand: npm ci --include=dev && npm run build -w @luminova/web
+    startCommand: npm run start -w @luminova/web
+    healthCheckPath: /
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: 20.19.0
+      - key: NEXT_PUBLIC_SERVER_URL
+        value: https://luminova-realtime.onrender.com

@@ -525,6 +525,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
             ) : activity === 'music' ? (
               <MusicPanel
                 state={state.music}
+                userId={session.id}
                 onLoad={loadMusic}
                 onSync={syncMusic}
                 onAction={emitAction}

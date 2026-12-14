@@ -228,8 +228,10 @@ export function WavesPanel({
     <div className="flex h-full flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p className="font-hand text-3xl">Couple OS · 70 waves</p>
-          <p className="text-sm text-white/55">Every shared feature has persisted, realtime state.</p>
+          <p className="font-hand text-3xl">Couple OS · 70-wave catalog</p>
+          <p className="text-sm text-white/55">
+            Shared status and notes sync live. Device and provider features require their listed permissions or setup.
+          </p>
         </div>
         <input
           className="input max-w-sm"
@@ -291,6 +293,9 @@ export function WavesPanel({
                 <span>{wave.requirement === 'none' ? 'Built in' : wave.requirement}</span>
                 {state && <span>Updated live</span>}
               </div>
+              <p className="mt-1 text-[10px] text-white/35">
+                Status toggle tracks this wave; it does not grant permissions or connect a provider.
+              </p>
 
               {camera && (
                 <CameraExperience

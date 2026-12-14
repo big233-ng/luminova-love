@@ -16,10 +16,11 @@
     "start": "npm run start -w @luminova/realtime",
     "smoke:realtime": "node scripts/realtime-smoke.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test:server": "npm run test:types -w @luminova/realtime && npm run prisma:validate -w @luminova/realtime",
     "test": "npm run test -w @luminova/engines",
     "test:web": "npm run build -w @luminova/web",
     "test:mobile": "npm run typecheck -w @luminova/mobile && npm run export:android -w @luminova/mobile",
-    "test:all": "npm test && npm run typecheck && npm run test:web && npm run test:mobile"
+    "test:all": "npm test && npm run test:server && npm run typecheck && npm run test:web && npm run test:mobile"
   },
   "dependencies": {
     "call-bind-apply-helpers": "1.0.2",

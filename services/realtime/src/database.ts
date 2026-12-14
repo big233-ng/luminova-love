@@ -82,6 +82,10 @@ const jsonDbAsync = {
 
 const usePrisma = Boolean(process.env.DATABASE_URL);
 
+if (process.env.NODE_ENV === 'production' && !usePrisma) {
+  throw new Error('DATABASE_URL must be configured in production; JSON persistence is for local development only.');
+}
+
 export const db = usePrisma ? prismaDb : jsonDbAsync;
 
 export async function roomSnapshot(room: Parameters<typeof jsonRoomSnapshot>[0]) {

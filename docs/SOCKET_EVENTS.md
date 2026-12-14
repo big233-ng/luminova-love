@@ -84,7 +84,7 @@
 | --- | --- | --- |
 | `music:load` | client → server → ack | `{ roomId, url, kind }` |
 | `music:sync` | client → server → ack | `{ roomId, playing, time }` |
-| `music:state` | server → room | `MusicState` |
+| `music:state` | server → room | `MusicState`; `updatedBy` identifies the partner whose client publishes playback progress |
 | `drawing:stroke` | client → server → ack | `{ roomId, stroke }` |
 | `drawing:clear` | client → server → ack | `{ roomId }` |
 | `drawing:state` | client → server → ack | `{ roomId }` |

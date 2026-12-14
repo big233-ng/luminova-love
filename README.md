@@ -4,10 +4,11 @@ A real, runnable platform that helps long-distance couples feel closer through *
 a private room with invite links, chat, synced movie/anime watching, cooperative games, a shared
 world, and animated couple characters that mirror what each partner actually does in the app.
 
-> Scope note: the original design conversation described 70 waves. This repository implements
-> all 70 wave definitions as persisted, realtime Couple OS state. Camera, sensor, health,
-> AI-provider and Stripe waves use real browser/device/provider adapters and require explicit
-> permission or configuration. They never fabricate device data or provider responses.
+> Scope note: the original design conversation described 70 waves. All 70 definitions have
+> persisted realtime status/notes/progress, but the catalog does not represent 70 separate
+> feature modules. The web panel includes real camera, motion, rig, AI-provider, and Stripe
+> adapters; the Android wave panel currently provides shared state tracking only. Provider- and
+> permission-dependent capabilities are surfaced explicitly and never fabricate data.
 
 ---
 
@@ -30,7 +31,7 @@ world, and animated couple characters that mirror what each partner actually doe
 | Custom character look + style packs | ✅ real | `HomeClient` |
 | Mobile app (Expo) with same room, chat, characters, haptics | ✅ real | `apps/mobile` |
 | JSON persistence (survives server restart) | ✅ real | `services/realtime/data/db.json` |
-| 70-wave Couple OS with shared state | ✅ real | `WAVE_CATALOG` + `WavesPanel` |
+| 70-wave catalog with persisted shared tracking | ✅ real | `WAVE_CATALOG` + web/mobile wave panels |
 | Real camera / AR overlays | ✅ real adapter | `WavesPanel` + browser camera permission |
 | Procedural 3D character rig | ✅ real | `RigPanel` + Three.js |
 | Real motion / biometric samples | ✅ real adapter | `biometric:sample` + device permission |
@@ -43,11 +44,15 @@ world, and animated couple characters that mirror what each partner actually doe
 
 Requirements: **Node 18+** and npm.
 
-```bash
-cd luminova-love
-npm install
-npm run dev
+```powershell
+Set-Location luminova-love
+npm.cmd install
+npm.cmd run dev
 ```
+
+On Windows PowerShell, use `npm.cmd` rather than `npm` if the `npm.ps1` wrapper reports that
+`$LASTEXITCODE` is unset. This works around the shell-wrapper error without changing the global
+Node.js installation. On macOS/Linux, run the same commands with `npm` instead.
 
 - Web app → http://localhost:3000
 - Realtime API → http://localhost:4000
@@ -58,15 +63,48 @@ and open it in the other. Everything you do should appear on both screens.
 
 ### Running mobile
 
-```bash
-npm run start -w @luminova/mobile
+```powershell
+npm.cmd run start -w @luminova/mobile
 ```
 
 For a physical device, set `EXPO_PUBLIC_SERVER_URL` to your computer's LAN address:
 
-```bash
-EXPO_PUBLIC_SERVER_URL=http://192.168.1.10:4000 npm run start -w @luminova/mobile
+```powershell
+$env:EXPO_PUBLIC_SERVER_URL = 'http://192.168.1.10:4000'
+npm.cmd run start -w @luminova/mobile
 ```
+
+### Render and Supabase deployment
+
+The root `render.yaml` provisions a Render realtime service and a Next.js web service. Before
+deploying, configure the secrets on the realtime service:
+
+- `DATABASE_URL`: Supabase transaction-pooler URL (port 6543, `pgbouncer=true`).
+- `DIRECT_URL`: Supabase direct/session connection URL for migrations.
+
+The blueprint runs Prisma generation during the realtime build and applies checked-in migrations
+as its pre-deploy command. It deliberately refuses to start the realtime server in production
+without `DATABASE_URL`; the local JSON fallback is not production persistence. Set the web
+service's `NEXT_PUBLIC_ANDROID_DOWNLOAD_URL` only after a real signed APK has been published.
+Do not commit either Supabase URL or any provider credentials.
+
+The web app and Android client connect to the same realtime service; the server alone connects
+to Supabase. For a first production rollout, deploy with the two Supabase URLs configured, check
+the realtime `/health` endpoint and web homepage, then build and test an Android APK separately.
+`npm run test:mobile` creates an Expo Android bundle, not an installable APK.
+For a production Android build, set `EXPO_PUBLIC_SERVER_URL` to the Render realtime service URL
+before running the Expo build; the APK and web app then connect to the same realtime backend.
+
+### Validation
+
+On Windows PowerShell, run the repository checks with:
+
+```powershell
+npm.cmd run test:all
+```
+
+This runs the shared engine tests, realtime typecheck and Prisma schema validation, web build,
+and Android typecheck/export. It does not apply a live database migration or produce an APK.
 
 ### Environment variables
 
@@ -78,6 +116,7 @@ EXPO_PUBLIC_SERVER_URL=http://192.168.1.10:4000 npm run start -w @luminova/mobil
 | `EXPO_PUBLIC_SERVER_URL` | `http://localhost:4000` | Mobile app's socket server |
 | `DATABASE_URL` | unset | Supabase transaction pooler URL; enables Prisma/Postgres |
 | `DIRECT_URL` | unset | Supabase direct/session URL for Prisma migrations |
+| `NEXT_PUBLIC_ANDROID_DOWNLOAD_URL` | unset | Published Android APK URL shown by the web app |
 
 ---
 

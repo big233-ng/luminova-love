@@ -16,11 +16,13 @@ import type {
   ChatMessage,
   Character,
   InteractionAction,
+  MusicState,
   WaveId,
   WaveState,
 } from '@luminova/types';
 import { getSocket, loadSession, request, Events, type MobileSession } from '../../src/socket';
 import { CharacterViewRN } from '../../src/components/CharacterViewRN';
+import { MusicPanelRN } from '../../src/components/MusicPanelRN';
 import { WavesPanelRN } from '../../src/components/WavesPanelRN';
 
 const DEFAULT_PARTNER_CHARACTER: Character = {
@@ -51,6 +53,7 @@ interface RoomJoinResponse {
   room?: { id: string };
   messages?: ChatMessage[];
   waves?: WaveState[];
+  music?: MusicState | null;
   members?: Array<{ id: string; name: string; character?: Character }>;
 }
 
@@ -98,6 +101,8 @@ export default function RoomScreen() {
   const [error, setError] = useState('');
   const [waves, setWaves] = useState<WaveState[]>([]);
   const [showWaves, setShowWaves] = useState(false);
+  const [showMusic, setShowMusic] = useState(false);
+  const [music, setMusic] = useState<MusicState | null>(null);
   
   const roomIdRef = useRef('');
   const sessionRef = useRef<MobileSession | null>(null);
@@ -154,6 +159,7 @@ export default function RoomScreen() {
         roomIdRef.current = joined.room?.id ?? '';
         setMessages(joined.messages ?? []);
         setWaves(joined.waves ?? []);
+        setMusic(joined.music ?? null);
         
         const partner = joined.members?.find((m) => m.id !== stored.id);
         if (partner) {
@@ -236,6 +242,7 @@ export default function RoomScreen() {
           ? prev.map((item) => item.waveId === wave.waveId ? wave : item)
           : [...prev, wave],
       );
+    const onMusicState = (next: MusicState) => setMusic(next);
     
     socket.on(Events.CHAT_NEW, onChat);
     socket.on(Events.CHARACTER_UPDATE, onCharacter);
@@ -244,6 +251,7 @@ export default function RoomScreen() {
     socket.on(Events.ROOM_MEMBER_LEFT, onMemberLeft);
     socket.on(Events.ROOM_MEMBER_JOINED, onMemberJoined);
     socket.on(Events.WAVE_STATE, onWaveState);
+    socket.on(Events.MUSIC_STATE, onMusicState);
     
     const heartbeat = setInterval(() => {
       if (roomIdRef.current) {
@@ -264,6 +272,7 @@ export default function RoomScreen() {
       socket.off(Events.ROOM_MEMBER_LEFT, onMemberLeft);
       socket.off(Events.ROOM_MEMBER_JOINED, onMemberJoined);
       socket.off(Events.WAVE_STATE, onWaveState);
+      socket.off(Events.MUSIC_STATE, onMusicState);
     };
   }, [id, token, router]);
 
@@ -285,6 +294,23 @@ export default function RoomScreen() {
       roomId: roomIdRef.current,
       waveId,
       patch,
+    });
+  }, []);
+
+  const loadMusic = useCallback(async (url: string) => {
+    const result = await request<{ ok: boolean; error?: string }>(Events.MUSIC_LOAD, {
+      roomId: roomIdRef.current,
+      url,
+    });
+    if (!result.ok) throw new Error(result.error ?? 'Could not load this track.');
+  }, []);
+
+  const syncMusic = useCallback((playing: boolean, time: number) => {
+    if (!roomIdRef.current) return;
+    getSocket().emit(Events.MUSIC_SYNC, {
+      roomId: roomIdRef.current,
+      playing,
+      time,
     });
   }, []);
 
@@ -373,14 +399,35 @@ export default function RoomScreen() {
         </View>
         <TouchableOpacity
           style={styles.wavesButton}
-          onPress={() => setShowWaves((current) => !current)}
+          onPress={() => {
+            setShowWaves((current) => !current);
+            setShowMusic(false);
+          }}
           accessibilityRole="button"
         >
           <Text style={styles.wavesButtonText}>{showWaves ? 'Back to chat' : 'Couple OS · 70 waves'}</Text>
         </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.wavesButton}
+          onPress={() => {
+            setShowMusic((current) => !current);
+            setShowWaves(false);
+          }}
+          accessibilityRole="button"
+        >
+          <Text style={styles.wavesButtonText}>{showMusic ? 'Back to chat' : 'Listen together'}</Text>
+        </TouchableOpacity>
       </View>
 
-      {showWaves ? (
+      {showMusic ? (
+        <MusicPanelRN
+          state={music}
+          userId={session.id}
+          onLoad={loadMusic}
+          onSync={syncMusic}
+          onAction={emitAction}
+        />
+      ) : showWaves ? (
         <WavesPanelRN waves={waves} onUpdate={updateWave} />
       ) : (
         <>

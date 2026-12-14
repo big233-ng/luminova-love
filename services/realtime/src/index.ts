@@ -970,7 +970,7 @@ io.on('connection', (socket) => {
           updatedBy: user.id,
         });
         ack?.({ ok: true, state });
-        socket.to(room.id).emit(Events.MUSIC_STATE, state);
+        io.to(room.id).emit(Events.MUSIC_STATE, state);
       } catch (error) {
         ack?.({ ok: false, error: 'Failed to sync music.' });
         console.error('[music:sync] Error:', error);

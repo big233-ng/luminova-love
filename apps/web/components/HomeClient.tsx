@@ -37,6 +37,7 @@ export default function HomeClient() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [connected, setConnected] = useState(false);
+  const androidDownloadUrl = process.env.NEXT_PUBLIC_ANDROID_DOWNLOAD_URL;
 
   useEffect(() => {
     const socket = getSocket();
@@ -293,6 +294,28 @@ export default function HomeClient() {
               <span className="text-xs text-white/45">No signup. Just the two of you.</span>
             </div>
           </GlassPanel>
+          <div className="mt-5">
+            {androidDownloadUrl ? (
+              <a
+                className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-white/15"
+                href={androidDownloadUrl}
+                download
+              >
+                Download the Android app <span aria-hidden="true">↓</span>
+              </a>
+            ) : (
+              <div>
+                <span
+                  className="inline-flex cursor-not-allowed items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2.5 text-sm text-white/50"
+                  aria-disabled="true"
+                  title="Set NEXT_PUBLIC_ANDROID_DOWNLOAD_URL after publishing an Android APK."
+                >
+                  Android download coming soon <span aria-hidden="true">↓</span>
+                </span>
+                <p className="mt-2 text-xs text-white/40">The install link appears here after an APK is published.</p>
+              </div>
+            )}
+          </div>
         </div>
 
         <motion.div

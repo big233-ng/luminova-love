@@ -23,7 +23,8 @@ npm run db:push -w @luminova/realtime
 ```
 
 For production deployments, use `npm run db:migrate -w @luminova/realtime` after creating
-and checking a migration in `services/realtime/prisma/migrations`.
+and checking a migration in `services/realtime/prisma/migrations`. The Render blueprint runs
+this command as the realtime service's pre-deploy step after both URLs are configured.
 
 ## Shared app behavior
 
@@ -32,3 +33,5 @@ and checking a migration in `services/realtime/prisma/migrations`.
 - Room, chat, timeline, media, games, world, waves, AI responses, samples and billing
   records are all persisted.
 - `DATABASE_URL` is server-only; browser/mobile clients never receive database credentials.
+- Production realtime startup fails explicitly if `DATABASE_URL` is missing; JSON persistence
+  is only the local development fallback and is not suitable for Render's ephemeral filesystem.

@@ -39,7 +39,9 @@ export function WavesPanelRN({
   return (
     <View style={styles.flex}>
       <Text style={styles.title}>Couple OS · 70 waves</Text>
-      <Text style={styles.subtitle}>Every feature is shared and persisted in your room.</Text>
+      <Text style={styles.subtitle}>
+        Shared status and notes sync live. Device and provider features require their listed permissions or setup.
+      </Text>
       <TextInput
         style={styles.search}
         value={query}
@@ -82,6 +84,9 @@ export function WavesPanelRN({
               <Text style={styles.description}>{wave.description}</Text>
               <Text style={styles.requirement}>
                 {wave.requirement === 'none' ? 'Built in' : wave.requirement}
+              </Text>
+              <Text style={styles.disclaimer}>
+                Status tracking does not grant permissions or connect a provider.
               </Text>
               <View style={styles.noteRow}>
                 <TextInput
@@ -154,6 +159,7 @@ const styles = StyleSheet.create({
   toggleText: { color: '#FFF6FA', fontSize: 11, fontWeight: '600' },
   description: { color: 'rgba(255,246,250,0.55)', fontSize: 12, lineHeight: 18, marginTop: 8 },
   requirement: { color: 'rgba(255,255,255,0.35)', fontSize: 10, marginTop: 8, textTransform: 'uppercase' },
+  disclaimer: { color: 'rgba(255,255,255,0.35)', fontSize: 10, marginTop: 5, lineHeight: 14 },
   noteRow: { flexDirection: 'row', gap: 8, marginTop: 10 },
   note: {
     flex: 1,

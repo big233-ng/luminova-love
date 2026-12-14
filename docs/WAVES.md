@@ -1,11 +1,22 @@
 # 70-wave Couple OS
 
-The complete 70-wave catalog lives in `packages/types/src/waves.ts`. Every wave has a real,
-persistent `WaveState` in the realtime service and a professional web/mobile control.
+The complete 70-wave catalog lives in `packages/types/src/waves.ts`. Every wave has persistent
+realtime status, notes, and progress. Those shared fields are a tracking surface, not 70 separate
+feature implementations.
 
-**Implementation rule:** software waves are fully usable. Camera, sensor, health, provider and
-payment waves use real browser/device/provider adapters. They require explicit permission or
-configuration and never fabricate data.
+The web wave panel adds specialized controls for camera, motion samples, the character rig,
+configured AI, and Stripe Checkout. The Android wave panel currently exposes the shared tracking
+surface; it does not yet include native equivalents for those specialized controls. Core app
+activities (chat, music, games, drawing, and world) are separate room panels, not all separate
+screens inside the 70-wave catalog.
+
+**Implementation rule:** a status toggle does not activate a device capability or provider.
+Camera, sensor, health, AI, and payment behavior is available only through the real adapters and
+requires explicit permission or configuration. Unsupported or unconfigured capabilities must be
+shown as unavailable; they must never fabricate data or successful provider responses.
+
+The tables below are the capability map for the intended wave catalog, not a claim that every
+listed capability has a complete cross-platform workflow.
 
 ## Foundation waves (1–20)
 

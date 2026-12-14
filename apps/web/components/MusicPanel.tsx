@@ -10,6 +10,7 @@ interface SoundCloudWidget {
   pause: () => void;
   seekTo: (milliseconds: number) => void;
   getPosition: (callback: (milliseconds: number) => void) => void;
+  getDuration: (callback: (milliseconds: number) => void) => void;
 }
 
 interface SoundCloudApi {
@@ -19,25 +20,141 @@ interface SoundCloudApi {
   };
 }
 
+interface YouTubePlayer {
+  playVideo: () => void;
+  pauseVideo: () => void;
+  seekTo: (seconds: number, allowSeekAhead: boolean) => void;
+  getCurrentTime: () => number;
+  getDuration: () => number;
+  destroy: () => void;
+}
+
+interface YouTubeEvent {
+  target: YouTubePlayer;
+  data: number;
+}
+
+interface YouTubeApi {
+  Player: new (
+    element: HTMLElement,
+    options: {
+      videoId: string;
+      playerVars: Record<string, string | number>;
+      events: {
+        onReady: (event: YouTubeEvent) => void;
+        onStateChange: (event: YouTubeEvent) => void;
+        onError: (event: YouTubeEvent) => void;
+      };
+    },
+  ) => YouTubePlayer;
+  PlayerState: {
+    ENDED: number;
+    PAUSED: number;
+    PLAYING: number;
+  };
+}
+
 declare global {
   interface Window {
     SC?: SoundCloudApi;
+    YT?: YouTubeApi;
+    onYouTubeIframeAPIReady?: () => void;
   }
 }
 
 let soundCloudApiPromise: Promise<SoundCloudApi> | null = null;
+let youtubeApiPromise: Promise<YouTubeApi> | null = null;
+
+function loadYouTubeApi(): Promise<YouTubeApi> {
+  if (window.YT?.Player) return Promise.resolve(window.YT);
+  if (youtubeApiPromise) return youtubeApiPromise;
+
+  youtubeApiPromise = new Promise((resolve, reject) => {
+    let script = document.querySelector<HTMLScriptElement>('script[data-youtube-iframe-api]');
+    if (!script) {
+      script = document.createElement('script');
+      script.src = 'https://www.youtube.com/iframe_api';
+      script.async = true;
+      script.dataset.youtubeIframeApi = 'true';
+    }
+
+    const previousReady = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => {
+      previousReady?.();
+      if (window.YT?.Player) resolve(window.YT);
+      else reject(new Error('YouTube player API did not initialize.'));
+    };
+    script.addEventListener('error', () => reject(new Error('Could not load the YouTube player API.')), { once: true });
+    if (!script.isConnected) document.head.append(script);
+  }).catch((error: unknown) => {
+    youtubeApiPromise = null;
+    throw error;
+  });
+
+  return youtubeApiPromise;
+}
+
+function YouTubePlayerView({
+  videoId,
+  onReady,
+  onStateChange,
+  onError,
+}: {
+  videoId: string;
+  onReady: (player: YouTubePlayer) => void;
+  onStateChange: (player: YouTubePlayer, state: number) => void;
+  onError: (code: number) => void;
+}) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const callbacksRef = useRef({ onReady, onStateChange, onError });
+
+  useEffect(() => {
+    callbacksRef.current = { onReady, onStateChange, onError };
+  }, [onError, onReady, onStateChange]);
+
+  useEffect(() => {
+    let disposed = false;
+    let player: YouTubePlayer | null = null;
+
+    void loadYouTubeApi()
+      .then((api) => {
+        if (disposed || !containerRef.current) return;
+        player = new api.Player(containerRef.current, {
+          videoId,
+          playerVars: { playsinline: 1, controls: 1, rel: 0, origin: window.location.origin },
+          events: {
+            onReady: (event) => {
+              if (!disposed) callbacksRef.current.onReady(event.target);
+            },
+            onStateChange: (event) => {
+              if (!disposed) callbacksRef.current.onStateChange(event.target, event.data);
+            },
+            onError: (event) => {
+              if (!disposed) callbacksRef.current.onError(event.data);
+            },
+          },
+        });
+      })
+      .catch((cause: unknown) => {
+        if (!disposed) {
+          callbacksRef.current.onError(-1);
+          console.error('[music:youtube] Player setup failed:', cause);
+        }
+      });
+
+    return () => {
+      disposed = true;
+      player?.destroy();
+    };
+  }, [videoId]);
+
+  return <div ref={containerRef} className="h-full w-full rounded-2xl" />;
+}
 
 function formatTime(total: number): string {
   const seconds = Math.max(0, Math.floor(total % 60));
   const minutes = Math.max(0, Math.floor(total / 60));
   return `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
-}
-
-function youtubeCommand(frame: HTMLIFrameElement | null, func: string, args: unknown[] = []) {
-  frame?.contentWindow?.postMessage(
-    JSON.stringify({ event: 'command', func, args }),
-    'https://www.youtube-nocookie.com',
-  );
 }
 
 function loadSoundCloudApi(): Promise<SoundCloudApi> {
@@ -81,11 +198,13 @@ function canAnalyzeAudio(url: string): boolean {
 
 export function MusicPanel({
   state,
+  userId,
   onLoad,
   onSync,
   onAction,
 }: {
   state: MusicState | null;
+  userId: string;
   onLoad: (url: string, kind: MusicState['kind']) => void;
   onSync: (playing: boolean, time: number) => void;
   onAction: (action: InteractionAction) => void;
@@ -93,17 +212,21 @@ export function MusicPanel({
   const [url, setUrl] = useState('');
   const [error, setError] = useState('');
   const [localTime, setLocalTime] = useState(0);
+  const [duration, setDuration] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [visualizerError, setVisualizerError] = useState('');
   const audioRef = useRef<HTMLAudioElement>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const soundcloudWidgetRef = useRef<SoundCloudWidget | null>(null);
+  const youtubePlayerRef = useRef<YouTubePlayer | null>(null);
+  const lastYouTubeCommandAtRef = useRef(0);
   const currentStateRef = useRef(state);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const contextRef = useRef<AudioContext | null>(null);
   const sourceRef = useRef<MediaElementAudioSourceNode | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const frameAnimationRef = useRef(0);
+  const appliedTrackRef = useRef('');
 
   useEffect(() => {
     currentStateRef.current = state;
@@ -161,10 +284,60 @@ export function MusicPanel({
     }
   }, [drawVisualizer, state]);
 
+  const commandYouTube = useCallback((action: 'play' | 'pause' | 'seek', time = 0) => {
+    const player = youtubePlayerRef.current;
+    if (!player) return;
+    lastYouTubeCommandAtRef.current = Date.now();
+    if (action === 'play') player.playVideo();
+    else if (action === 'pause') player.pauseVideo();
+    else player.seekTo(time, true);
+  }, []);
+
+  const handleYouTubeReady = useCallback((player: YouTubePlayer) => {
+    youtubePlayerRef.current = player;
+    const current = currentStateRef.current;
+    if (current?.kind !== 'youtube') return;
+    lastYouTubeCommandAtRef.current = Date.now();
+    player.seekTo(current.time, true);
+    if (current.playing) player.playVideo();
+    else player.pauseVideo();
+  }, []);
+
+  const handleYouTubeStateChange = useCallback((player: YouTubePlayer, nextState: number) => {
+    const api = window.YT;
+    if (!api) return;
+    const currentTime = Math.max(0, player.getCurrentTime());
+    setLocalTime(currentTime);
+    setDuration(Math.max(0, player.getDuration()));
+
+    if (nextState === api.PlayerState.ENDED) {
+      setPlaying(false);
+      setLocalTime(0);
+      if (currentStateRef.current?.updatedBy === userId) onSync(false, 0);
+      return;
+    }
+
+    const nextPlaying = nextState === api.PlayerState.PLAYING;
+    if (nextState !== api.PlayerState.PLAYING && nextState !== api.PlayerState.PAUSED) return;
+    setPlaying(nextPlaying);
+    if (Date.now() - lastYouTubeCommandAtRef.current > 1500) {
+      onSync(nextPlaying, currentTime);
+    }
+  }, [onSync, userId]);
+
+  const handleYouTubeError = useCallback((code: number) => {
+    setError(`YouTube could not play this track (error ${code}). Open it in YouTube Music or try another link.`);
+  }, []);
+
   useEffect(() => {
     if (!state) return;
     setLocalTime(state.time);
     setPlaying(state.playing);
+    const trackKey = `${state.kind}:${state.url}`;
+    const firstUpdateForTrack = appliedTrackRef.current !== trackKey;
+    appliedTrackRef.current = trackKey;
+    if (firstUpdateForTrack) setDuration(0);
+    if (state.updatedBy === userId && !firstUpdateForTrack) return;
     if (state.kind === 'audio') {
       const audio = audioRef.current;
       if (!audio) return;
@@ -178,14 +351,14 @@ export function MusicPanel({
         audio.pause();
       }
     } else if (state.kind === 'youtube') {
-      youtubeCommand(frameRef.current, state.playing ? 'playVideo' : 'pauseVideo');
-      youtubeCommand(frameRef.current, 'seekTo', [state.time, true]);
+      commandYouTube('seek', state.time);
+      commandYouTube(state.playing ? 'play' : 'pause');
     } else if (soundcloudWidgetRef.current) {
       soundcloudWidgetRef.current.seekTo(state.time * 1000);
       if (state.playing) soundcloudWidgetRef.current.play();
       else soundcloudWidgetRef.current.pause();
     }
-  }, [state]);
+  }, [commandYouTube, state, userId]);
 
   useEffect(() => {
     if (state?.kind !== 'soundcloud') return;
@@ -200,6 +373,9 @@ export function MusicPanel({
         if (!active) return;
         const current = currentStateRef.current;
         if (current?.kind !== 'soundcloud') return;
+        widget.getDuration((milliseconds) => {
+          if (active) setDuration(milliseconds / 1000);
+        });
         widget.seekTo(current.time * 1000);
         if (current.playing) widget.play();
         else widget.pause();
@@ -209,7 +385,7 @@ export function MusicPanel({
       widget.bind(api.Widget.Events.FINISH, () => {
         setPlaying(false);
         setLocalTime(0);
-        onSync(false, 0);
+        if (currentStateRef.current?.updatedBy === userId) onSync(false, 0);
       });
     }).catch((cause: unknown) => {
       if (active) setError(cause instanceof Error ? cause.message : 'SoundCloud playback is unavailable.');
@@ -218,19 +394,20 @@ export function MusicPanel({
       active = false;
       soundcloudWidgetRef.current = null;
     };
-  }, [onSync, state?.kind, state?.url]);
+  }, [onSync, state?.kind, state?.url, userId]);
 
   useEffect(() => {
-    if (state?.kind !== 'soundcloud' || !playing) return;
+    if (state?.kind !== 'soundcloud' || !playing || state.updatedBy !== userId) return;
     const timer = window.setInterval(() => {
       soundcloudWidgetRef.current?.getPosition((milliseconds) => {
         const seconds = milliseconds / 1000;
         setLocalTime(seconds);
         onSync(true, seconds);
       });
+      soundcloudWidgetRef.current?.getDuration((milliseconds) => setDuration(milliseconds / 1000));
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [onSync, playing, state?.kind]);
+  }, [onSync, playing, state?.kind, state?.updatedBy, userId]);
 
   useEffect(() => {
     if (state?.kind !== 'audio') return;
@@ -249,20 +426,21 @@ export function MusicPanel({
   }, [setupVisualizer, state?.kind, state?.url]);
 
   useEffect(() => {
-    if (!playing || !state) return;
+    if (!playing || !state || state.updatedBy !== userId) return;
     const timer = window.setInterval(() => {
       if (state.kind === 'audio' && audioRef.current) {
         onSync(true, audioRef.current.currentTime);
       } else if (state.kind === 'youtube') {
-        setLocalTime((time) => {
-          const next = time + 1;
-          onSync(true, next);
-          return next;
-        });
+        const player = youtubePlayerRef.current;
+        if (!player) return;
+        const time = Math.max(0, player.getCurrentTime());
+        setLocalTime(time);
+        setDuration(Math.max(0, player.getDuration()));
+        onSync(true, time);
       }
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [onSync, playing, state]);
+  }, [onSync, playing, state, userId]);
 
   const load = useCallback(() => {
     const trimmed = url.trim();
@@ -294,23 +472,23 @@ export function MusicPanel({
         audioRef.current?.pause();
       }
     } else if (state?.kind === 'youtube') {
-      youtubeCommand(frameRef.current, next ? 'playVideo' : 'pauseVideo');
+      commandYouTube(next ? 'play' : 'pause');
     } else if (state?.kind === 'soundcloud') {
       if (next) soundcloudWidgetRef.current?.play();
       else soundcloudWidgetRef.current?.pause();
     }
     onSync(next, localTime);
     onAction('MUSIC_PLAY');
-  }, [localTime, onSync, onAction, playing, setupVisualizer, state]);
+  }, [commandYouTube, localTime, onSync, onAction, playing, setupVisualizer, state]);
 
   const seek = useCallback((seconds: number) => {
     const next = Math.max(0, localTime + seconds);
     setLocalTime(next);
     if (state?.kind === 'audio' && audioRef.current) audioRef.current.currentTime = next;
-    else if (state?.kind === 'youtube') youtubeCommand(frameRef.current, 'seekTo', [next, true]);
+    else if (state?.kind === 'youtube') commandYouTube('seek', next);
     else if (state?.kind === 'soundcloud') soundcloudWidgetRef.current?.seekTo(next * 1000);
     onSync(playing, next);
-  }, [localTime, onSync, playing, state]);
+  }, [commandYouTube, localTime, onSync, playing, state]);
 
   const parsedTrack = state ? parseMusicUrl(state.url) : null;
 
@@ -324,10 +502,11 @@ export function MusicPanel({
               key={state.url}
               ref={audioRef}
               src={state.url}
+              onLoadedMetadata={(event) => setDuration(event.currentTarget.duration || 0)}
               onTimeUpdate={(event) => setLocalTime(event.currentTarget.currentTime)}
               onEnded={() => {
                 setPlaying(false);
-                onSync(false, 0);
+                if (currentStateRef.current?.updatedBy === userId) onSync(false, 0);
               }}
             />
           </>
@@ -340,20 +519,12 @@ export function MusicPanel({
             title="SoundCloud shared music"
           />
         ) : parsedTrack?.youtubeVideoId ? (
-          <iframe
-            ref={frameRef}
-            src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(parsedTrack.youtubeVideoId)}?enablejsapi=1&playsinline=1&rel=0&origin=${encodeURIComponent(typeof window === 'undefined' ? '' : window.location.origin)}`}
-            className="h-full w-full rounded-2xl"
-            allow="autoplay; encrypted-media"
-            allowFullScreen
-            title="Shared music"
-            onLoad={() => {
-              if (!state) return;
-              window.setTimeout(() => {
-                youtubeCommand(frameRef.current, state.playing ? 'playVideo' : 'pauseVideo');
-                youtubeCommand(frameRef.current, 'seekTo', [state.time, true]);
-              }, 300);
-            }}
+          <YouTubePlayerView
+            key={parsedTrack.youtubeVideoId}
+            videoId={parsedTrack.youtubeVideoId}
+            onReady={handleYouTubeReady}
+            onStateChange={handleYouTubeStateChange}
+            onError={handleYouTubeError}
           />
         ) : (
           <div className="text-center">
@@ -368,9 +539,9 @@ export function MusicPanel({
               {playing ? '⏸' : '▶️'}
             </button>
             <button onClick={() => seek(-10)} aria-label="Back 10 seconds">⏪</button>
-            <span className="font-mono text-xs">{formatTime(localTime)}</span>
+            <span className="font-mono text-xs">{formatTime(localTime)} / {formatTime(duration)}</span>
             <div className="h-1 flex-1 rounded-full bg-white/20" aria-label="Playback position">
-              <div className="h-full rounded-full bg-gradient-to-r from-love to-rose" style={{ width: `${Math.min(100, localTime % 100)}%` }} />
+              <div className="h-full rounded-full bg-gradient-to-r from-love to-rose" style={{ width: `${duration > 0 ? Math.min(100, localTime / duration * 100) : 0}%` }} />
             </div>
             <button onClick={() => seek(10)} aria-label="Forward 10 seconds">⏩</button>
           </div>
