@@ -46,6 +46,8 @@ export function CallPanel({
   const remoteVideoRef = useRef<HTMLVideoElement>(null);
   const propsRef = useRef({ roomId, myId, partnerId });
   propsRef.current = { roomId, myId, partnerId };
+  const callStateRef = useRef({ status, sharing });
+  callStateRef.current = { status, sharing };
 
   const sendSignal = useCallback((toUserId: string, signal: CallSignal) => {
     const { roomId: rid } = propsRef.current;
@@ -233,6 +235,20 @@ export function CallPanel({
 
   useEffect(() => () => cleanup(), [cleanup]);
 
+  // "Watch together" shortcut from the movie player: share this screen in the call.
+  useEffect(() => {
+    const onShareRequest = () => {
+      const { status: currentStatus, sharing: isSharing } = callStateRef.current;
+      if (currentStatus !== 'connected') {
+        setError('Start a call first (📞 above), then share your screen — your partner watches along here while you keep chat and games around it.');
+        return;
+      }
+      if (!isSharing) void toggleShare();
+    };
+    window.addEventListener('luminova:share-screen', onShareRequest);
+    return () => window.removeEventListener('luminova:share-screen', onShareRequest);
+  }, [toggleShare]);
+
   const inCall = status !== 'idle';
 
   return (
@@ -260,9 +276,9 @@ export function CallPanel({
       )}
 
       {inCall && (
-        <div className="fixed bottom-4 right-4 z-50 w-[340px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-3xl border border-white/20 bg-black/90 shadow-2xl backdrop-blur-xl">
+        <div className={`fixed bottom-4 right-4 z-50 ${sharing ? 'w-[560px]' : 'w-[340px]'} max-w-[calc(100vw-2rem)] overflow-hidden rounded-3xl border border-white/20 bg-black/90 shadow-2xl backdrop-blur-xl transition-[width] duration-300`}>
           <div className="relative aspect-video bg-[#180f26]">
-            <video ref={remoteVideoRef} autoPlay playsInline className="h-full w-full object-cover" aria-label="Partner video" />
+            <video ref={remoteVideoRef} autoPlay playsInline className={`h-full w-full ${sharing ? 'object-contain' : 'object-cover'}`} aria-label="Partner video" />
             {status !== 'connected' && (
               <div className="absolute inset-0 grid place-items-center text-center">
                 <div>
@@ -292,8 +308,8 @@ export function CallPanel({
                 <button type="button" onClick={toggleCamera} aria-pressed={camOff} className="grid h-10 w-10 place-items-center rounded-full bg-white/10 text-lg transition hover:bg-white/20" title={camOff ? 'Turn camera on' : 'Turn camera off'}>
                   {camOff ? '📷' : '🎥'}
                 </button>
-                <button type="button" onClick={() => void toggleShare()} aria-pressed={sharing} className="grid h-10 w-10 place-items-center rounded-full bg-white/10 text-lg transition hover:bg-white/20" title={sharing ? 'Stop sharing screen' : 'Share your screen'}>
-                  {sharing ? '🖥️' : '📺'}
+                <button type="button" onClick={() => void toggleShare()} aria-pressed={sharing} className={`flex h-10 items-center gap-1.5 rounded-full px-3 text-sm font-medium transition ${sharing ? 'bg-[#FF5CF0]/40 text-pink-50' : 'bg-white/10 hover:bg-white/20'}`} title={sharing ? 'Stop sharing screen' : 'Share your screen so your partner can watch along'}>
+                  {sharing ? '🖥️ Stop sharing' : '📺 Share screen'}
                 </button>
                 <button type="button" onClick={hangUp} className="grid h-10 w-10 place-items-center rounded-full bg-[#FF4D67] text-lg text-white transition hover:brightness-110" title="End call">
                   📞

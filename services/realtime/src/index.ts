@@ -793,6 +793,7 @@ io.on('connection', (socket) => {
           'geo-guess', 'blind-portrait', 'pillow-fort', 'escape-clues',
           'trivia-showdown', 'try-not-laugh', 'word-chain', 'staring-contest',
           'memory-match', 'tic-tac-toe', 'connect-four', 'love-fleet', 'typing-race', 'rapid-fire', 'custom-create',
+          'reversi', 'wordle-duo', 'hangman',
         ]);
         if (!allowed.has(game)) {
           ack?.({ ok: false, error: 'Unsupported game.' });

@@ -967,6 +967,14 @@ export function MovieStage({
             >
               Open together ↗
             </a>
+            <button
+              type="button"
+              className="btn-primary px-4 py-2 text-sm"
+              onClick={() => { window.dispatchEvent(new Event('luminova:share-screen')); onAction('TAP'); }}
+            >
+              📺 Watch together via screen share
+            </button>
+            <p className="max-w-md text-xs text-white/50">Start a call (📞 top of the room), share this screen, and your partner watches along in the call window — with Luminova chat, reactions and games still around you both.</p>
           </div>
         ) : (
           <div className="flex h-full flex-col items-center justify-center gap-2 bg-[radial-gradient(circle_at_50%_20%,rgba(255,92,240,0.18),transparent_65%)] text-center">
@@ -1176,9 +1184,14 @@ export function MovieStage({
         {error && state && (
           <div className="absolute inset-x-3 top-3 z-40 flex items-center justify-between gap-2 rounded-xl border border-[#FF8FAB]/40 bg-black/85 px-3 py-2 backdrop-blur" role="alert">
             <p className="text-xs text-[#FFB3C2]">{error}</p>
-            <a href={state.url} target="_blank" rel="noreferrer" className="btn-ghost flex-none px-2.5 py-1 text-xs" onClick={() => onAction('TAP')}>
-              Open source ↗
-            </a>
+            <div className="flex flex-none items-center gap-1.5">
+              <button type="button" className="btn-primary px-2.5 py-1 text-xs" onClick={() => window.dispatchEvent(new Event('luminova:share-screen'))}>
+                📺 Share screen
+              </button>
+              <a href={state.url} target="_blank" rel="noreferrer" className="btn-ghost flex-none px-2.5 py-1 text-xs" onClick={() => onAction('TAP')}>
+                Open source ↗
+              </a>
+            </div>
           </div>
         )}
 

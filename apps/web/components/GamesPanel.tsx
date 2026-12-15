@@ -38,6 +38,9 @@ const CATALOG: GameDef[] = [
   { id: 'typing-race', emoji: '⌨️', name: 'Typing Race', mood: 'playful', hint: 'Type the love note fastest — first finished wins.' },
   { id: 'rapid-fire', emoji: '⏱️', name: 'Rapid-Fire Quiz Race', mood: 'deep', hint: 'Same question, fastest correct answer scores.' },
   { id: 'custom-create', emoji: '🛠️', name: 'Create-A-Game Studio', mood: 'deep', hint: 'Invent your own game, write the rules, play it together.' },
+  { id: 'reversi', emoji: '⚫', name: 'Reversi Duel', mood: 'playful', hint: 'Flip discs, outflank your love, most discs wins.' },
+  { id: 'wordle-duo', emoji: '🟩', name: 'Wordle Duo', mood: 'deep', hint: 'Take turns guessing the secret word together.' },
+  { id: 'hangman', emoji: '🌿', name: 'Hangman Garden', mood: 'cozy', hint: 'One hides a word, the other grows or wilts the garden.' },
   { id: 'glow-sync', emoji: '✨', name: 'Glow Sync', mood: 'cozy', hint: 'Tap together to fill the shared glow.' },
   { id: 'heart-link', emoji: '💞', name: 'Heart Link', mood: 'cozy', hint: 'Send hearts and watch the love meter bloom.' },
   { id: 'tap-race', emoji: '⚡', name: 'Tiny Tap Race', mood: 'playful', hint: 'A harmless little race — first to twenty wins.' },
@@ -157,6 +160,9 @@ export function GamesPanel({ game, myId, partnerId, selected, onSelect, onAction
           {selected === 'typing-race' && <TypingRace state={state} myId={myId} partnerId={partnerId} patch={patch} bump={bump} onAction={onAction} />}
           {selected === 'rapid-fire' && <RapidFire state={state} myId={myId} partnerId={partnerId} patch={patch} bump={bump} onAction={onAction} />}
           {selected === 'custom-create' && <CustomCreate state={state} myId={myId} patch={patch} bump={bump} onAction={onAction} />}
+          {selected === 'reversi' && <Reversi state={state} myId={myId} partnerId={partnerId} patch={patch} bump={bump} onAction={onAction} />}
+          {selected === 'wordle-duo' && <WordleDuo state={state} myId={myId} partnerId={partnerId} patch={patch} bump={bump} onAction={onAction} />}
+          {selected === 'hangman' && <Hangman state={state} myId={myId} partnerId={partnerId} patch={patch} bump={bump} onAction={onAction} />}
           {(selected === 'glow-sync' || selected === 'heart-link' || selected === 'tap-race') && <TapGame selected={selected} state={state} myId={myId} partnerId={partnerId} onGameAction={onGameAction} onAction={onAction} />}
         </div>
       </div>
@@ -851,6 +857,162 @@ function CustomCreate({ state, myId, patch, bump, onAction }: any) {
         </div>
       ))}
     </div>
+  </div>;
+}
+
+const REV_DIRS = [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
+function reversiFlips(board: (string | null)[], color: string, idx: number): number[] {
+  if (board[idx]) return [];
+  const opp = color === 'B' ? 'W' : 'B';
+  const x0 = idx % 8; const y0 = Math.floor(idx / 8);
+  const flips: number[] = [];
+  for (const [dx, dy] of REV_DIRS) {
+    const line: number[] = [];
+    let x = x0 + dx; let y = y0 + dy;
+    while (x >= 0 && x < 8 && y >= 0 && y < 8 && board[y * 8 + x] === opp) { line.push(y * 8 + x); x += dx; y += dy; }
+    if (line.length && x >= 0 && x < 8 && y >= 0 && y < 8 && board[y * 8 + x] === color) flips.push(...line);
+  }
+  return flips;
+}
+function reversiMoveCount(board: (string | null)[], color: string): number {
+  let n = 0;
+  for (let i = 0; i < 64; i++) if (!board[i] && reversiFlips(board, color, i).length) n++;
+  return n;
+}
+
+function Reversi({ state, myId, partnerId, patch, bump, onAction }: any) {
+  const board = (state.board as (string | null)[]) ?? Array(64).fill(null);
+  const starter = (state.starter as string | null) ?? null;
+  const turn = (state.turn as string | null) ?? null;
+  const myColor = starter === myId ? 'B' : 'W';
+  const oppColor = myColor === 'B' ? 'W' : 'B';
+  const legal = starter && turn === myId ? reversiMoveCount(board, myColor) : 0;
+  const ended = starter !== null && turn === null;
+  const myCount = board.filter((c) => c === myColor).length;
+  const theirCount = board.filter((c) => c === oppColor).length;
+  const move = (idx: number) => {
+    if (!starter || turn !== myId || ended) return;
+    const flips = reversiFlips(board, myColor, idx);
+    if (!flips.length) return;
+    const next = [...board];
+    next[idx] = myColor;
+    flips.forEach((f) => { next[f] = myColor; });
+    const oppMoves = reversiMoveCount(next, oppColor);
+    const myMoves = reversiMoveCount(next, myColor);
+    let nextTurn: string | null = partnerId ?? myId;
+    if (oppMoves === 0 && myMoves > 0) nextTurn = myId;
+    else if (oppMoves === 0 && myMoves === 0) nextTurn = null;
+    patch({ board: next, turn: nextTurn });
+    onAction('TAP');
+  };
+  return <div className="space-y-3">
+    <Prompt label="Reversi Duel" text={!starter ? 'Press New game — you play ⚫ and move first. Trap discs between yours and theirs to flip them.' : ended ? `Game over — you ${myCount} · them ${theirCount}. ${myCount === theirCount ? 'A perfect tie.' : myCount > theirCount ? 'You win!' : 'They win!'}` : turn === myId ? `Your turn ⚫ — ${legal} legal moves` : 'Their turn — watch the board flip'} />
+    <SmallBtn tone="primary" onClick={() => { const b: (string | null)[] = Array(64).fill(null); b[27] = 'W'; b[28] = 'B'; b[35] = 'B'; b[36] = 'W'; patch({ board: b, starter: myId, turn: myId, scored: false }); }}>New game</SmallBtn>
+    <div className="grid max-w-[420px] grid-cols-8 gap-1 rounded-2xl border border-emerald-200/20 bg-emerald-900/30 p-2">
+      {board.map((cell, i) => {
+        const canMove = starter && turn === myId && !cell && reversiFlips(board, myColor, i).length > 0;
+        return <button key={i} type="button" disabled={!canMove} onClick={() => move(i)} aria-label={`Cell ${i + 1}`} className={`grid aspect-square place-items-center rounded-md text-lg transition ${canMove ? 'bg-emerald-300/20 hover:bg-emerald-300/35' : 'bg-black/25'}`}>{cell === 'B' ? '⚫' : cell === 'W' ? '⚪' : canMove ? '·' : ''}</button>;
+      })}
+    </div>
+    <p className="text-xs text-white/50">You ⚫ {myCount} · Them ⚪ {theirCount}</p>
+    {ended && !state.scored && myCount !== theirCount && <SmallBtn tone="primary" onClick={() => { patch({ scored: true }); bump(myCount > theirCount ? 1 : 0, theirCount > myCount ? 1 : 0); }}>Claim the point</SmallBtn>}
+  </div>;
+}
+
+const WORDLE_WORDS = ['HEART', 'BLOOM', 'DREAM', 'SMILE', 'ADORE', 'HONEY', 'SWEET', 'BLUSH', 'SPARK', 'FLAME', 'PETAL', 'CHARM'];
+function wordleFeedback(guess: string, word: string): Array<'green' | 'yellow' | 'gray'> {
+  const result: Array<'green' | 'yellow' | 'gray'> = Array(5).fill('gray');
+  const remaining: Record<string, number> = {};
+  for (let i = 0; i < 5; i++) {
+    if (guess[i] === word[i]) result[i] = 'green';
+    else remaining[word[i]] = (remaining[word[i]] ?? 0) + 1;
+  }
+  for (let i = 0; i < 5; i++) {
+    if (result[i] === 'green') continue;
+    if (remaining[guess[i]] > 0) { result[i] = 'yellow'; remaining[guess[i]]--; }
+  }
+  return result;
+}
+
+function WordleDuo({ state, myId, partnerId, patch, bump, onAction }: any) {
+  const [draft, setDraft] = useState('');
+  const idx = (state.idx as number) ?? 0;
+  const word = WORDLE_WORDS[idx % WORDLE_WORDS.length];
+  const guesses = (state.guesses as Array<{ by: string; word: string }>) ?? [];
+  const turn = (state.turn as string | null) ?? myId;
+  const solvedBy = (state.solvedBy as string | null) ?? null;
+  const myTurn = turn === myId && !solvedBy && guesses.length < 12;
+  const submit = () => {
+    const guess = draft.trim().toUpperCase();
+    if (!myTurn || !/^[A-Z]{5}$/.test(guess)) return;
+    const solved = guess === word;
+    patch({ guesses: [...guesses, { by: myId, word: guess }], turn: partnerId ?? myId, solvedBy: solved ? myId : solvedBy });
+    if (solved) bump(2, 0);
+    setDraft('');
+    onAction(solved ? 'CUDDLE' : 'TAP');
+  };
+  return <div className="space-y-3">
+    <Prompt label="Wordle Duo" text={solvedBy ? (solvedBy === myId ? 'You cracked it — +2 points!' : 'They cracked it! Next word is yours to hunt.') : guesses.length >= 12 ? `Out of guesses — the word was ${word}.` : myTurn ? 'Your guess: type any 5-letter word' : 'Their guess… take turns, solve together'} />
+    <div className="space-y-1.5">
+      {guesses.map((g, gi) => (
+        <div key={gi} className="flex items-center gap-1.5">
+          <span className={`w-14 flex-none text-[11px] ${g.by === myId ? 'text-pink-200/80' : 'text-white/45'}`}>{g.by === myId ? 'You' : 'Them'}</span>
+          {wordleFeedback(g.word, word).map((fb, i) => <span key={i} className={`grid h-9 w-9 place-items-center rounded-lg text-sm font-bold ${fb === 'green' ? 'bg-emerald-400/80 text-emerald-950' : fb === 'yellow' ? 'bg-amber-300/80 text-amber-950' : 'bg-white/10 text-white/60'}`}>{g.word[i]}</span>)}
+        </div>
+      ))}
+      {Array.from({ length: Math.max(0, 6 - guesses.length) }).map((_, i) => <div key={`empty-${i}`} className="flex gap-1.5 opacity-30">{Array.from({ length: 5 }).map((__, j) => <span key={j} className="grid h-9 w-9 place-items-center rounded-lg border border-white/15 text-sm text-white/40">·</span>)}</div>)}
+    </div>
+    <div className="flex gap-2">
+      <input className="input w-44 py-2 text-center text-lg font-bold uppercase tracking-[0.3em]" maxLength={5} value={draft} onChange={(e) => setDraft(e.target.value.toUpperCase().replace(/[^A-Z]/g, ''))} onKeyDown={(e) => { if (e.key === 'Enter') submit(); }} disabled={!myTurn} placeholder="5 letters" aria-label="Your guess" />
+      <SmallBtn tone="primary" onClick={submit}>Guess</SmallBtn>
+    </div>
+    <SmallBtn onClick={() => patch({ idx: idx + 1, guesses: [], turn: myId, solvedBy: null })}>New word</SmallBtn>
+  </div>;
+}
+
+const HANGMAN_WORDS = [
+  { cat: 'A city we dream of visiting', word: 'PARIS' },
+  { cat: 'Our favourite sweet treat', word: 'CHOCOLATE' },
+  { cat: 'What we drink on movie night', word: 'POPCORN' },
+  { cat: 'A flower that means love', word: 'ROSE' },
+  { cat: 'Our perfect lazy morning', word: 'PANCAKES' },
+  { cat: 'Where we watch the stars', word: 'ROOFTOP' },
+];
+const GARDEN_STAGES = ['🌱 seed', '🌿 sprout', '🪴 growing', '🌻 blooming', '🌷 flourishing', '🥀 wilting', '🍂 faded', '💀 game over'];
+
+function Hangman({ state, myId, partnerId, patch, bump, onAction }: any) {
+  const wordIdx = (state.wordIdx as number) ?? 0;
+  const setter = (state.setter as string | null) ?? null;
+  const letters = (state.letters as string[]) ?? [];
+  const entry = HANGMAN_WORDS[wordIdx % HANGMAN_WORDS.length];
+  const iAmSetter = setter === myId;
+  const iAmGuesser = setter !== null && !iAmSetter;
+  const wrong = letters.filter((l) => !entry.word.includes(l)).length;
+  const guessedCorrect = entry.word.split('').every((ch) => letters.includes(ch));
+  const lost = wrong >= 7 && !guessedCorrect;
+  const guess = (letter: string) => {
+    if (!iAmGuesser || letters.includes(letter) || guessedCorrect || lost) return;
+    const next = [...letters, letter];
+    const complete = entry.word.split('').every((ch) => next.includes(ch));
+    patch({ letters: next, solved: complete });
+    if (complete) bump(1, 0);
+    onAction(complete ? 'CUDDLE' : 'TAP');
+  };
+  return <div className="space-y-3">
+    <Prompt label="Hangman Garden" text={!setter ? 'Press New game — you hide the word, they guess it letter by letter. Seven wrong guesses and the garden wilts.' : lost ? `The garden faded — the word was ${entry.word}.` : guessedCorrect ? 'Word found! The garden is in full bloom 🌸' : iAmSetter ? `Your secret word: ${entry.word} — give hints, watch them squirm.` : `Category: ${entry.cat} — pick a letter`} />
+    <div className="flex items-center gap-3">
+      <span className="text-4xl" aria-hidden="true">{GARDEN_STAGES[Math.min(wrong, GARDEN_STAGES.length - 1)]}</span>
+      <span className="text-2xl font-bold tracking-[0.35em] text-pink-100">{iAmSetter || guessedCorrect || lost ? entry.word : entry.word.split('').map((ch) => (letters.includes(ch) ? ch : '_')).join(' ')}</span>
+    </div>
+    <SmallBtn tone="primary" onClick={() => patch({ wordIdx: Math.floor(Math.random() * HANGMAN_WORDS.length), setter: myId, letters: [], solved: false })}>New game</SmallBtn>
+    {setter && (
+      <div className="flex flex-wrap gap-1.5">
+        {'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map((letter) => (
+          <button key={letter} type="button" disabled={!iAmGuesser || letters.includes(letter) || guessedCorrect || lost} onClick={() => guess(letter)} className={`grid h-9 w-9 place-items-center rounded-lg border text-sm font-semibold transition ${letters.includes(letter) ? (entry.word.includes(letter) ? 'border-emerald-300/60 bg-emerald-300/15 text-emerald-100' : 'border-white/10 bg-white/5 text-white/30 line-through') : 'border-white/15 bg-white/5 hover:bg-white/15 disabled:opacity-60'}`} aria-label={`Guess ${letter}`}>{letter}</button>
+        ))}
+      </div>
+    )}
+    <p className="text-xs text-white/45">{letters.length ? `Guessed: ${letters.join(', ')} · wrong ${wrong}/7` : 'No letters guessed yet.'}</p>
   </div>;
 }
 
