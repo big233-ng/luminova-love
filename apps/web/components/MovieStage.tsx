@@ -21,6 +21,17 @@ import {
 const reactions = ['❤️', '😂', '😮', '🥺', '🔥'];
 const SYNC_THRESHOLD_MS = 1000;
 
+async function fetchJsonTimeout(url: string, timeoutMs = 25000): Promise<unknown> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(url, { signal: controller.signal });
+    return await response.json();
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 interface YTPlayer {
   playVideo: () => void;
   pauseVideo: () => void;
@@ -194,6 +205,7 @@ export function MovieStage({
   const onSyncRef = useRef(onSync);
   const [ytReady, setYtReady] = useState(false);
   const [ytFailed, setYtFailed] = useState(false);
+  const [videoReloadKey, setVideoReloadKey] = useState(0);
   const [ytTick, setYtTick] = useState(0);
   const [pageOrigin, setPageOrigin] = useState('');
 
@@ -265,6 +277,16 @@ export function MovieStage({
     return () => window.clearTimeout(timer);
   }, [ytReady]);
 
+  // Same fallback if the API loads but the player never becomes ready.
+  useEffect(() => {
+    if (!youtubeId) return;
+    setYtFailed(false);
+    const timer = window.setTimeout(() => {
+      if (!ytPlayerRef.current) setYtFailed(true);
+    }, 10000);
+    return () => window.clearTimeout(timer);
+  }, [youtubeId]);
+
   // Mount a fresh player per video. The API replaces the mount node with its
   // own iframe, so it lives inside a child div React never re-renders.
   useEffect(() => {
@@ -305,6 +327,13 @@ export function MovieStage({
               /* not ready yet */
             }
             setYtTick((value) => value + 1);
+          },
+          onError: (event: { data: number }) => {
+            // 100 = not found/private, 101/150 = embedding disabled by owner.
+            setYtFailed(true);
+            if ([100, 101, 150].includes(event.data)) {
+              setError('This trailer cannot be embedded by its owner. Use Share screen above to watch together, or pick another title.');
+            }
           },
           onStateChange: (event: { data: number; target: YTPlayer }) => {
             if (event.data === 1) {
@@ -372,14 +401,13 @@ export function MovieStage({
         const effectiveKind = laneOverride === 'kdrama' || laneOverride === 'cdrama' ? 'drama' : kind;
         const params = new URLSearchParams({ kind: effectiveKind, lane: laneOverride });
         if (term.trim()) params.set('q', term.trim());
-        const response = await fetch(`/api/catalog?${params.toString()}`);
-        const data = (await response.json()) as {
+        const data = (await fetchJsonTimeout(`/api/catalog?${params.toString()}`)) as {
           ok: boolean;
           source?: string;
           items?: CatalogItem[];
           error?: string;
         };
-        if (!response.ok || !data.ok) {
+        if (!data.ok) {
           throw new Error(data.error ?? 'The catalog did not answer.');
         }
         setItems(data.items ?? []);
@@ -395,8 +423,8 @@ export function MovieStage({
   );
 
   useEffect(() => {
-    setEpisodesOpen(false);
     setEpisodeList([]);
+    setEpisodesLoading(false);
   }, [selected?.id]);
 
   const toggleEpisodes = useCallback(async () => {
@@ -406,8 +434,7 @@ export function MovieStage({
     if (episodeList.length) return;
     setEpisodesLoading(true);
     try {
-      const response = await fetch(`/api/catalog?episodes=${encodeURIComponent(selected.id)}`);
-      const data = (await response.json()) as { ok: boolean; episodes?: typeof episodeList };
+      const data = (await fetchJsonTimeout(`/api/catalog?episodes=${encodeURIComponent(selected.id)}`)) as { ok: boolean; episodes?: typeof episodeList };
       setEpisodeList(data.episodes ?? []);
     } catch {
       setEpisodeList([]);
@@ -444,11 +471,8 @@ export function MovieStage({
       if (!target && item.archiveId) {
         setResolvingId(item.id);
         try {
-          const response = await fetch(
-            `/api/catalog?resolve=${encodeURIComponent(item.archiveId)}`,
-          );
-          const data = (await response.json()) as { ok: boolean; url?: string; error?: string };
-          if (!response.ok || !data.ok || !data.url) {
+          const data = (await fetchJsonTimeout(`/api/catalog?resolve=${encodeURIComponent(item.archiveId)}`)) as { ok: boolean; url?: string; error?: string };
+          if (!data.ok || !data.url) {
             throw new Error(data.error ?? 'No playable file for this title.');
           }
           target = data.url;
@@ -461,9 +485,24 @@ export function MovieStage({
       }
 
       if (!target) {
-        setCatalogError(item.externalUrl
-          ? 'This title is catalogued here but plays on its official page. Use “details ↗” below to open it together.'
-          : 'This title has no playable video yet.');
+        if (['tvmaze', 'anilist', 'kitsu', 'tmdb'].includes(item.source)) {
+          // Metadata-only title (e.g. a drama): open its episodes right away instead of a dead end.
+          setEpisodesOpen(true);
+          setEpisodesLoading(true);
+          try {
+            const data = (await fetchJsonTimeout(`/api/catalog?episodes=${encodeURIComponent(item.id)}`)) as { ok: boolean; episodes?: typeof episodeList };
+            setEpisodeList(data.episodes ?? []);
+          } catch {
+            setEpisodeList([]);
+          } finally {
+            setEpisodesLoading(false);
+          }
+          setCatalogError('No direct trailer for this one — pick an episode below, or share your screen from the official page.');
+        } else {
+          setCatalogError(item.externalUrl
+            ? 'This title is catalogued here but plays on its official page. Use “details ↗” below to open it together.'
+            : 'This title has no playable video yet.');
+        }
         return;
       }
 
@@ -914,6 +953,7 @@ export function MovieStage({
         <style>{cueStyle}</style>
         {state && isNativeVideo && source?.embedUrl ? (
           <video
+            key={`${source.embedUrl}-${videoReloadKey}`}
             ref={videoRef}
             src={source.embedUrl}
             className="h-full w-full bg-black object-contain"
@@ -1185,6 +1225,9 @@ export function MovieStage({
           <div className="absolute inset-x-3 top-3 z-40 flex items-center justify-between gap-2 rounded-xl border border-[#FF8FAB]/40 bg-black/85 px-3 py-2 backdrop-blur" role="alert">
             <p className="text-xs text-[#FFB3C2]">{error}</p>
             <div className="flex flex-none items-center gap-1.5">
+              <button type="button" className="btn-ghost px-2.5 py-1 text-xs" onClick={() => { setError(''); setVideoReloadKey((k) => k + 1); }}>
+                ↺ Retry
+              </button>
               <button type="button" className="btn-primary px-2.5 py-1 text-xs" onClick={() => window.dispatchEvent(new Event('luminova:share-screen'))}>
                 📺 Share screen
               </button>

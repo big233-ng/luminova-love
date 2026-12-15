@@ -593,7 +593,7 @@ async function searchTMDB(term: string, lane: string, apiKey: string): Promise<C
   }
   const payload = await fetchJson<{ results?: TMDBResult[] }>(`https://api.themoviedb.org/3${path}?${params.toString()}`);
   const results = (payload.results ?? []).slice(0, PAGE_SIZE);
-  return Promise.all(results.map(async (result) => {
+  const mapped = await Promise.all(results.map(async (result) => {
     let trailerKey: string | null = null;
     try {
       const videos = await fetchJson<{ results?: Array<{ key: string; site: string; type: string; official?: boolean }> }>(
@@ -628,6 +628,9 @@ async function searchTMDB(term: string, lane: string, apiKey: string): Promise<C
       trailerOnly: Boolean(trailerKey),
     };
   }));
+  // Browse feeds only show titles that actually play in-app; a specific
+  // search keeps metadata-only results too.
+  return term.trim() ? mapped : mapped.filter((item) => item.playUrl);
 }
 
 // -------------------------------------------------------------- Wikidata --
@@ -877,11 +880,13 @@ async function loadCatalogItems(kind: CatalogKind, lane: string, query: string):
   if (kind === 'anime') {
     try {
       const items = await searchAniList(query, lane);
-      if (items.length) return { items, source: 'anilist' };
+      const playable = query.trim() ? items : items.filter((item) => item.playUrl);
+      if (playable.length) return { items: playable, source: 'anilist' };
     } catch (error) {
       console.error('[catalog] AniList unavailable, falling back to Kitsu', error);
     }
-    return { items: await searchKitsu(query), source: 'kitsu' };
+    const kitsu = await searchKitsu(query);
+    return { items: query.trim() ? kitsu : kitsu.filter((item) => item.playUrl), source: 'kitsu' };
   }
 
   if (lane === 'kdrama' || lane === 'cdrama') {
