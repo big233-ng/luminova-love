@@ -656,17 +656,18 @@ async function searchWikidata(term: string, lane: string): Promise<CatalogItem[]
   const genrePattern = genreRegex
     ? `?film wdt:P136 ?matchGenre. ?matchGenre rdfs:label ?matchLabel. FILTER(LANG(?matchLabel) = "en" && REGEX(LCASE(STR(?matchLabel)), "${genreRegex}"))`
     : '';
-  const sparql = `SELECT ?film ?filmLabel ?date ?vid ?img ?desc (GROUP_CONCAT(DISTINCT ?genreLabel; separator="|") AS ?genres) WHERE {
+  const sparql = `SELECT ?film ?filmLabel ?date ?vid ?img ?desc ?sitelinks (GROUP_CONCAT(DISTINCT ?genreLabel; separator="|") AS ?genres) WHERE {
     ?film wdt:P31 wd:Q11424;
           wdt:P577 ?date;
-          wdt:P1651 ?vid.
+          wdt:P1651 ?vid;
+          wikibase:sitelinks ?sitelinks.
     FILTER(?date >= "2024-01-01T00:00:00Z"^^xsd:dateTime && ?date < "2027-01-01T00:00:00Z"^^xsd:dateTime)
     ${genrePattern}
     OPTIONAL { ?film wdt:P136 ?genre. ?genre rdfs:label ?genreLabel. FILTER(LANG(?genreLabel) = "en") }
     OPTIONAL { ?film wdt:P18 ?img }
     OPTIONAL { ?film schema:description ?desc. FILTER(LANG(?desc) = "en") }
     SERVICE wikibase:label { bd:serviceParam wikibase:language "en" }
-  } GROUP BY ?film ?filmLabel ?date ?vid ?img ?desc ORDER BY DESC(?date) LIMIT 250`;
+  } GROUP BY ?film ?filmLabel ?date ?vid ?img ?desc ?sitelinks ORDER BY DESC(?sitelinks) LIMIT 250`;
   const payload = await fetchJson<{ results?: { bindings?: WikidataBinding[] } }>(
     `https://query.wikidata.org/sparql?format=json&query=${encodeURIComponent(sparql)}`,
     { headers: { accept: 'application/sparql-results+json' }, timeoutMs: 30000 },

@@ -39,6 +39,30 @@ export function moodToEmote(mood: ChatMood | 'neutral'): EmoteType | null {
   return mood === 'neutral' ? null : map[mood] ?? null;
 }
 
+const KEYWORD_EMOTES: Array<[RegExp, EmoteType]> = [
+  [/kiss|mwah|😘|💋/, 'kiss'],
+  [/hug|cuddle|snuggle|🤗/, 'hug'],
+  [/love|heart|miss you|💗|❤️|😍/, 'love'],
+  [/flirt|sexy|hot stuff|😉/, 'wink'],
+  [/cute|adorab|pretty|beautiful|handsome|gorgeous|🥺/, 'blush'],
+  [/lol|haha|😂|🤣/, 'laugh'],
+  [/good night|sleepy|sleep tight|😴/, 'sleep'],
+  [/dance|💃/, 'dance'],
+  [/angry|mad at you|😤/, 'angry'],
+  [/hmm|thinking|🤔/, 'think'],
+  [/yay|celebrat|🎉|woohoo/, 'celebrate'],
+  [/wow|amazing|😮|omg/, 'surprise'],
+];
+
+/** Twitch-style keyword trigger: key words make the sender's avatar pop and emote. */
+export function keywordEmote(text: string): EmoteType | null {
+  const lowered = text.toLowerCase();
+  for (const [pattern, emote] of KEYWORD_EMOTES) {
+    if (pattern.test(lowered)) return emote;
+  }
+  return null;
+}
+
 export function moodEmoji(mood: ChatMood | 'neutral'): string {
   const icons: Record<ChatMood, string> = {
     loving: '❤️', cute: '🧸', caring: '🤍', flirty: '💋', bold: '🔥', shy: '🥺', laugh: '😂',

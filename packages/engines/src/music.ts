@@ -43,6 +43,15 @@ export function parseMusicUrl(input: string): ParsedMusicUrl | null {
       return { kind: 'youtube', url: url.href, youtubeVideoId: videoId };
     }
 
+    if (host === 'open.spotify.com') {
+      const segments = url.pathname.split('/').filter(Boolean);
+      const valid = ['track', 'album', 'playlist', 'episode', 'show'];
+      if (segments.length >= 2 && valid.includes(segments[0]) && /^[a-zA-Z0-9]+$/.test(segments[1])) {
+        return { kind: 'spotify', url: url.href };
+      }
+      return null;
+    }
+
     if (['soundcloud.com', 'www.soundcloud.com', 'm.soundcloud.com'].includes(host)) {
       const segments = url.pathname.split('/').filter(Boolean);
       if (segments.length < 2 || ['search', 'discover', 'you'].includes(segments[0])) return null;

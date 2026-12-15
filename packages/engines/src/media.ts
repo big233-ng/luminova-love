@@ -11,6 +11,8 @@ export type MediaKind =
   | 'vimeo'
   | 'dailymotion'
   | 'bilibili'
+  | 'spotify'
+  | 'soundcloud'
   | 'mp4'
   | 'file'
   | 'hls'
@@ -39,6 +41,8 @@ export const ALLOWED_EMBED_HOSTS = [
   'dailymotion.com',
   'www.dailymotion.com',
   'player.bilibili.com',
+  'open.spotify.com',
+  'w.soundcloud.com',
 ] as const;
 
 export function isAllowedEmbedHost(url: string): boolean {
@@ -165,6 +169,40 @@ export function parseMediaUrl(raw: string): MediaSource | null {
       supportsSync: true,
       note: 'Bilibili’s official player. Some region/account restrictions may apply.',
     };
+  }
+
+  const spotifyMatch = url.hostname === 'open.spotify.com'
+    ? url.pathname.match(/^\/(track|album|playlist|episode|show)\/([a-zA-Z0-9]+)/)
+    : null;
+  if (spotifyMatch) {
+    return {
+      kind: 'spotify',
+      embedUrl: `https://open.spotify.com/embed/${spotifyMatch[1]}/${spotifyMatch[2]}?utm_source=luminova-love&theme=0`,
+      originalUrl,
+      siteName: 'Spotify',
+      title: `Spotify · ${spotifyMatch[1]}`,
+      mode: 'embed',
+      supportsSync: false,
+      container: spotifyMatch[1],
+      note: 'Spotify embed plays inside the app. Playback controls live in the Spotify player; press play on both screens together.',
+    };
+  }
+
+  const scHost = url.hostname.replace(/^www\./, '').replace(/^m\./, '');
+  if (scHost === 'soundcloud.com') {
+    const segments = url.pathname.split('/').filter(Boolean);
+    if (segments.length >= 2 && !['search', 'discover', 'you', 'upload'].includes(segments[0])) {
+      return {
+        kind: 'soundcloud',
+        embedUrl: `https://w.soundcloud.com/player/?url=${encodeURIComponent(originalUrl)}&auto_play=false&visual=true`,
+        originalUrl,
+        siteName: 'SoundCloud',
+        title: `SoundCloud · ${segments.join(' / ')}`,
+        mode: 'embed',
+        supportsSync: false,
+        note: 'SoundCloud widget plays inside the app.',
+      };
+    }
   }
 
   if (/\.m3u8(\?|$)/i.test(url.pathname)) {

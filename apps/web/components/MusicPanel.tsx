@@ -579,6 +579,14 @@ export function MusicPanel({
               }}
             />
           </>
+        ) : state?.kind === 'spotify' ? (
+          <iframe
+            src={`https://open.spotify.com/embed${new URL(state.url).pathname}?utm_source=luminova-love&theme=0`}
+            className="h-[340px] w-full rounded-2xl"
+            allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
+            loading="lazy"
+            title="Spotify shared music"
+          />
         ) : state?.kind === 'soundcloud' ? (
           <iframe
             ref={frameRef}
@@ -710,7 +718,7 @@ export function MusicPanel({
             value={url}
             onChange={(event) => setUrl(event.target.value)}
             onKeyDown={(event) => event.key === 'Enter' && load()}
-            placeholder="YouTube Music, SoundCloud, or direct audio URL"
+            placeholder="YouTube Music, Spotify, SoundCloud, or direct audio URL"
             aria-label="Music track URL"
           />
           <button className="btn-primary" onClick={load}>Play together</button>

@@ -1357,7 +1357,7 @@ export function MovieStage({
                 className="input flex-1 py-2 text-sm"
                 value={url}
                 onChange={(event) => setUrl(event.target.value)}
-                placeholder="YouTube, Vimeo, Dailymotion, Bilibili, MP4/WebM/MOV/MKV/HLS link…"
+                placeholder="Paste any link: YouTube, Vimeo, Spotify, SoundCloud, MP4/WebM/MOV/MKV/HLS…"
                 onKeyDown={(event) => event.key === 'Enter' && handleLoadMedia()}
               />
               <button type="button" className="btn-primary text-sm" onClick={handleLoadMedia}>

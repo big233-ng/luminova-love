@@ -1,0 +1,631 @@
+'use client';
+
+import { useEffect, useRef } from 'react';
+import * as THREE from 'three';
+import type { AnimationType, Character, EmoteType } from '@luminova/types';
+
+export interface Avatar3DProps {
+  character: Character | null;
+  animation?: AnimationType;
+  emote?: EmoteType;
+  intensity?: number;
+  size?: number;
+  label?: string;
+  online?: boolean;
+}
+
+function shade(hex: string, amount: number): string {
+  const clean = hex.replace('#', '');
+  const num = parseInt(clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean, 16);
+  const r = Math.max(0, Math.min(255, ((num >> 16) & 255) + amount));
+  const g = Math.max(0, Math.min(255, ((num >> 8) & 255) + amount));
+  const b = Math.max(0, Math.min(255, (num & 255) + amount));
+  return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, '0')}`;
+}
+
+function animToEmote(animation: AnimationType): EmoteType | null {
+  switch (animation) {
+    case 'heart_pop': case 'heart_bloom': case 'heartbeat_pulse': return 'love';
+    case 'giggle_bounce': case 'laugh_shake': case 'jump': case 'beat_bounce': return 'laugh';
+    case 'shy_blush': case 'shy_peek': case 'hesitate_peek': return 'blush';
+    case 'sleep_curl': return 'sleep';
+    case 'spin': case 'grow_pop': case 'tap_spark': return 'celebrate';
+    case 'wave_goodbye': return 'wave';
+    case 'dance': return 'dance';
+    case 'cuddle_snug': case 'cuddle_nuzzle': return 'hug';
+    default: return null;
+  }
+}
+
+interface Rig {
+  root: THREE.Group;
+  headGroup: THREE.Group;
+  eyeL: THREE.Group;
+  eyeR: THREE.Group;
+  irisL: THREE.Mesh;
+  irisR: THREE.Mesh;
+  irisMatL: THREE.MeshStandardMaterial;
+  irisMatR: THREE.MeshStandardMaterial;
+  browL: THREE.Mesh;
+  browR: THREE.Mesh;
+  mouthSmile: THREE.Mesh;
+  mouthO: THREE.Mesh;
+  armL: THREE.Group;
+  armR: THREE.Group;
+  torso: THREE.Mesh;
+  cheekMatL: THREE.MeshStandardMaterial;
+  cheekMatR: THREE.MeshStandardMaterial;
+  hearts: THREE.Sprite[];
+  headY: number;
+}
+
+function heartTexture(): THREE.Texture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.font = '96px serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('❤️', 64, 70);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  return tex;
+}
+
+function buildRig(character: Character): Rig {
+  const skin = character.skinTone ?? '#FFD9BE';
+  const skinDark = shade(skin, -18);
+  const hairColor = character.hairColor ?? '#5B3148';
+  const outfitColor = character.outfitColor ?? '#5A2A4A';
+  const shoeColor = character.shoeColor ?? '#2A1622';
+  const eyeColor = character.eyeColor ?? '#6A3B4C';
+  const accent = character.accent ?? '#FF4D67';
+  const bodyShape = character.bodyShape ?? 'chibi';
+  const headR = bodyShape === 'classic' ? 0.5 : bodyShape === 'tall' ? 0.44 : 0.56;
+  const headY = bodyShape === 'classic' ? 1.68 : bodyShape === 'tall' ? 1.74 : 1.62;
+  const widthScale = bodyShape === 'tall' ? 0.9 : bodyShape === 'classic' ? 1.0 : 1.06;
+  const hairStyle = character.hairStyle === 'wave' ? 'long-wave' : character.hairStyle ?? 'long-wave';
+  const outfit = character.outfit ?? 'cozy-hoodie';
+
+  const mat = (color: string, roughness = 0.6, extra: Partial<THREE.MeshStandardMaterialParameters> = {}) =>
+    new THREE.MeshStandardMaterial({ color, roughness, metalness: 0.02, ...extra });
+  const skinMat = mat(skin, 0.55);
+  const skinDarkMat = mat(skinDark, 0.6);
+  const hairMat = mat(hairColor, 0.38, { metalness: 0.12 });
+  const outfitMat = mat(outfitColor, 0.75);
+  const pantsMat = mat(outfit === 'dress' ? skin : shade(outfitColor, -36), 0.75);
+  const shoeMat = mat(shoeColor, 0.4);
+
+  const root = new THREE.Group();
+  const body = new THREE.Group();
+  root.add(body);
+
+  // Legs + shoes
+  for (const side of [-1, 1]) {
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.07, 0.42, 14), pantsMat);
+    leg.position.set(side * 0.13, 0.42, 0);
+    body.add(leg);
+    const shoe = new THREE.Mesh(new THREE.SphereGeometry(0.09, 18, 12), shoeMat);
+    shoe.scale.set(1, 0.5, 1.7);
+    shoe.position.set(side * 0.13, 0.07, 0.05);
+    body.add(shoe);
+  }
+
+  // Torso / dress / suit
+  let torso: THREE.Mesh;
+  if (outfit === 'dress') {
+    torso = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.27, 0.34, 24), outfitMat);
+    torso.position.set(0, 1.1, 0);
+    const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.46, 0.44, 24), outfitMat);
+    skirt.position.set(0, 0.8, 0);
+    body.add(torso, skirt);
+  } else {
+    torso = new THREE.Mesh(new THREE.CylinderGeometry(0.25 * widthScale, 0.3 * widthScale, 0.56, 24), outfitMat);
+    torso.position.set(0, 0.98, 0);
+    body.add(torso);
+    if (outfit === 'boss-suit' || outfit === 'shirt' || character.accessory === 'tie') {
+      const shirt = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.3, 0.03), mat('#FFF8FB', 0.7));
+      shirt.position.set(0, 1.06, 0.25);
+      shirt.rotation.x = -0.12;
+      body.add(shirt);
+    }
+    if (outfit === 'boss-suit' || character.accessory === 'tie') {
+      const tie = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.012, 0.24, 10), mat('#FF4D67', 0.5));
+      tie.position.set(0, 1.0, 0.28);
+      tie.scale.z = 0.45;
+      const knot = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), mat('#FF4D67', 0.5));
+      knot.position.set(0, 1.14, 0.27);
+      body.add(tie, knot);
+    }
+  }
+
+  // Arms (pivot at shoulder so emotes can swing them)
+  const makeArm = (side: 1 | -1) => {
+    const group = new THREE.Group();
+    group.position.set(side * 0.3 * widthScale, 1.2, 0);
+    const sleeveMat = outfit === 'dress' ? skinMat : outfitMat;
+    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.062, 0.22, 6, 12), sleeveMat);
+    arm.position.y = -0.17;
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.062, 14, 10), skinMat);
+    hand.position.y = -0.37;
+    group.add(arm, hand);
+    group.rotation.z = side * 0.18;
+    body.add(group);
+    return group;
+  };
+  const armL = makeArm(-1);
+  const armR = makeArm(1);
+
+  // Head group (pivot at neck)
+  const headGroup = new THREE.Group();
+  headGroup.position.set(0, headY - headR * 0.85, 0);
+  body.add(headGroup);
+  const hy = headR * 0.85; // head centre offset inside headGroup
+
+  const head = new THREE.Mesh(new THREE.SphereGeometry(headR, 40, 28), skinMat);
+  head.scale.set(1, 0.94, 0.96);
+  head.position.y = hy;
+  headGroup.add(head);
+
+  // Ears + inner ears
+  for (const side of [-1, 1]) {
+    const ear = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.2, 14, 10), skinMat);
+    ear.position.set(side * headR * 0.97, hy, 0);
+    ear.scale.set(0.55, 1, 0.8);
+    headGroup.add(ear);
+  }
+
+  // Cheeks (blush)
+  const cheekMatL = mat('#FF8FA3', 0.7, { transparent: true, opacity: 0.5 });
+  const cheekMatR = mat('#FF8FA3', 0.7, { transparent: true, opacity: 0.5 });
+  for (const [side, cheekMat] of [[-1, cheekMatL], [1, cheekMatR]] as const) {
+    const cheek = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.2, 16, 12), cheekMat);
+    cheek.scale.set(1, 0.7, 0.4);
+    cheek.position.set(side * headR * 0.52, hy - headR * 0.16, headR * 0.74);
+    headGroup.add(cheek);
+  }
+
+  // Eyes
+  const makeEye = (side: 1 | -1) => {
+    const group = new THREE.Group();
+    group.position.set(side * headR * 0.36, hy + headR * 0.08, headR * 0.84);
+    const white = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.17, 20, 14), mat('#FFF8FB', 0.25));
+    white.scale.set(1, 1.25, 0.5);
+    const irisMat = mat(eyeColor, 0.3);
+    const iris = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.095, 18, 12), irisMat);
+    iris.position.z = headR * 0.1;
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.048, 14, 10), mat('#1d0f18', 0.25));
+    pupil.position.z = headR * 0.16;
+    const glint = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.028, 10, 8), mat('#FFFFFF', 0.2, { emissive: new THREE.Color('#FFFFFF'), emissiveIntensity: 0.7 }));
+    glint.position.set(-headR * 0.035, headR * 0.045, headR * 0.19);
+    group.add(white, iris, pupil, glint);
+    headGroup.add(group);
+    return { group, iris, irisMat };
+  };
+  const eyeL = makeEye(-1);
+  const eyeR = makeEye(1);
+
+  // Brows
+  const browMat = mat(shade(hairColor, -14), 0.55);
+  const makeBrow = (side: 1 | -1) => {
+    const brow = new THREE.Mesh(new THREE.BoxGeometry(headR * 0.34, headR * 0.055, headR * 0.04), browMat);
+    brow.position.set(side * headR * 0.36, hy + headR * 0.34, headR * 0.82);
+    brow.rotation.z = side * -0.08;
+    headGroup.add(brow);
+    return brow;
+  };
+  const browL = makeBrow(-1);
+  const browR = makeBrow(1);
+
+  // Nose
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.09, 14, 10), skinDarkMat);
+  nose.scale.set(0.8, 1.1, 0.7);
+  nose.position.set(0, hy - headR * 0.08, headR * 0.96);
+  headGroup.add(nose);
+
+  // Mouths: smile arc + open O
+  const mouthSmile = new THREE.Mesh(
+    new THREE.TorusGeometry(headR * 0.17, headR * 0.032, 10, 24, Math.PI),
+    mat('#9B3550', 0.45),
+  );
+  mouthSmile.position.set(0, hy - headR * 0.3, headR * 0.9);
+  mouthSmile.rotation.z = Math.PI;
+  mouthSmile.rotation.x = -0.15;
+  headGroup.add(mouthSmile);
+  const mouthO = new THREE.Mesh(new THREE.TorusGeometry(headR * 0.085, headR * 0.03, 10, 20), mat('#9B3550', 0.45));
+  mouthO.position.set(0, hy - headR * 0.32, headR * 0.92);
+  mouthO.visible = false;
+  headGroup.add(mouthO);
+
+  // Hair
+  const hairGroup = new THREE.Group();
+  headGroup.add(hairGroup);
+  const cap = (thetaLength: number, tilt = -0.32, yOff = 0.03) => {
+    const capMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(headR * 1.07, 36, 22, 0, Math.PI * 2, 0, thetaLength),
+      hairMat,
+    );
+    capMesh.position.y = hy + yOff;
+    capMesh.rotation.x = tilt;
+    hairGroup.add(capMesh);
+    return capMesh;
+  };
+  switch (hairStyle) {
+    case 'bun': {
+      cap(1.55);
+      const bun = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.3, 18, 14), hairMat);
+      bun.position.set(0, hy + headR * 0.98, -headR * 0.25);
+      hairGroup.add(bun);
+      break;
+    }
+    case 'ponytail': {
+      cap(1.6);
+      const tail = new THREE.Mesh(new THREE.CapsuleGeometry(headR * 0.13, headR * 0.7, 6, 12), hairMat);
+      tail.position.set(0, hy + headR * 0.35, -headR * 0.95);
+      tail.rotation.x = 0.55;
+      hairGroup.add(tail);
+      break;
+    }
+    case 'braids': {
+      cap(1.7);
+      for (const side of [-1, 1]) {
+        const braid = new THREE.Mesh(new THREE.CapsuleGeometry(headR * 0.11, headR * 0.75, 6, 12), hairMat);
+        braid.position.set(side * headR * 0.82, hy - headR * 0.1, headR * 0.25);
+        braid.rotation.z = side * -0.14;
+        hairGroup.add(braid);
+      }
+      break;
+    }
+    case 'curly': {
+      cap(1.9, -0.2, 0.06);
+      for (let i = 0; i < 11; i++) {
+        const angle = (i / 11) * Math.PI * 2;
+        const puff = new THREE.Mesh(new THREE.SphereGeometry(headR * (0.2 + (i % 3) * 0.03), 14, 10), hairMat);
+        puff.position.set(Math.cos(angle) * headR * 0.72, hy + headR * (0.62 + (i % 2) * 0.22), Math.sin(angle) * headR * 0.72 - headR * 0.1);
+        hairGroup.add(puff);
+      }
+      break;
+    }
+    case 'bob': {
+      const bob = cap(2.15, -0.18, -0.02);
+      bob.scale.set(1.04, 1.12, 1.04);
+      break;
+    }
+    case 'pixie': case 'short': case 'side-part': {
+      const m = cap(hairStyle === 'side-part' ? 1.5 : 1.35, -0.42, 0.04);
+      if (hairStyle === 'side-part') m.rotation.z = 0.16;
+      break;
+    }
+    default: { // long-wave
+      cap(2.0, -0.22, 0.02);
+      for (const side of [-1, 1]) {
+        const lock = new THREE.Mesh(new THREE.CapsuleGeometry(headR * 0.14, headR * 0.55, 6, 12), hairMat);
+        lock.position.set(side * headR * 0.88, hy - headR * 0.25, headR * 0.3);
+        lock.rotation.z = side * -0.1;
+        hairGroup.add(lock);
+      }
+    }
+  }
+
+  // Accessories
+  const accessory = character.accessory ?? 'none';
+  if (accessory === 'glasses') {
+    const frameMat = mat('#2A1A24', 0.35);
+    for (const side of [-1, 1]) {
+      const lens = new THREE.Mesh(new THREE.TorusGeometry(headR * 0.19, headR * 0.025, 10, 24), frameMat);
+      lens.position.set(side * headR * 0.36, hy + headR * 0.08, headR * 1.0);
+      headGroup.add(lens);
+    }
+    const bridge = new THREE.Mesh(new THREE.BoxGeometry(headR * 0.22, headR * 0.03, headR * 0.03), frameMat);
+    bridge.position.set(0, hy + headR * 0.1, headR * 1.0);
+    headGroup.add(bridge);
+  } else if (accessory === 'bow') {
+    const bowMat = mat(accent, 0.5);
+    for (const side of [-1, 1]) {
+      const wing = new THREE.Mesh(new THREE.ConeGeometry(headR * 0.14, headR * 0.3, 14), bowMat);
+      wing.position.set(headR * 0.72 + side * headR * 0.14, hy + headR * 0.92, headR * 0.35);
+      wing.rotation.z = side * Math.PI * 0.55;
+      wing.scale.z = 0.45;
+      headGroup.add(wing);
+    }
+    const knot = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.07, 12, 10), mat(shade(accent, -30), 0.5));
+    knot.position.set(headR * 0.72, hy + headR * 0.92, headR * 0.35);
+    headGroup.add(knot);
+  } else if (accessory === 'flower') {
+    const center = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.07, 12, 10), mat('#FFC94D', 0.5));
+    center.position.set(-headR * 0.68, hy + headR * 0.72, headR * 0.55);
+    headGroup.add(center);
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      const petal = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.075, 12, 10), mat('#FFE1EC', 0.55));
+      petal.scale.set(1, 1, 0.5);
+      petal.position.set(-headR * 0.68 + Math.cos(a) * headR * 0.13, hy + headR * 0.72 + Math.sin(a) * headR * 0.13, headR * 0.55);
+      headGroup.add(petal);
+    }
+  } else if (accessory === 'cap') {
+    const capMesh = new THREE.Mesh(new THREE.SphereGeometry(headR * 1.1, 28, 14, 0, Math.PI * 2, 0, 1.25), mat(accent, 0.6));
+    capMesh.position.y = hy + headR * 0.08;
+    capMesh.rotation.x = -0.18;
+    const brim = new THREE.Mesh(new THREE.CylinderGeometry(headR * 0.62, headR * 0.62, headR * 0.05, 24), mat(shade(accent, -28), 0.6));
+    brim.scale.set(1, 1, 0.62);
+    brim.position.set(0, hy + headR * 0.62, headR * 0.78);
+    headGroup.add(capMesh, brim);
+  } else if (accessory === 'headphones') {
+    const band = new THREE.Mesh(new THREE.TorusGeometry(headR * 1.08, headR * 0.07, 12, 28, Math.PI), mat('#2C2233', 0.45));
+    band.position.y = hy;
+    headGroup.add(band);
+    for (const side of [-1, 1]) {
+      const cup = new THREE.Mesh(new THREE.CylinderGeometry(headR * 0.2, headR * 0.2, headR * 0.12, 18), mat('#2C2233', 0.45));
+      cup.rotation.z = Math.PI / 2;
+      cup.position.set(side * headR * 1.05, hy, 0);
+      headGroup.add(cup);
+    }
+  } else if (accessory === 'pacifier') {
+    const paci = new THREE.Mesh(new THREE.TorusGeometry(headR * 0.11, headR * 0.035, 10, 20), mat('#FF8FAB', 0.4));
+    paci.position.set(0, hy - headR * 0.3, headR * 1.02);
+    const shield = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.055, 12, 10), mat('#FFE1EC', 0.4));
+    shield.scale.set(1, 1, 0.5);
+    shield.position.set(0, hy - headR * 0.3, headR * 1.06);
+    headGroup.add(paci, shield);
+  }
+
+  // Floating hearts pool (love/kiss/hug/celebrate)
+  const tex = heartTexture();
+  const hearts: THREE.Sprite[] = [];
+  for (let i = 0; i < 6; i++) {
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 0, depthWrite: false }));
+    sprite.scale.set(0.22, 0.22, 1);
+    sprite.position.set(0, headY + 0.5, 0.3);
+    sprite.visible = false;
+    body.add(sprite);
+    hearts.push(sprite);
+  }
+
+  root.scale.setScalar(bodyShape === 'tall' ? 1.04 : 1);
+  return {
+    root, headGroup,
+    eyeL: eyeL.group, eyeR: eyeR.group,
+    irisL: eyeL.iris, irisR: eyeR.iris,
+    irisMatL: eyeL.irisMat, irisMatR: eyeR.irisMat,
+    browL, browR, mouthSmile, mouthO, armL, armR, torso,
+    cheekMatL, cheekMatR, hearts, headY,
+  };
+}
+
+function disposeGroup(group: THREE.Group) {
+  group.traverse((node) => {
+    if (node instanceof THREE.Mesh || node instanceof THREE.Sprite) {
+      node.geometry?.dispose();
+      const material = (node as THREE.Mesh).material;
+      if (Array.isArray(material)) material.forEach((m) => m.dispose());
+      else material?.dispose();
+    }
+  });
+}
+
+export function Avatar3D({
+  character,
+  animation = 'idle_breathe',
+  emote,
+  intensity = 1,
+  size = 150,
+  label,
+  online = false,
+}: Avatar3DProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const rigRef = useRef<Rig | null>(null);
+  const emoteRef = useRef<EmoteType | null>(null);
+  const animRef = useRef<AnimationType>(animation);
+  const pointerRef = useRef({ x: 0, y: 0 });
+  const intensityRef = useRef(intensity);
+  const characterRef = useRef<Character | null>(character ?? null);
+  const characterEyeColorRef = useRef<string | undefined>(character?.eyeColor);
+  const sceneRef = useRef<((character: Character | null) => void) | null>(null);
+  characterRef.current = character ?? null;
+  characterEyeColorRef.current = character?.eyeColor;
+  emoteRef.current = emote ?? null;
+  animRef.current = animation;
+  intensityRef.current = intensity;
+
+  const characterKey = JSON.stringify(character ?? {});
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(32, 0.78, 0.1, 50);
+    camera.position.set(0, 1.3, 3.9);
+    camera.lookAt(0, 1.05, 0);
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.12;
+    renderer.domElement.style.position = 'absolute';
+    renderer.domElement.style.inset = '0';
+    container.appendChild(renderer.domElement);
+
+    scene.add(new THREE.HemisphereLight(0xfff4ea, 0x2a2538, 1.5));
+    const key = new THREE.DirectionalLight(0xffffff, 2.1);
+    key.position.set(1.6, 2.6, 2.2);
+    scene.add(key);
+    const rim = new THREE.DirectionalLight(0xffc2dd, 1.3);
+    rim.position.set(-1.8, 1.9, -1.6);
+    scene.add(rim);
+    const fill = new THREE.PointLight(0xffe9f4, 6, 8);
+    fill.position.set(-1.2, 0.8, 2.2);
+    scene.add(fill);
+
+    const buildFor = (next: Character | null) => {
+      if (rigRef.current) {
+        scene.remove(rigRef.current.root);
+        disposeGroup(rigRef.current.root);
+      }
+      const fallback: Character = { id: 'p', userId: 'p', name: 'Partner', skinTone: '#FFD9BE', hairStyle: 'long-wave', outfit: 'cozy-hoodie', stylePack: 'cute', accent: '#FF4D67' };
+      rigRef.current = buildRig(next ?? fallback);
+      scene.add(rigRef.current.root);
+    };
+    sceneRef.current = buildFor;
+    buildFor(characterRef.current);
+
+    const resize = () => {
+      const w = container.clientWidth || size;
+      const h = container.clientHeight || size * 1.28;
+      renderer.setSize(w, h, false);
+      camera.aspect = w / Math.max(1, h);
+      camera.updateProjectionMatrix();
+    };
+    resize();
+    const observer = new ResizeObserver(resize);
+    observer.observe(container);
+
+    const onPointer = (event: PointerEvent) => {
+      pointerRef.current = {
+        x: (event.clientX / Math.max(1, window.innerWidth)) * 2 - 1,
+        y: (event.clientY / Math.max(1, window.innerHeight)) * 2 - 1,
+      };
+    };
+    window.addEventListener('pointermove', onPointer);
+
+    const clock = new THREE.Clock();
+    let nextBlink = 1.8;
+    let blinkStart = -1;
+    const weights = { headX: 0, headY: 0, headZ: 0, browL: 0, browR: 0, armLz: -0.18, armRz: 0.18, armLx: 0, armRx: 0, bounce: 0, shake: 0, eyeSY: 1, cheek: 0.5 };
+    let raf = 0;
+
+    const animate = () => {
+      raf = requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const t = clock.elapsedTime;
+      const rig = rigRef.current;
+      const blinkFactor = (() => {
+        if (blinkStart < 0 && t >= nextBlink) blinkStart = t;
+        if (blinkStart >= 0) {
+          const p = (t - blinkStart) / 0.16;
+          if (p >= 1) { blinkStart = -1; nextBlink = t + 2.4 + Math.random() * 3; return 1; }
+          return Math.max(0.08, 1 - Math.sin(p * Math.PI) * 0.92);
+        }
+        return 1;
+      })();
+
+      if (rig) {
+        const e = emoteRef.current ?? animToEmote(animRef.current);
+        const k = Math.max(0.3, Math.min(1.6, intensityRef.current));
+        let headX = 0, headZ = 0, browL = 0, browR = 0, armLz = -0.18, armRz = 0.18, armLx = 0, armRx = 0, bounce = 0, shake = 0, eyeSY = 1, cheek = 0.5;
+        let mouthMode: 'smile' | 'o' = 'smile';
+        let mouthRotZ = Math.PI;
+        let mouthScale = 1;
+        switch (e) {
+          case 'laugh': headX = -0.14; shake = Math.sin(t * 26) * 0.012 * k; bounce = Math.abs(Math.sin(t * 7)) * 0.05 * k; eyeSY = 0.55; cheek = 0.75; mouthScale = 1.3; break;
+          case 'cry': headZ = 0.2; browL = 0.45; browR = 0.45; mouthScale = 0.6; break;
+          case 'kiss': headZ = -0.16; eyeSY = 0.6; mouthMode = 'o'; break;
+          case 'blush': headZ = 0.12; eyeSY = 0.75; cheek = 0.95; mouthScale = 0.85; break;
+          case 'sleep': headX = 0.42; headZ = -0.08; eyeSY = 0.12; armLz = -0.3; armRz = 0.3; break;
+          case 'wave': armRz = 2.5 + Math.sin(t * 9) * 0.35; headZ = 0.08; break;
+          case 'dance': bounce = Math.abs(Math.sin(t * 6.5)) * 0.07 * k; armLz = -0.18 + Math.sin(t * 6.5) * 0.5; armRz = 0.18 - Math.sin(t * 6.5) * 0.5; headZ = Math.sin(t * 3.25) * 0.09; cheek = 0.7; break;
+          case 'surprise': headX = -0.1; browL = -0.3; browR = -0.3; eyeSY = 1.18; mouthMode = 'o'; break;
+          case 'hug': armLx = -1.15; armRx = -1.15; headZ = 0.06; cheek = 0.85; break;
+          case 'wink': eyeSY = 1; browR = -0.2; mouthRotZ = Math.PI * 0.8; break;
+          case 'love': eyeSY = 1.1; cheek = 0.95; bounce = Math.abs(Math.sin(t * 5)) * 0.03; break;
+          case 'angry': shake = Math.sin(t * 34) * 0.014 * k; browL = 0.55; browR = 0.55; mouthScale = 0.65; headX = 0.08; break;
+          case 'think': headZ = -0.2; headX = 0.1; browR = -0.25; mouthRotZ = Math.PI * 0.82; break;
+          case 'celebrate': bounce = Math.max(0, Math.sin(t * 7)) * 0.13 * k; armLz = -2.6 + Math.sin(t * 7) * 0.25; armRz = 2.6 - Math.sin(t * 7) * 0.25; eyeSY = 1.1; break;
+          default: break;
+        }
+        const s = 1 - Math.exp(-14 * dt);
+        weights.headX += (headX - weights.headX) * s;
+        weights.headZ += (headZ - weights.headZ) * s;
+        weights.browL += (browL - weights.browL) * s;
+        weights.browR += (browR - weights.browR) * s;
+        weights.armLz += (armLz - weights.armLz) * s;
+        weights.armRz += (armRz - weights.armRz) * s;
+        weights.armLx += (armLx - weights.armLx) * s;
+        weights.armRx += (armRx - weights.armRx) * s;
+        weights.bounce += (bounce - weights.bounce) * s;
+        weights.shake = shake;
+        weights.eyeSY += (eyeSY - weights.eyeSY) * s;
+        weights.cheek += (cheek - weights.cheek) * s;
+
+        const breathe = Math.sin(t * 1.5) * 0.012;
+        rig.torso.scale.set(1, 1 + breathe, 1);
+        rig.root.position.y = weights.bounce;
+        rig.root.position.x = weights.shake;
+        rig.root.rotation.z = Math.sin(t * 0.7) * 0.012;
+
+        const px = pointerRef.current.x;
+        const py = pointerRef.current.y;
+        rig.headGroup.rotation.y += ((px * 0.38) - rig.headGroup.rotation.y) * s;
+        rig.headGroup.rotation.x += ((py * 0.2 + weights.headX + Math.sin(t * 0.8) * 0.02) - rig.headGroup.rotation.x) * s;
+        rig.headGroup.rotation.z += ((weights.headZ + Math.sin(t * 0.55) * 0.02) - rig.headGroup.rotation.z) * s;
+
+        const finalEyeSY = Math.max(0.06, weights.eyeSY * blinkFactor * (e === 'wink' ? 1 : 1));
+        rig.eyeL.scale.y = e === 'wink' ? weights.eyeSY * blinkFactor : finalEyeSY;
+        rig.eyeR.scale.y = e === 'wink' ? 0.1 : finalEyeSY;
+        rig.irisL.position.x = px * 0.02;
+        rig.irisR.position.x = px * 0.02;
+        rig.irisL.position.y = -py * 0.014;
+        rig.irisR.position.y = -py * 0.014;
+        const isLove = e === 'love';
+        const irisColor = new THREE.Color(isLove ? '#FF4D67' : (characterEyeColorRef.current ?? '#6A3B4C'));
+        rig.irisMatL.color.lerp(irisColor, s);
+        rig.irisMatR.color.lerp(irisColor, s);
+
+        rig.browL.rotation.z = -0.08 + weights.browL * 0.55;
+        rig.browR.rotation.z = 0.08 - weights.browR * 0.55;
+
+        rig.mouthSmile.visible = mouthMode === 'smile';
+        rig.mouthO.visible = mouthMode === 'o';
+        rig.mouthSmile.rotation.z += (mouthRotZ - rig.mouthSmile.rotation.z) * s;
+        rig.mouthSmile.scale.setScalar(mouthScale);
+        rig.mouthO.scale.set(1, 1.25, 1);
+
+        rig.armL.rotation.z = weights.armLz;
+        rig.armR.rotation.z = weights.armRz;
+        rig.armL.rotation.x = weights.armLx;
+        rig.armR.rotation.x = weights.armRx;
+
+        rig.cheekMatL.opacity = weights.cheek;
+        rig.cheekMatR.opacity = weights.cheek;
+
+        const showHearts = e === 'love' || e === 'kiss' || e === 'hug' || e === 'celebrate';
+        rig.hearts.forEach((sprite, i) => {
+          if (!showHearts) { sprite.visible = false; return; }
+          sprite.visible = true;
+          const frac = (t * 0.45 + i / rig.hearts.length) % 1;
+          sprite.position.set(Math.sin((t + i) * 1.7) * 0.3, rig.headY + 0.35 + frac * 0.85, 0.35);
+          (sprite.material as THREE.SpriteMaterial).opacity = (1 - frac) * 0.95;
+          const sc = 0.16 + frac * 0.12;
+          sprite.scale.set(sc, sc, 1);
+        });
+      }
+      renderer.render(scene, camera);
+    };
+    animate();
+
+    return () => {
+      cancelAnimationFrame(raf);
+      observer.disconnect();
+      window.removeEventListener('pointermove', onPointer);
+      if (rigRef.current) { scene.remove(rigRef.current.root); disposeGroup(rigRef.current.root); rigRef.current = null; }
+      renderer.dispose();
+      renderer.domElement.remove();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    sceneRef.current?.(character ?? null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [characterKey]);
+
+  return (
+    <div className="relative flex flex-col items-center" style={{ width: size }}>
+      <div ref={containerRef} style={{ width: size, height: size * 1.28 }} aria-label={`${character?.name ?? 'Partner'} 3D avatar`} />
+      <span className="mt-1 text-center text-sm font-medium text-[#FFF6FA]">
+        {label ?? character?.name ?? 'Partner'}
+        {online && <span className="ml-1 text-[#7FFFD4]">●</span>}
+      </span>
+    </div>
+  );
+}

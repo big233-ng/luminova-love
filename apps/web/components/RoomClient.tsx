@@ -24,11 +24,12 @@ import type {
 import { getSocket, loadSession, request, saveSession, type SessionUser } from '@/lib/socket';
 import { Events } from '@/lib/events';
 import type { CharacterUpdate, RoomState } from '@/lib/types';
-import { GlassPanel } from '@luminova/ui';
+import { GlassPanel, CharacterView } from '@luminova/ui';
 import { playSfx } from '@luminova/engines';
 import { ActivityBar } from './ActivityBar';
 import { CharacterStage } from './CharacterStage';
 import { CharacterStudio } from './CharacterStudio';
+import { keywordEmote } from '@/lib/chat-mood';
 import { CallPanel } from './CallPanel';
 import { ChatPanel } from './ChatPanel';
 import { DrawingPanel } from './DrawingPanel';
@@ -81,6 +82,13 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
   const [activity, setActivity] = useState<ActivityType>('movie');
   const [selectedGame, setSelectedGame] = useState('glow-sync');
   const [promptOffset, setPromptOffset] = useState(0);
+  const [emotePop, setEmotePop] = useState<{ emote: EmoteType; name: string; isMe: boolean; key: number } | null>(null);
+
+  useEffect(() => {
+    if (!emotePop) return;
+    const timer = window.setTimeout(() => setEmotePop(null), 2400);
+    return () => window.clearTimeout(timer);
+  }, [emotePop]);
   const [partnerTyping, setPartnerTyping] = useState(false);
   const [online, setOnline] = useState<Record<string, boolean>>({});
   const [animations, setAnimations] = useState<Record<string, CharacterUpdate>>({});
@@ -190,8 +198,13 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
     
     void connectAndJoin();
 
-    const onChat = (message: ChatMessage) =>
+    const onChat = (message: ChatMessage) => {
       setState((prev) => ({ ...prev, messages: [...prev.messages, message] }));
+      const popEmote = keywordEmote(message.text);
+      if (popEmote) {
+        setEmotePop({ emote: popEmote, name: message.senderName, isMe: message.senderId === stored.id, key: Date.now() });
+      }
+    };
 
     const onChatReaction = (payload: { messageId: string; reactions: Record<string, number> }) =>
       setState((prev) => ({
@@ -563,6 +576,48 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
           ))}
         </AnimatePresence>
       </div>
+
+      <AnimatePresence>
+        {emotePop && (
+          <motion.div
+            key={emotePop.key}
+            className="pointer-events-none fixed inset-0 z-[70] grid place-items-center"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+          >
+            <motion.div
+              initial={{ scale: 0.3, y: 60, rotate: -4 }}
+              animate={{ scale: [0.3, 1.18, 1], y: [60, -12, 0], rotate: [-4, 2, 0] }}
+              exit={{ scale: 0.6, opacity: 0, y: 30 }}
+              transition={{ duration: 0.55, times: [0, 0.65, 1] }}
+              className="relative flex flex-col items-center rounded-[2rem] border border-white/20 bg-black/45 px-10 pb-5 pt-6 shadow-2xl backdrop-blur-md"
+            >
+              {['❤️', '💗', '💖'].map((heart, i) => (
+                <motion.span
+                  key={heart}
+                  className="absolute text-2xl"
+                  style={{ left: `${18 + i * 32}%`, top: -6 }}
+                  initial={{ opacity: 0, y: 14 }}
+                  animate={{ opacity: [0, 1, 0], y: -52 }}
+                  transition={{ duration: 1.6, delay: 0.15 + i * 0.18, repeat: Infinity, repeatDelay: 0.4 }}
+                >
+                  {heart}
+                </motion.span>
+              ))}
+              <CharacterView
+                character={emotePop.isMe ? session.character : partnerCharacter}
+                animation="idle"
+                emote={emotePop.emote}
+                emoteDuration={2200}
+                size={210}
+                label={`${emotePop.name} ${emotePop.isMe ? '(you)' : ''}`}
+                glow
+              />
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <header className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div>

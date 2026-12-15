@@ -30,6 +30,14 @@ test('parseMediaUrl accepts supported public embeds and rejects unsafe protocols
   assert.equal(mkv?.kind, 'file');
   assert.match(mkv?.note ?? '', /may not decode/);
 
+  const spotify = parseMediaUrl('https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC?si=abc');
+  assert.equal(spotify?.kind, 'spotify');
+  assert.match(spotify?.embedUrl ?? '', /open\.spotify\.com\/embed\/track\/4uLU6hMCjMI75M1A2tKUQC/);
+
+  const soundcloud = parseMediaUrl('https://soundcloud.com/artist-name/track-name');
+  assert.equal(soundcloud?.kind, 'soundcloud');
+  assert.match(soundcloud?.embedUrl ?? '', /w\.soundcloud\.com\/player\/\?url=/);
+
   assert.equal(parseMediaUrl('javascript:alert(1)'), null);
 });
 
@@ -43,6 +51,8 @@ test('parseMusicUrl validates YouTube Music, SoundCloud and secure direct audio 
     },
   );
   assert.equal(parseMusicUrl('https://soundcloud.com/artist/track')?.kind, 'soundcloud');
+  assert.equal(parseMusicUrl('https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC')?.kind, 'spotify');
+  assert.equal(parseMusicUrl('https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M')?.kind, 'spotify');
   assert.equal(parseMusicUrl('https://cdn.example.com/song.mp3')?.kind, 'audio');
   assert.equal(parseMusicUrl('http://cdn.example.com/song.mp3'), null);
   assert.equal(parseMusicUrl('https://music.youtube.com/playlist?list=PL123'), null);

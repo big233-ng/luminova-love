@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import type { AnimationType, Character, EmoteType } from '@luminova/types';
-import { CharacterView } from '@luminova/ui';
+import { CharacterView, Avatar3D } from '@luminova/ui';
 import { emotionColors } from '@luminova/tokens';
 import type { CharacterUpdate } from '@/lib/types';
 
@@ -120,6 +120,7 @@ export function CharacterStage({
   onEmote?: (emote: EmoteType) => void;
 }) {
   const [now, setNow] = useState(() => Date.now());
+  const [show3d, setShow3d] = useState(false);
 
   // A light heartbeat keeps cuddle expiry + "together" hints honest.
   useEffect(() => {
@@ -193,18 +194,30 @@ export function CharacterStage({
               }
               transition={{ type: 'spring', stiffness: 130, damping: 14 }}
             >
-              <CharacterView
-                character={slot.character}
-                animation={state.animation}
-                intensity={intensity}
-                particles={state.particles}
-                burstKey={state.burstKey}
-                emote={state.emote ?? undefined}
-                emoteDuration={state.emoteDuration}
-                online={slot.online}
-                size={118}
-                label={slot.name}
-              />
+              {show3d ? (
+                <Avatar3D
+                  character={slot.character}
+                  animation={state.animation}
+                  emote={state.emote ?? undefined}
+                  intensity={intensity}
+                  online={slot.online}
+                  size={118}
+                  label={slot.name}
+                />
+              ) : (
+                <CharacterView
+                  character={slot.character}
+                  animation={state.animation}
+                  intensity={intensity}
+                  particles={state.particles}
+                  burstKey={state.burstKey}
+                  emote={state.emote ?? undefined}
+                  emoteDuration={state.emoteDuration}
+                  online={slot.online}
+                  size={118}
+                  label={slot.name}
+                />
+              )}
               <AnimatePresence>
                 {slot.typing && (
                   <motion.div
@@ -246,6 +259,15 @@ export function CharacterStage({
       {onEmote && (
         <div className="relative mt-3 flex flex-wrap items-center justify-center gap-1.5" aria-label="Avatar emotes">
           <span className="text-[10px] uppercase tracking-wider text-white/35 mr-1">Emote</span>
+          <button
+            type="button"
+            onClick={() => setShow3d((v) => !v)}
+            aria-pressed={show3d}
+            className={`rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider transition ${show3d ? 'bg-[#FF5CF0]/30 text-pink-100' : 'bg-white/10 text-white/60 hover:bg-white/20'}`}
+            title="Toggle 3D avatars"
+          >
+            {show3d ? '3D on' : '3D'}
+          </button>
           {EMOTES.map((emote) => (
             <motion.button
               key={emote.id}

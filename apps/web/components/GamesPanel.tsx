@@ -37,6 +37,7 @@ const CATALOG: GameDef[] = [
   { id: 'love-fleet', emoji: '🚢', name: 'Love Fleet', mood: 'flirty', hint: 'Battleship for two: sink their fleet, guard your heart.' },
   { id: 'typing-race', emoji: '⌨️', name: 'Typing Race', mood: 'playful', hint: 'Type the love note fastest — first finished wins.' },
   { id: 'rapid-fire', emoji: '⏱️', name: 'Rapid-Fire Quiz Race', mood: 'deep', hint: 'Same question, fastest correct answer scores.' },
+  { id: 'custom-create', emoji: '🛠️', name: 'Create-A-Game Studio', mood: 'deep', hint: 'Invent your own game, write the rules, play it together.' },
   { id: 'glow-sync', emoji: '✨', name: 'Glow Sync', mood: 'cozy', hint: 'Tap together to fill the shared glow.' },
   { id: 'heart-link', emoji: '💞', name: 'Heart Link', mood: 'cozy', hint: 'Send hearts and watch the love meter bloom.' },
   { id: 'tap-race', emoji: '⚡', name: 'Tiny Tap Race', mood: 'playful', hint: 'A harmless little race — first to twenty wins.' },
@@ -155,6 +156,7 @@ export function GamesPanel({ game, myId, partnerId, selected, onSelect, onAction
           {selected === 'love-fleet' && <LoveFleet state={state} myId={myId} partnerId={partnerId} patch={patch} bump={bump} onAction={onAction} />}
           {selected === 'typing-race' && <TypingRace state={state} myId={myId} partnerId={partnerId} patch={patch} bump={bump} onAction={onAction} />}
           {selected === 'rapid-fire' && <RapidFire state={state} myId={myId} partnerId={partnerId} patch={patch} bump={bump} onAction={onAction} />}
+          {selected === 'custom-create' && <CustomCreate state={state} myId={myId} patch={patch} bump={bump} onAction={onAction} />}
           {(selected === 'glow-sync' || selected === 'heart-link' || selected === 'tap-race') && <TapGame selected={selected} state={state} myId={myId} partnerId={partnerId} onGameAction={onGameAction} onAction={onAction} />}
         </div>
       </div>
@@ -789,6 +791,66 @@ function RapidFire({ state, myId, partnerId, patch, bump, onAction }: any) {
       {question.options.map((option, i) => <button key={option} type="button" disabled={Boolean(myAnswer)} onClick={() => answer(i)} className={`rounded-xl border p-3 text-left text-sm transition ${myAnswer?.choice === i ? 'border-[#FF5CF0]/60 bg-[#FF5CF0]/10' : 'border-white/10 bg-white/5 hover:bg-white/10'} ${revealed && i === question.a ? 'border-emerald-300/60' : ''}`}>{option}{theirAnswer?.choice === i && <span className="ml-2 text-xs text-pink-200">· them</span>}</button>)}
     </div>
     <SmallBtn onClick={() => patch({ idx: idx + 1, answers: {}, firstCorrectBy: null })}>Next question</SmallBtn>
+  </div>;
+}
+
+type CustomGame = { id: string; name: string; rules: string; win: string; by: string; at: number };
+
+function CustomCreate({ state, myId, patch, bump, onAction }: any) {
+  const [name, setName] = useState('');
+  const [rules, setRules] = useState('');
+  const [win, setWin] = useState('');
+  const [playText, setPlayText] = useState('');
+  const [openId, setOpenId] = useState<string | null>(null);
+  const games = (state.customGames as CustomGame[]) ?? [];
+  const plays = (state.plays as Record<string, Array<{ by: string; text: string; at: number }>>) ?? {};
+  const create = () => {
+    if (!name.trim() || !rules.trim()) return;
+    const game: CustomGame = { id: `${myId}-${Date.now()}`, name: name.trim(), rules: rules.trim(), win: win.trim(), by: myId, at: Date.now() };
+    patch({ customGames: [...games, game] });
+    setName(''); setRules(''); setWin(''); setOpenId(game.id);
+    onAction('HEART_EMOJI');
+  };
+  const logRound = (gameId: string) => {
+    if (!playText.trim()) return;
+    patch({ plays: { ...plays, [gameId]: [...(plays[gameId] ?? []), { by: myId, text: playText.trim(), at: Date.now() }] } });
+    setPlayText('');
+    onAction('TAP');
+  };
+  return <div className="space-y-3">
+    <Prompt label="Create-A-Game Studio" text="Invent a game only the two of you would play. Describe the rules, how someone wins, then log your rounds together. Your creations stay saved here for both of you." />
+    <div className="grid gap-3 sm:grid-cols-2">
+      <Field label="Game name" value={name} onChange={setName} placeholder="e.g. Midnight Snack Roulette" />
+      <Field label="How do you win? (optional)" value={win} onChange={setWin} placeholder="First to… wins a kiss / chooses the movie…" />
+    </div>
+    <Field label="The rules" value={rules} onChange={setRules} placeholder="Take turns… whoever… loses owes…" />
+    <SmallBtn tone="primary" onClick={create}>Save our game</SmallBtn>
+    <div className="space-y-2">
+      {games.length === 0 && <p className="text-sm text-white/40">No custom games yet — invent the first one above.</p>}
+      {games.map((game) => (
+        <div key={game.id} className="rounded-xl bg-black/20 p-3 text-sm">
+          <button type="button" onClick={() => setOpenId(openId === game.id ? null : game.id)} className="flex w-full items-center justify-between gap-2 text-left">
+            <span className="font-semibold text-pink-50">🎲 {game.name}</span>
+            <span className="text-[11px] text-white/45">{game.by === myId ? 'by you' : 'by them'} · {(plays[game.id] ?? []).length} rounds {openId === game.id ? '▾' : '▸'}</span>
+          </button>
+          {openId === game.id && (
+            <div className="mt-2 space-y-2">
+              <p className="whitespace-pre-wrap text-white/75">{game.rules}</p>
+              {game.win && <p className="text-pink-200/85">🏆 {game.win}</p>}
+              <div className="space-y-1">
+                {(plays[game.id] ?? []).map((entry, i) => <p key={i} className="text-xs text-white/60"><span className="text-white/40">{entry.by === myId ? 'You' : 'Them'}:</span> {entry.text}</p>)}
+              </div>
+              <div className="flex gap-2">
+                <input className="input flex-1 py-2 text-sm" value={playText} onChange={(e) => setPlayText(e.target.value)} placeholder="Log this round…" onKeyDown={(e) => { if (e.key === 'Enter') logRound(game.id); }} aria-label="Log a round" />
+                <SmallBtn tone="primary" onClick={() => logRound(game.id)}>Log round</SmallBtn>
+                <SmallBtn onClick={() => { bump(1, 0); onAction('CUDDLE'); }}>We played it! +1</SmallBtn>
+              </div>
+              {game.by === myId && <button type="button" onClick={() => patch({ customGames: games.filter((g) => g.id !== game.id) })} className="text-[11px] text-white/35 underline-offset-2 hover:text-white/70 hover:underline">delete my game</button>}
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
   </div>;
 }
 
