@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import type { Character, Presentation } from '@luminova/types';
 import { CharacterView, Avatar3D } from '@luminova/ui';
+import { PhotoAvatar } from './PhotoAvatar';
 import {
   ACCESSORIES,
   ACCENTS,
@@ -110,6 +111,7 @@ export function CharacterStudio({
   onRecommendPair?: () => void;
 }) {
   const [preview3d, setPreview3d] = useState(true);
+  const [photoOpen, setPhotoOpen] = useState(false);
   const presentation = value.presentation ?? 'neutral';
   const hairOptions = useMemo(
     () => HAIR_OPTIONS.filter((hair) => hair.visibleFor.includes(presentation)),
@@ -206,6 +208,14 @@ export function CharacterStudio({
             className={`mt-1 rounded-full px-3 py-1 text-[10px] font-bold uppercase tracking-wider transition ${preview3d ? 'bg-[#FF5CF0]/30 text-pink-100' : 'bg-white/10 text-white/60 hover:bg-white/20'}`}
           >
             {preview3d ? '3D preview on' : 'Show 3D preview'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setPhotoOpen((v) => !v)}
+            aria-pressed={photoOpen}
+            className="mt-1 rounded-full bg-gradient-to-r from-[#FF4D67]/40 to-[#FF5CF0]/30 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-pink-100 transition hover:brightness-125"
+          >
+            📸 Snap photo to style me
           </button>
 
           {onRecommendPair && (
@@ -438,6 +448,13 @@ export function CharacterStudio({
           </Section>
         </div>
       </div>
+
+      {photoOpen && (
+        <PhotoAvatar
+          onApply={(patch) => onChange(patch)}
+          onClose={() => setPhotoOpen(false)}
+        />
+      )}
     </div>
   );
 }

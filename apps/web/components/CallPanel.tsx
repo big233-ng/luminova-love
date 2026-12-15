@@ -37,6 +37,7 @@ export function CallPanel({
   const [camOff, setCamOff] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [partnerSharing, setPartnerSharing] = useState(false);
+  const [expanded, setExpanded] = useState(false);
 
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
@@ -80,6 +81,7 @@ export function CallPanel({
     setCamOff(false);
     setSharing(false);
     setPartnerSharing(false);
+    setExpanded(false);
     setStatus('idle');
   }, []);
 
@@ -284,13 +286,15 @@ export function CallPanel({
       )}
 
       {inCall && (
-        <div className={`fixed bottom-4 right-4 z-50 ${sharing || partnerSharing ? 'w-[560px]' : 'w-[340px]'} max-w-[calc(100vw-2rem)] overflow-hidden rounded-3xl border border-white/20 bg-black/90 shadow-2xl backdrop-blur-xl transition-[width] duration-300`}>
+        <div className={expanded
+          ? 'fixed bottom-24 left-4 top-4 z-50 flex w-[min(920px,68vw)] flex-col overflow-hidden rounded-3xl border border-white/20 bg-black/90 shadow-2xl backdrop-blur-xl transition-all duration-300'
+          : `fixed bottom-4 right-4 z-50 ${sharing || partnerSharing ? 'w-[560px]' : 'w-[340px]'} max-w-[calc(100vw-2rem)] overflow-hidden rounded-3xl border border-white/20 bg-black/90 shadow-2xl backdrop-blur-xl transition-all duration-300`}>
           {(sharing || partnerSharing) && (
             <p className="bg-[#FF5CF0]/25 px-3 py-1.5 text-center text-[11px] font-semibold text-pink-100">
               {sharing ? '📺 You are hosting — your partner is watching your screen' : `📺 Watching ${partnerName ?? 'your partner'}'s screen — guest view`}
             </p>
           )}
-          <div className="relative aspect-video bg-[#180f26]">
+          <div className={`relative bg-[#180f26] ${expanded ? 'min-h-0 flex-1' : 'aspect-video'}`}>
             <video ref={remoteVideoRef} autoPlay playsInline className={`h-full w-full ${sharing || partnerSharing ? 'object-contain' : 'object-cover'}`} aria-label="Partner video" />
             {status !== 'connected' && (
               <div className="absolute inset-0 grid place-items-center text-center">
@@ -321,9 +325,24 @@ export function CallPanel({
                 <button type="button" onClick={toggleCamera} aria-pressed={camOff} className="grid h-10 w-10 place-items-center rounded-full bg-white/10 text-lg transition hover:bg-white/20" title={camOff ? 'Turn camera on' : 'Turn camera off'}>
                   {camOff ? '📷' : '🎥'}
                 </button>
-                <button type="button" onClick={() => void toggleShare()} aria-pressed={sharing} className={`flex h-10 items-center gap-1.5 rounded-full px-3 text-sm font-medium transition ${sharing ? 'bg-[#FF5CF0]/40 text-pink-50' : 'bg-white/10 hover:bg-white/20'}`} title={sharing ? 'Stop sharing screen' : 'Share your screen so your partner can watch along'}>
+                <button type="button" onClick={() => void toggleShare()} aria-pressed={sharing} className={`flex h-10 items-center gap-1.5 rounded-full px-3 text-sm font-medium transition ${sharing ? 'bg-[#FF5CF0]/40 text-pink-50' : 'bg-white/10 hover:bg-white/20'}`} title={sharing ? 'Stop sharing screen' : 'Share your screen so your partner can watch along (share just the movie window/tab for privacy)'}>
                   {sharing ? '🖥️ Stop sharing' : '📺 Share screen'}
                 </button>
+                {(sharing || partnerSharing) && (
+                  <>
+                    <button type="button" onClick={() => setExpanded((v) => !v)} aria-pressed={expanded} className="grid h-10 w-10 place-items-center rounded-full bg-white/10 text-lg transition hover:bg-white/20" title={expanded ? 'Shrink back — keep using chat and games beside it' : 'Expand screen-share view — chat stays visible beside it'}>
+                      {expanded ? '🗗' : '⛶'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { void remoteVideoRef.current?.requestPictureInPicture?.().catch(() => undefined); }}
+                      className="grid h-10 w-10 place-items-center rounded-full bg-white/10 text-lg transition hover:bg-white/20"
+                      title="Pop the shared screen into a floating window while you use the rest of Luminova"
+                    >
+                      ⧉
+                    </button>
+                  </>
+                )}
                 <button type="button" onClick={hangUp} className="grid h-10 w-10 place-items-center rounded-full bg-[#FF4D67] text-lg text-white transition hover:brightness-110" title="End call">
                   📞
                 </button>
