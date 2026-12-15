@@ -54,6 +54,9 @@ function lookFor(animation: AnimationType, emote?: EmoteType): ExpressionLook {
   if (emote === 'angry') return { eyes: 'open', mouth: 'pout', blush: 0.3, brows: -1 };
   if (emote === 'think') return { eyes: 'open', mouth: 'smirk', blush: 0.15, brows: -1 };
   if (emote === 'celebrate') return { eyes: 'wide', mouth: 'grin', blush: 0.6, brows: 1 };
+  if (emote === 'flirt') return { eyes: 'wink', mouth: 'smirk', blush: 0.9, brows: 0 };
+  if (emote === 'smug') return { eyes: 'open', mouth: 'smirk', blush: 0.3, brows: -0.5 };
+  if (emote === 'excited') return { eyes: 'wide', mouth: 'grin', blush: 0.7, brows: 1 };
 
   switch (animation) {
     case 'heart_pop':
@@ -627,6 +630,15 @@ function motionFor(animation: AnimationType, intensity: number, personality: str
   }
   if (emote === 'celebrate') {
     return { y: [0, -24 * i, 0, -14 * i, 0], scale: [1, 1.08, 1, 1.05, 1], transition: { duration: 0.9, repeat: 0 } };
+  }
+  if (emote === 'flirt') {
+    return { rotate: [0, -6, -3, -6, 0], y: [0, -4, 0, -4, 0], scale: [1, 1.04, 1], transition: { duration: 1.3, repeat: 0 } };
+  }
+  if (emote === 'smug') {
+    return { rotate: [0, -3, -3, 0], scale: [1, 1.03, 1.03], transition: { duration: 1.1, repeat: 0 } };
+  }
+  if (emote === 'excited') {
+    return { y: [0, -16 * i, 0, -10 * i, 0], scale: [1, 1.06, 1], transition: { duration: 0.7, repeat: 0 } };
   }
 
   switch (animation) {

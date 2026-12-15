@@ -39,6 +39,9 @@ const EMOTES: { id: EmoteType; label: string; emoji: string }[] = [
   { id: 'angry', label: 'Grumpy', emoji: '😤' },
   { id: 'sleep', label: 'Sleepy', emoji: '😴' },
   { id: 'cry', label: 'Cry', emoji: '🥲' },
+  { id: 'flirt', label: 'Flirt', emoji: '😘' },
+  { id: 'smug', label: 'Smug', emoji: '😏' },
+  { id: 'excited', label: 'Excited', emoji: '🤩' },
 ];
 
 function getAnimationState(slot: CharacterSlot, now = Date.now()): AnimationState {
@@ -120,7 +123,7 @@ export function CharacterStage({
   onEmote?: (emote: EmoteType) => void;
 }) {
   const [now, setNow] = useState(() => Date.now());
-  const [show3d, setShow3d] = useState(false);
+  const [show3d, setShow3d] = useState(true);
 
   // A light heartbeat keeps cuddle expiry + "together" hints honest.
   useEffect(() => {

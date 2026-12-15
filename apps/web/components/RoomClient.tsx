@@ -386,6 +386,9 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
       angry: 'FAST_TAP',
       think: 'PAUSE',
       celebrate: 'MUSIC_PLAY',
+      flirt: 'HEART_EMOJI',
+      smug: 'FAST_TAP',
+      excited: 'MUSIC_PLAY',
     };
     emitAction(actionMap[emote], emote);
   }, [emitAction]);
@@ -561,6 +564,18 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
   return (
     <main className="relative mx-auto max-w-[1500px] px-4 py-5 sm:px-7">
       <div className="pointer-events-none fixed inset-0 overflow-hidden">
+        <motion.div
+          className="absolute -left-24 -top-32 h-[420px] w-[420px] rounded-full bg-[#FF5CF0]/20 blur-3xl"
+          animate={{ y: [0, -24, 0], x: [0, 16, 0] }}
+          transition={{ duration: 9, repeat: Infinity, ease: 'easeInOut' }}
+          aria-hidden="true"
+        />
+        <motion.div
+          className="absolute -bottom-40 -right-24 h-[460px] w-[460px] rounded-full bg-[#7C3AED]/20 blur-3xl"
+          animate={{ y: [0, 20, 0], x: [0, -14, 0] }}
+          transition={{ duration: 11, repeat: Infinity, ease: 'easeInOut' }}
+          aria-hidden="true"
+        />
         <AnimatePresence>
           {reactions.map((reaction) => (
             <motion.span

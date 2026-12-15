@@ -1,9 +1,9 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import type { Character, Presentation } from '@luminova/types';
-import { CharacterView } from '@luminova/ui';
+import { CharacterView, Avatar3D } from '@luminova/ui';
 import {
   ACCESSORIES,
   ACCENTS,
@@ -109,6 +109,7 @@ export function CharacterStudio({
   onChange: (patch: Partial<Character>) => void;
   onRecommendPair?: () => void;
 }) {
+  const [preview3d, setPreview3d] = useState(true);
   const presentation = value.presentation ?? 'neutral';
   const hairOptions = useMemo(
     () => HAIR_OPTIONS.filter((hair) => hair.visibleFor.includes(presentation)),
@@ -181,13 +182,31 @@ export function CharacterStudio({
             </motion.div>
           </AnimatePresence>
 
-          <CharacterView
-            character={value}
-            animation={personality.id === 'calm' ? 'idle_breathe' : 'idle_sway'}
-            size={168}
-            online
-            label={value.name || 'You'}
-          />
+          {preview3d ? (
+            <Avatar3D
+              character={value}
+              animation={personality.id === 'calm' ? 'idle_breathe' : 'idle_sway'}
+              size={168}
+              online
+              label={value.name || 'You'}
+            />
+          ) : (
+            <CharacterView
+              character={value}
+              animation={personality.id === 'calm' ? 'idle_breathe' : 'idle_sway'}
+              size={168}
+              online
+              label={value.name || 'You'}
+            />
+          )}
+          <button
+            type="button"
+            onClick={() => setPreview3d((v) => !v)}
+            aria-pressed={preview3d}
+            className={`mt-1 rounded-full px-3 py-1 text-[10px] font-bold uppercase tracking-wider transition ${preview3d ? 'bg-[#FF5CF0]/30 text-pink-100' : 'bg-white/10 text-white/60 hover:bg-white/20'}`}
+          >
+            {preview3d ? '3D preview on' : 'Show 3D preview'}
+          </button>
 
           {onRecommendPair && (
             <button

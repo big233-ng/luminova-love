@@ -293,7 +293,7 @@ function validateInteraction(value: unknown): InteractionAction {
 }
 
 function validateEmote(value: unknown): EmoteType | null {
-  const emotes: EmoteType[] = ['laugh', 'cry', 'kiss', 'blush', 'sleep', 'wave', 'dance', 'surprise', 'hug', 'wink', 'love', 'angry', 'think', 'celebrate'];
+  const emotes: EmoteType[] = ['laugh', 'cry', 'kiss', 'blush', 'sleep', 'wave', 'dance', 'surprise', 'hug', 'wink', 'love', 'angry', 'think', 'celebrate', 'flirt', 'smug', 'excited'];
   return emotes.includes(value as EmoteType) ? (value as EmoteType) : null;
 }
 

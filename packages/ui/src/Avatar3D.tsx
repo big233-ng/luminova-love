@@ -50,6 +50,9 @@ interface Rig {
   browR: THREE.Mesh;
   mouthSmile: THREE.Mesh;
   mouthO: THREE.Mesh;
+  mouthCavity: THREE.Mesh;
+  mouthTeeth: THREE.Mesh;
+  mouthTongue: THREE.Mesh;
   armL: THREE.Group;
   armR: THREE.Group;
   torso: THREE.Mesh;
@@ -91,20 +94,27 @@ function buildRig(character: Character): Rig {
 
   const mat = (color: string, roughness = 0.6, extra: Partial<THREE.MeshStandardMaterialParameters> = {}) =>
     new THREE.MeshStandardMaterial({ color, roughness, metalness: 0.02, ...extra });
-  const skinMat = mat(skin, 0.55);
-  const skinDarkMat = mat(skinDark, 0.6);
-  const hairMat = mat(hairColor, 0.38, { metalness: 0.12 });
-  const outfitMat = mat(outfitColor, 0.75);
+  const skinMat = new THREE.MeshPhysicalMaterial({
+    color: skin, roughness: 0.62, metalness: 0, sheen: 0.55,
+    sheenColor: new THREE.Color('#FFD9C0'), sheenRoughness: 0.65, clearcoat: 0,
+  });
+  const skinDarkMat = mat(skinDark, 0.62);
+  const earMat = new THREE.MeshPhysicalMaterial({
+    color: skin, roughness: 0.6, sheen: 0.5, sheenColor: new THREE.Color('#FFC9B0'),
+    emissive: new THREE.Color(shade(skin, -6)), emissiveIntensity: 0.16,
+  });
+  const hairMat = mat(hairColor, 0.82);
+  const hairLightMat = mat(shade(hairColor, 30), 0.55);
+  const outfitMat = mat(outfitColor, 0.78);
   const pantsMat = mat(outfit === 'dress' ? skin : shade(outfitColor, -36), 0.75);
-  const shoeMat = mat(shoeColor, 0.4);
+  const shoeMat = mat(shoeColor, 0.42);
 
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
 
-  // Legs + shoes
   for (const side of [-1, 1]) {
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.07, 0.42, 14), pantsMat);
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.068, 0.42, 14), pantsMat);
     leg.position.set(side * 0.13, 0.42, 0);
     body.add(leg);
     const shoe = new THREE.Mesh(new THREE.SphereGeometry(0.09, 18, 12), shoeMat);
@@ -113,7 +123,6 @@ function buildRig(character: Character): Rig {
     body.add(shoe);
   }
 
-  // Torso / dress / suit
   let torso: THREE.Mesh;
   if (outfit === 'dress') {
     torso = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.27, 0.34, 24), outfitMat);
@@ -141,16 +150,32 @@ function buildRig(character: Character): Rig {
     }
   }
 
-  // Arms (pivot at shoulder so emotes can swing them)
   const makeArm = (side: 1 | -1) => {
     const group = new THREE.Group();
     group.position.set(side * 0.3 * widthScale, 1.2, 0);
     const sleeveMat = outfit === 'dress' ? skinMat : outfitMat;
-    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.062, 0.22, 6, 12), sleeveMat);
-    arm.position.y = -0.17;
-    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.062, 14, 10), skinMat);
-    hand.position.y = -0.37;
-    group.add(arm, hand);
+    const shoulderCap = new THREE.Mesh(new THREE.SphereGeometry(0.095, 16, 12), sleeveMat);
+    const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.082, 0.062, 0.2, 14), sleeveMat);
+    upper.position.y = -0.11;
+    const elbow = new THREE.Group();
+    elbow.position.y = -0.21;
+    elbow.rotation.x = -0.28;
+    const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.046, 0.17, 14), outfit === 'dress' ? skinMat : sleeveMat);
+    forearm.position.y = -0.08;
+    const hand = new THREE.Group();
+    hand.position.y = -0.19;
+    const palm = new THREE.Mesh(new THREE.SphereGeometry(0.062, 14, 10), skinMat);
+    palm.scale.set(1, 0.85, 1);
+    hand.add(palm);
+    for (let f = -1; f <= 1; f++) {
+      const finger = new THREE.Mesh(new THREE.CapsuleGeometry(0.016, 0.035, 4, 8), skinMat);
+      finger.position.set(f * 0.032, -0.055, 0.012);
+      finger.rotation.x = 0.5;
+      finger.rotation.z = f * 0.18;
+      hand.add(finger);
+    }
+    elbow.add(forearm, hand);
+    group.add(shoulderCap, upper, elbow);
     group.rotation.z = side * 0.18;
     body.add(group);
     return group;
@@ -158,97 +183,141 @@ function buildRig(character: Character): Rig {
   const armL = makeArm(-1);
   const armR = makeArm(1);
 
-  // Head group (pivot at neck)
   const headGroup = new THREE.Group();
   headGroup.position.set(0, headY - headR * 0.85, 0);
   body.add(headGroup);
-  const hy = headR * 0.85; // head centre offset inside headGroup
+  const hy = headR * 0.85;
 
-  const head = new THREE.Mesh(new THREE.SphereGeometry(headR, 40, 28), skinMat);
-  head.scale.set(1, 0.94, 0.96);
+  // Pear-shaped cranium: wide chubby cheeks low, narrower dome, soft chin.
+  const profile: Array<[number, number]> = [
+    [0.03, -0.92], [0.42, -0.8], [0.68, -0.52], [0.86, -0.18], [0.9, 0.08],
+    [0.82, 0.34], [0.62, 0.58], [0.34, 0.76], [0.03, 0.84],
+  ];
+  const headGeo = new THREE.LatheGeometry(
+    profile.map(([r, y]) => new THREE.Vector2(Math.max(0.001, r * headR), y * headR)),
+    40,
+  );
+  const head = new THREE.Mesh(headGeo, skinMat);
+  head.scale.set(1, 1, 0.94);
   head.position.y = hy;
   headGroup.add(head);
 
-  // Ears + inner ears
+  // Chin dimple
+  const dimple = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.07, 12, 8), mat(shade(skin, -26), 0.7, { transparent: true, opacity: 0.4 }));
+  dimple.scale.set(1, 0.5, 0.4);
+  dimple.position.set(0, hy - headR * 0.8, headR * 0.52);
+  headGroup.add(dimple);
+
   for (const side of [-1, 1]) {
-    const ear = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.2, 14, 10), skinMat);
-    ear.position.set(side * headR * 0.97, hy, 0);
-    ear.scale.set(0.55, 1, 0.8);
+    const ear = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.2, 14, 10), earMat);
+    ear.position.set(side * headR * 0.9, hy - headR * 0.05, 0);
+    ear.scale.set(0.5, 1, 0.75);
     headGroup.add(ear);
   }
 
-  // Cheeks (blush)
-  const cheekMatL = mat('#FF8FA3', 0.7, { transparent: true, opacity: 0.5 });
-  const cheekMatR = mat('#FF8FA3', 0.7, { transparent: true, opacity: 0.5 });
+  // Soft embedded blush (subsurface fake: translucent, slightly proud of the surface)
+  const cheekMatL = new THREE.MeshPhysicalMaterial({ color: '#FF9EB0', roughness: 0.8, transparent: true, opacity: 0.38, sheen: 0.6, sheenColor: new THREE.Color('#FFB3C2') });
+  const cheekMatR = cheekMatL.clone();
   for (const [side, cheekMat] of [[-1, cheekMatL], [1, cheekMatR]] as const) {
-    const cheek = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.2, 16, 12), cheekMat);
-    cheek.scale.set(1, 0.7, 0.4);
-    cheek.position.set(side * headR * 0.52, hy - headR * 0.16, headR * 0.74);
+    const cheek = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.24, 18, 12), cheekMat);
+    cheek.scale.set(1, 0.75, 0.45);
+    cheek.position.set(side * headR * 0.5, hy - headR * 0.2, headR * 0.68);
     headGroup.add(cheek);
   }
 
-  // Eyes
+  // Oversized glossy eyes with lids + lashes (~28% of face width each)
   const makeEye = (side: 1 | -1) => {
     const group = new THREE.Group();
-    group.position.set(side * headR * 0.36, hy + headR * 0.08, headR * 0.84);
-    const white = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.17, 20, 14), mat('#FFF8FB', 0.25));
-    white.scale.set(1, 1.25, 0.5);
-    const irisMat = mat(eyeColor, 0.3);
-    const iris = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.095, 18, 12), irisMat);
-    iris.position.z = headR * 0.1;
-    const pupil = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.048, 14, 10), mat('#1d0f18', 0.25));
-    pupil.position.z = headR * 0.16;
-    const glint = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.028, 10, 8), mat('#FFFFFF', 0.2, { emissive: new THREE.Color('#FFFFFF'), emissiveIntensity: 0.7 }));
-    glint.position.set(-headR * 0.035, headR * 0.045, headR * 0.19);
-    group.add(white, iris, pupil, glint);
+    group.position.set(side * headR * 0.37, hy + headR * 0.1, headR * 0.82);
+    const white = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.24, 24, 16), mat('#FFF8FB', 0.18));
+    white.scale.set(1, 1.22, 0.55);
+    const irisMat = new THREE.MeshPhysicalMaterial({ color: eyeColor, roughness: 0.22, clearcoat: 0.8, clearcoatRoughness: 0.25 });
+    const iris = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.128, 20, 14), irisMat);
+    iris.position.z = headR * 0.13;
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.062, 16, 12), mat('#1d0f18', 0.2));
+    pupil.position.z = headR * 0.21;
+    const glint = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.035, 10, 8), mat('#FFFFFF', 0.15, { emissive: new THREE.Color('#FFFFFF'), emissiveIntensity: 0.9 }));
+    glint.position.set(-headR * 0.05, headR * 0.06, headR * 0.24);
+    const glint2 = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.018, 8, 6), mat('#FFFFFF', 0.15, { emissive: new THREE.Color('#FFFFFF'), emissiveIntensity: 0.6 }));
+    glint2.position.set(headR * 0.045, -headR * 0.04, headR * 0.23);
+    const lid = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.255, 20, 12, 0, Math.PI * 2, 0, 1.15), skinMat);
+    lid.scale.set(1, 1.22, 0.58);
+    lid.position.set(0, headR * 0.02, headR * 0.015);
+    lid.rotation.x = -0.5;
+    const lash = new THREE.Mesh(new THREE.TorusGeometry(headR * 0.24, headR * 0.018, 8, 20, Math.PI * 0.9), mat('#33202E', 0.5));
+    lash.scale.set(1, 1.22, 0.55);
+    lash.position.z = headR * 0.03;
+    lash.rotation.z = Math.PI * 0.55;
+    group.add(white, iris, pupil, glint, glint2, lid, lash);
     headGroup.add(group);
-    return { group, iris, irisMat };
+    return { group, iris, irisMat, lid };
   };
   const eyeL = makeEye(-1);
   const eyeR = makeEye(1);
 
-  // Brows
   const browMat = mat(shade(hairColor, -14), 0.55);
   const makeBrow = (side: 1 | -1) => {
-    const brow = new THREE.Mesh(new THREE.BoxGeometry(headR * 0.34, headR * 0.055, headR * 0.04), browMat);
-    brow.position.set(side * headR * 0.36, hy + headR * 0.34, headR * 0.82);
-    brow.rotation.z = side * -0.08;
+    const brow = new THREE.Mesh(new THREE.CapsuleGeometry(headR * 0.028, headR * 0.24, 4, 10), browMat);
+    brow.rotation.z = Math.PI / 2 + side * 0.1;
+    brow.position.set(side * headR * 0.37, hy + headR * 0.44, headR * 0.8);
     headGroup.add(brow);
     return brow;
   };
   const browL = makeBrow(-1);
   const browR = makeBrow(1);
 
-  // Nose
-  const nose = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.09, 14, 10), skinDarkMat);
-  nose.scale.set(0.8, 1.1, 0.7);
-  nose.position.set(0, hy - headR * 0.08, headR * 0.96);
+  // Button nose with nostrils
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.11, 16, 12), skinMat);
+  nose.scale.set(0.95, 0.8, 0.7);
+  nose.position.set(0, hy - headR * 0.1, headR * 0.94);
   headGroup.add(nose);
+  for (const side of [-1, 1]) {
+    const nostril = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.022, 8, 6), mat(shade(skin, -42), 0.7));
+    nostril.position.set(side * headR * 0.045, hy - headR * 0.17, headR * 1.0);
+    headGroup.add(nostril);
+  }
 
-  // Mouths: smile arc + open O
+  // Volumetric mouth: cavity + teeth + tongue + smile arc + O ring
+  const mouthGroup = new THREE.Group();
+  mouthGroup.position.set(0, hy - headR * 0.34, headR * 0.88);
+  headGroup.add(mouthGroup);
+  const mouthCavity = new THREE.Mesh(new THREE.CircleGeometry(headR * 0.16, 24), mat('#5E1F2E', 0.7));
+  mouthCavity.scale.set(1, 1.15, 1);
+  mouthGroup.add(mouthCavity);
+  const mouthTeeth = new THREE.Mesh(new THREE.BoxGeometry(headR * 0.2, headR * 0.07, 0.01), mat('#FFFFFF', 0.35));
+  mouthTeeth.position.set(0, headR * 0.1, 0.012);
+  mouthGroup.add(mouthTeeth);
+  const mouthTongue = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.1, 16, 10), mat('#E56B8A', 0.45));
+  mouthTongue.scale.set(1.15, 0.5, 0.4);
+  mouthTongue.position.set(0, -headR * 0.08, 0.014);
+  mouthGroup.add(mouthTongue);
   const mouthSmile = new THREE.Mesh(
     new THREE.TorusGeometry(headR * 0.17, headR * 0.032, 10, 24, Math.PI),
     mat('#9B3550', 0.45),
   );
-  mouthSmile.position.set(0, hy - headR * 0.3, headR * 0.9);
+  mouthSmile.position.z = 0.02;
   mouthSmile.rotation.z = Math.PI;
   mouthSmile.rotation.x = -0.15;
-  headGroup.add(mouthSmile);
-  const mouthO = new THREE.Mesh(new THREE.TorusGeometry(headR * 0.085, headR * 0.03, 10, 20), mat('#9B3550', 0.45));
-  mouthO.position.set(0, hy - headR * 0.32, headR * 0.92);
+  mouthGroup.add(mouthSmile);
+  const mouthO = new THREE.Mesh(new THREE.TorusGeometry(headR * 0.085, headR * 0.032, 10, 20), mat('#9B3550', 0.45));
+  mouthO.position.z = 0.02;
   mouthO.visible = false;
-  headGroup.add(mouthO);
+  mouthGroup.add(mouthO);
+  mouthCavity.visible = false;
+  mouthTeeth.visible = false;
+  mouthTongue.visible = false;
 
-  // Hair
+  // Hair: shaped cap + groomed strands + scalloped hairline
   const hairGroup = new THREE.Group();
   headGroup.add(hairGroup);
-  const cap = (thetaLength: number, tilt = -0.32, yOff = 0.03) => {
+  const cap = (thetaLength: number, tilt = -0.3, yOff = 0.03) => {
     const capMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(headR * 1.07, 36, 22, 0, Math.PI * 2, 0, thetaLength),
+      new THREE.SphereGeometry(headR * 1.1, 36, 22, 0, Math.PI * 2, 0, thetaLength),
       hairMat,
     );
     capMesh.position.y = hy + yOff;
     capMesh.rotation.x = tilt;
+    capMesh.scale.set(1, 0.98, 0.98);
     hairGroup.add(capMesh);
     return capMesh;
   };
@@ -298,7 +367,7 @@ function buildRig(character: Character): Rig {
       if (hairStyle === 'side-part') m.rotation.z = 0.16;
       break;
     }
-    default: { // long-wave
+    default: {
       cap(2.0, -0.22, 0.02);
       for (const side of [-1, 1]) {
         const lock = new THREE.Mesh(new THREE.CapsuleGeometry(headR * 0.14, headR * 0.55, 6, 12), hairMat);
@@ -308,18 +377,36 @@ function buildRig(character: Character): Rig {
       }
     }
   }
+  // Groomed strand tubes sweeping front-to-back over the crown
+  for (let i = -2; i <= 2; i++) {
+    const x = i * headR * 0.2;
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(x, hy + headR * 0.52, headR * 0.82),
+      new THREE.Vector3(x * 0.7, hy + headR * 0.98, headR * 0.25),
+      new THREE.Vector3(x * 0.85, hy + headR * 0.55, -headR * 0.78),
+    ]);
+    const strand = new THREE.Mesh(new THREE.TubeGeometry(curve, 14, headR * 0.028, 6), hairLightMat);
+    hairGroup.add(strand);
+  }
+  // Scalloped hairline (widow's-peak friendly edge instead of a hard cap line)
+  for (let i = 0; i < 7; i++) {
+    const a = -0.95 + (i / 6) * 1.9;
+    const scallop = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.09, 12, 8), hairMat);
+    scallop.scale.set(1, 0.7, 1);
+    scallop.position.set(Math.sin(a) * headR * 0.88, hy + headR * (0.5 + Math.cos(a) * 0.14), Math.cos(a) * headR * 0.78);
+    hairGroup.add(scallop);
+  }
 
-  // Accessories
   const accessory = character.accessory ?? 'none';
   if (accessory === 'glasses') {
     const frameMat = mat('#2A1A24', 0.35);
     for (const side of [-1, 1]) {
-      const lens = new THREE.Mesh(new THREE.TorusGeometry(headR * 0.19, headR * 0.025, 10, 24), frameMat);
-      lens.position.set(side * headR * 0.36, hy + headR * 0.08, headR * 1.0);
+      const lens = new THREE.Mesh(new THREE.TorusGeometry(headR * 0.26, headR * 0.025, 10, 24), frameMat);
+      lens.position.set(side * headR * 0.37, hy + headR * 0.1, headR * 1.02);
       headGroup.add(lens);
     }
-    const bridge = new THREE.Mesh(new THREE.BoxGeometry(headR * 0.22, headR * 0.03, headR * 0.03), frameMat);
-    bridge.position.set(0, hy + headR * 0.1, headR * 1.0);
+    const bridge = new THREE.Mesh(new THREE.BoxGeometry(headR * 0.24, headR * 0.03, headR * 0.03), frameMat);
+    bridge.position.set(0, hy + headR * 0.13, headR * 1.02);
     headGroup.add(bridge);
   } else if (accessory === 'bow') {
     const bowMat = mat(accent, 0.5);
@@ -345,7 +432,7 @@ function buildRig(character: Character): Rig {
       headGroup.add(petal);
     }
   } else if (accessory === 'cap') {
-    const capMesh = new THREE.Mesh(new THREE.SphereGeometry(headR * 1.1, 28, 14, 0, Math.PI * 2, 0, 1.25), mat(accent, 0.6));
+    const capMesh = new THREE.Mesh(new THREE.SphereGeometry(headR * 1.12, 28, 14, 0, Math.PI * 2, 0, 1.25), mat(accent, 0.6));
     capMesh.position.y = hy + headR * 0.08;
     capMesh.rotation.x = -0.18;
     const brim = new THREE.Mesh(new THREE.CylinderGeometry(headR * 0.62, headR * 0.62, headR * 0.05, 24), mat(shade(accent, -28), 0.6));
@@ -371,7 +458,6 @@ function buildRig(character: Character): Rig {
     headGroup.add(paci, shield);
   }
 
-  // Floating hearts pool (love/kiss/hug/celebrate)
   const tex = heartTexture();
   const hearts: THREE.Sprite[] = [];
   for (let i = 0; i < 6; i++) {
@@ -389,7 +475,7 @@ function buildRig(character: Character): Rig {
     eyeL: eyeL.group, eyeR: eyeR.group,
     irisL: eyeL.iris, irisR: eyeR.iris,
     irisMatL: eyeL.irisMat, irisMatR: eyeR.irisMat,
-    browL, browR, mouthSmile, mouthO, armL, armR, torso,
+    browL, browR, mouthSmile, mouthO, mouthCavity, mouthTeeth, mouthTongue, armL, armR, torso,
     cheekMatL, cheekMatR, hearts, headY,
   };
 }
@@ -441,19 +527,19 @@ export function Avatar3D({
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.12;
+    renderer.toneMappingExposure = 1.05;
     renderer.domElement.style.position = 'absolute';
     renderer.domElement.style.inset = '0';
     container.appendChild(renderer.domElement);
 
-    scene.add(new THREE.HemisphereLight(0xfff4ea, 0x2a2538, 1.5));
-    const key = new THREE.DirectionalLight(0xffffff, 2.1);
+    scene.add(new THREE.HemisphereLight(0xfff4ea, 0x2a2538, 1.15));
+    const key = new THREE.DirectionalLight(0xffffff, 1.65);
     key.position.set(1.6, 2.6, 2.2);
     scene.add(key);
-    const rim = new THREE.DirectionalLight(0xffc2dd, 1.3);
+    const rim = new THREE.DirectionalLight(0xffc2dd, 1.7);
     rim.position.set(-1.8, 1.9, -1.6);
     scene.add(rim);
-    const fill = new THREE.PointLight(0xffe9f4, 6, 8);
+    const fill = new THREE.PointLight(0xffe9f4, 2.2, 9);
     fill.position.set(-1.2, 0.8, 2.2);
     scene.add(fill);
 
@@ -513,11 +599,11 @@ export function Avatar3D({
         const e = emoteRef.current ?? animToEmote(animRef.current);
         const k = Math.max(0.3, Math.min(1.6, intensityRef.current));
         let headX = 0, headZ = 0, browL = 0, browR = 0, armLz = -0.18, armRz = 0.18, armLx = 0, armRx = 0, bounce = 0, shake = 0, eyeSY = 1, cheek = 0.5;
-        let mouthMode: 'smile' | 'o' = 'smile';
+        let mouthMode: 'smile' | 'o' | 'open' = 'smile';
         let mouthRotZ = Math.PI;
         let mouthScale = 1;
         switch (e) {
-          case 'laugh': headX = -0.14; shake = Math.sin(t * 26) * 0.012 * k; bounce = Math.abs(Math.sin(t * 7)) * 0.05 * k; eyeSY = 0.55; cheek = 0.75; mouthScale = 1.3; break;
+          case 'laugh': headX = -0.14; shake = Math.sin(t * 26) * 0.012 * k; bounce = Math.abs(Math.sin(t * 7)) * 0.05 * k; eyeSY = 0.55; cheek = 0.75; mouthMode = 'open'; break;
           case 'cry': headZ = 0.2; browL = 0.45; browR = 0.45; mouthScale = 0.6; break;
           case 'kiss': headZ = -0.16; eyeSY = 0.6; mouthMode = 'o'; break;
           case 'blush': headZ = 0.12; eyeSY = 0.75; cheek = 0.95; mouthScale = 0.85; break;
@@ -530,7 +616,10 @@ export function Avatar3D({
           case 'love': eyeSY = 1.1; cheek = 0.95; bounce = Math.abs(Math.sin(t * 5)) * 0.03; break;
           case 'angry': shake = Math.sin(t * 34) * 0.014 * k; browL = 0.55; browR = 0.55; mouthScale = 0.65; headX = 0.08; break;
           case 'think': headZ = -0.2; headX = 0.1; browR = -0.25; mouthRotZ = Math.PI * 0.82; break;
-          case 'celebrate': bounce = Math.max(0, Math.sin(t * 7)) * 0.13 * k; armLz = -2.6 + Math.sin(t * 7) * 0.25; armRz = 2.6 - Math.sin(t * 7) * 0.25; eyeSY = 1.1; break;
+          case 'celebrate': bounce = Math.max(0, Math.sin(t * 7)) * 0.13 * k; armLz = -2.6 + Math.sin(t * 7) * 0.25; armRz = 2.6 - Math.sin(t * 7) * 0.25; eyeSY = 1.1; mouthMode = 'open'; break;
+          case 'flirt': headZ = -0.2; cheek = 0.95; mouthMode = 'o'; armRx = -0.95; armRz = 0.55; bounce = Math.abs(Math.sin(t * 4)) * 0.025; break;
+          case 'smug': headX = -0.09; headZ = -0.13; browL = 0.45; browR = -0.25; eyeSY = 0.85; mouthRotZ = Math.PI * 0.8; break;
+          case 'excited': bounce = Math.abs(Math.sin(t * 8)) * 0.09 * k; armLz = -2.0 + Math.sin(t * 8) * 0.3; armRz = 2.0 - Math.sin(t * 8) * 0.3; eyeSY = 1.15; mouthMode = 'open'; cheek = 0.8; break;
           default: break;
         }
         const s = 1 - Math.exp(-14 * dt);
@@ -561,7 +650,7 @@ export function Avatar3D({
 
         const finalEyeSY = Math.max(0.06, weights.eyeSY * blinkFactor * (e === 'wink' ? 1 : 1));
         rig.eyeL.scale.y = e === 'wink' ? weights.eyeSY * blinkFactor : finalEyeSY;
-        rig.eyeR.scale.y = e === 'wink' ? 0.1 : finalEyeSY;
+        rig.eyeR.scale.y = e === 'wink' || e === 'flirt' ? 0.1 : finalEyeSY;
         rig.irisL.position.x = px * 0.02;
         rig.irisR.position.x = px * 0.02;
         rig.irisL.position.y = -py * 0.014;
@@ -576,6 +665,9 @@ export function Avatar3D({
 
         rig.mouthSmile.visible = mouthMode === 'smile';
         rig.mouthO.visible = mouthMode === 'o';
+        rig.mouthCavity.visible = mouthMode === 'open';
+        rig.mouthTeeth.visible = mouthMode === 'open';
+        rig.mouthTongue.visible = mouthMode === 'open';
         rig.mouthSmile.rotation.z += (mouthRotZ - rig.mouthSmile.rotation.z) * s;
         rig.mouthSmile.scale.setScalar(mouthScale);
         rig.mouthO.scale.set(1, 1.25, 1);
@@ -588,7 +680,7 @@ export function Avatar3D({
         rig.cheekMatL.opacity = weights.cheek;
         rig.cheekMatR.opacity = weights.cheek;
 
-        const showHearts = e === 'love' || e === 'kiss' || e === 'hug' || e === 'celebrate';
+        const showHearts = e === 'love' || e === 'kiss' || e === 'hug' || e === 'celebrate' || e === 'flirt';
         rig.hearts.forEach((sprite, i) => {
           if (!showHearts) { sprite.visible = false; return; }
           sprite.visible = true;

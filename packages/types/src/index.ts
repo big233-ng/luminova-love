@@ -96,7 +96,7 @@ export type AnimationType =
 
 export type EmoteType =
   | 'laugh' | 'cry' | 'kiss' | 'blush' | 'sleep' | 'wave' | 'dance' | 'surprise'
-  | 'hug' | 'wink' | 'love' | 'angry' | 'think' | 'celebrate';
+  | 'hug' | 'wink' | 'love' | 'angry' | 'think' | 'celebrate' | 'flirt' | 'smug' | 'excited';
 
 export type BodyShape = 'chibi' | 'classic' | 'tall';
 
