@@ -179,7 +179,7 @@ function eyeGeometry(look: EyeShape, x: number, y: number, side: 1 | -1) {
     return (
       <g>
         <ellipse cx={x} cy={y} rx={14 * (side === 1 ? 1.2 : 1)} ry={16 * (side === 1 ? 1.2 : 1)} fill="#FFF8FB" />
-        <circle cx={x} cy={y + 1} r={8 * (side === 1 ? 1.2 : 1)} fill="var(--eye, #6A3B4C)" />
+        <circle cx={x} cy={y + 1} r={8 * (side === 1 ? 1.2 : 1)} fill="url(#irisGrad)" />
         <circle cx={x} cy={y + 2} r={4.5 * (side === 1 ? 1.2 : 1)} fill="#2A1622" />
         <circle cx={x - 3} cy={y - 2} r={2.5} fill="#FFFFFF" opacity={0.95} />
         <circle cx={x + 3.5} cy={y + 3.5} r={1.5} fill="#FFFFFF" opacity={0.7} />
@@ -192,7 +192,7 @@ function eyeGeometry(look: EyeShape, x: number, y: number, side: 1 | -1) {
   return (
     <g>
       <ellipse cx={x} cy={y} rx={8.4 * scale} ry={10.6 * scale} fill="#FFF8FB" />
-      <circle cx={x} cy={y + 1} r={6.2 * scale} fill="var(--eye, #6A3B4C)" />
+      <circle cx={x} cy={y + 1} r={6.2 * scale} fill="url(#irisGrad)" />
       <circle cx={x} cy={y + 1.6} r={3.2 * scale} fill="#2A1622" />
       <circle cx={x - 2.2} cy={y - 1.8} r={2.1} fill="#FFFFFF" opacity={0.95} />
       <circle cx={x + 2.4} cy={y + 3.4} r={1.1} fill="#FFFFFF" opacity={0.7} />
@@ -205,7 +205,7 @@ function mouthGeometry(mouth: MouthShape, x: number, y: number) {
     case 'grin':
       return (
         <g>
-          <path d={`M ${x - 10} ${y} Q ${x} ${y + 12} ${x + 10} ${y}`} fill="#8E2F4A" stroke="#6E2038" strokeWidth={0.8} />
+          <path d={`M ${x - 10} ${y} Q ${x} ${y + 12} ${x + 10} ${y}`} fill="url(#lipGrad)" stroke="#6E2038" strokeWidth={0.8} />
           <path d={`M ${x - 5.5} ${y + 5} Q ${x} ${y + 9} ${x + 5.5} ${y + 5}`} fill="#FF8FA3" />
         </g>
       );
@@ -274,36 +274,38 @@ function hairBack(style: string, color: string, presentation: string) {
         <g>
           <path
             d="M 42 108 C 34 66 62 44 100 44 C 138 44 166 66 158 108 C 164 148 162 176 150 190 C 142 178 138 160 136 144 L 64 144 C 62 160 58 178 50 190 C 38 176 36 148 42 108 Z"
-            fill={color}
+            fill="url(#hairGrad)"
           />
           <path d="M 50 150 C 46 168 46 180 52 188" stroke={dark} strokeWidth={3} fill="none" opacity={0.5} />
           <path d="M 150 150 C 154 168 154 180 148 188" stroke={dark} strokeWidth={3} fill="none" opacity={0.5} />
+          <path d="M 62 92 C 84 66 116 58 138 78" stroke={shade(color, 42)} strokeWidth={4} strokeLinecap="round" fill="none" opacity={0.55} />
+          <path d="M 54 158 C 52 170 54 180 58 186" stroke={shade(color, 34)} strokeWidth={3} strokeLinecap="round" fill="none" opacity={0.5} />
         </g>
       );
     case 'bob':
       return (
         <path
           d="M 44 110 C 38 68 64 46 100 46 C 136 46 162 68 156 110 C 158 136 152 152 144 160 C 138 146 136 130 136 122 L 64 122 C 64 130 62 146 56 160 C 48 152 42 136 44 110 Z"
-          fill={color}
+          fill="url(#hairGrad)"
         />
       );
     case 'bun':
       return (
         <g>
-          <circle cx={100} cy={40} r={17} fill={color} />
-          <path d="M 46 108 C 40 70 64 50 100 50 C 136 50 160 70 154 108 C 152 124 146 134 140 138 L 60 138 C 54 134 48 124 46 108 Z" fill={color} />
+          <circle cx={100} cy={40} r={17} fill="url(#hairGrad)" />
+          <path d="M 46 108 C 40 70 64 50 100 50 C 136 50 160 70 154 108 C 152 124 146 134 140 138 L 60 138 C 54 134 48 124 46 108 Z" fill="url(#hairGrad)" />
         </g>
       );
     case 'pixie':
       return (
         <path
           d="M 48 106 C 44 72 66 52 100 52 C 134 52 156 72 152 106 C 150 118 144 126 138 128 L 62 128 C 56 126 50 118 48 106 Z"
-          fill={color}
+          fill="url(#hairGrad)"
         />
       );
     case 'curly':
       return (
-        <g fill={color}>
+        <g fill="url(#hairGrad)">
           <circle cx={64} cy={78} r={22} />
           <circle cx={100} cy={56} r={26} />
           <circle cx={136} cy={78} r={22} />
@@ -318,14 +320,14 @@ function hairBack(style: string, color: string, presentation: string) {
         <g>
           <path
             d="M 48 106 C 44 70 68 50 100 50 C 132 50 156 70 152 106 C 150 122 144 132 138 136 L 62 136 C 56 132 50 122 48 106 Z"
-            fill={color}
+            fill="url(#hairGrad)"
           />
-          <path d="M 150 84 C 174 96 180 128 170 158 C 164 176 150 186 140 182 C 150 166 154 140 146 118 Z" fill={color} />
+          <path d="M 150 84 C 174 96 180 128 170 158 C 164 176 150 186 140 182 C 150 166 154 140 146 118 Z" fill="url(#hairGrad)" />
         </g>
       );
     case 'braids':
       return (
-        <g fill={color}>
+        <g fill="url(#hairGrad)">
           <path
             d="M 48 106 C 44 70 68 50 100 50 C 132 50 156 70 152 106 C 150 122 144 132 138 136 L 62 136 C 56 132 50 122 48 106 Z"
           />
@@ -339,21 +341,21 @@ function hairBack(style: string, color: string, presentation: string) {
       return (
         <path
           d="M 52 104 C 48 76 70 58 100 58 C 130 58 152 76 148 104 C 145 114 138 118 134 114 L 66 114 C 62 118 55 114 52 104 Z"
-          fill={color}
+          fill="url(#hairGrad)"
         />
       );
     case 'side-part':
       return (
         <path
           d="M 49 105 C 45 73 68 53 100 53 C 132 53 155 73 151 105 C 148 116 141 121 137 117 L 63 117 C 59 121 52 116 49 105 Z"
-          fill={color}
+          fill="url(#hairGrad)"
         />
       );
     default:
       return (
         <path
           d="M 46 108 C 42 70 66 48 100 48 C 134 48 158 70 154 108 C 152 124 146 134 140 138 L 60 138 C 54 134 48 124 46 108 Z"
-          fill={color}
+          fill="url(#hairGrad)"
         />
       );
   }
@@ -365,7 +367,7 @@ function bangs(style: string, color: string, presentation: string) {
     return (
       <path
         d="M 54 94 C 56 70 76 60 100 60 C 124 60 146 70 146 96 C 138 82 122 76 100 76 C 78 76 62 82 54 94 Z"
-        fill={color}
+        fill="url(#hairGrad)"
       />
     );
   }
@@ -374,7 +376,7 @@ function bangs(style: string, color: string, presentation: string) {
       <g>
         <path
           d="M 52 97 C 54 71 74 57 100 57 C 126 57 146 71 148 97 C 141 83 127 75 108 77 C 94 79 81 85 71 95 C 65 100 57 100 52 97 Z"
-          fill={color}
+          fill="url(#hairGrad)"
         />
         <path d="M 104 61 C 126 63 140 77 146 95 C 138 83 124 73 106 69 Z" fill={dark} opacity={0.55} />
       </g>
@@ -385,7 +387,7 @@ function bangs(style: string, color: string, presentation: string) {
   }
   if (style === 'curly' || presentation === 'masculine') {
     return (
-      <g fill={color}>
+      <g fill="url(#hairGrad)">
         <path d="M 52 96 C 54 68 74 54 100 54 C 126 54 146 68 148 96 C 138 80 120 72 100 74 C 80 72 62 80 52 96 Z" />
       </g>
     );
@@ -393,14 +395,17 @@ function bangs(style: string, color: string, presentation: string) {
   if (presentation === 'feminine') {
     return (
       <g>
-        <path d="M 50 100 C 50 68 72 52 100 52 C 128 52 150 68 150 100 C 142 82 126 72 108 74 C 96 76 86 82 78 92 C 72 100 60 102 50 100 Z" fill={color} />
+        <path d="M 50 100 C 50 68 72 52 100 52 C 128 52 150 68 150 100 C 142 82 126 72 108 74 C 96 76 86 82 78 92 C 72 100 60 102 50 100 Z" fill="url(#hairGrad)" />
         <path d="M 118 74 C 132 78 142 88 146 100 C 138 92 128 86 116 84 Z" fill={dark} opacity={0.55} />
         <path d="M 56 96 C 62 84 72 78 84 76 C 74 84 68 92 66 102 Z" fill={dark} opacity={0.4} />
       </g>
     );
   }
   return (
-    <path d="M 52 98 C 54 70 74 54 100 54 C 126 54 146 70 148 98 C 140 82 124 74 106 76 C 90 78 76 84 66 96 C 62 100 56 100 52 98 Z" fill={color} />
+    <g>
+      <path d="M 52 98 C 54 70 74 54 100 54 C 126 54 146 70 148 98 C 140 82 124 74 106 76 C 90 78 76 84 66 96 C 62 100 56 100 52 98 Z" fill="url(#hairGrad)" />
+      <path d="M 68 82 C 84 68 104 64 122 72" stroke={shade(color, 44)} strokeWidth={3.5} strokeLinecap="round" fill="none" opacity={0.6} />
+    </g>
   );
 }
 
@@ -428,14 +433,14 @@ function outfitShape(outfit: string, color: string, skin: string, shoeColor: str
   const body = (
     <path
       d="M 100 168 C 76 168 56 178 46 196 C 42 202 40 206 40 208 L 160 208 C 160 206 158 202 154 196 C 144 178 124 168 100 168 Z"
-      fill={color}
+      fill="url(#outfitGrad)"
     />
   );
   if (outfit === 'dress') {
     return (
       <g>
         {legs}
-        <path d="M 100 170 C 78 170 60 180 52 196 L 36 214 L 164 214 L 148 196 C 140 180 122 170 100 170 Z" fill={color} />
+        <path d="M 100 170 C 78 170 60 180 52 196 L 36 214 L 164 214 L 148 196 C 140 180 122 170 100 170 Z" fill="url(#outfitGrad)" />
         <path d="M 84 172 Q 100 186 116 172" fill="none" stroke={light} strokeWidth={2} opacity={0.7} />
         {arms}
       </g>
@@ -753,13 +758,30 @@ export function CharacterView({
               <stop offset="0%" stopColor={shade(outfitColor, 18)} />
               <stop offset="100%" stopColor={shade(outfitColor, -20)} />
             </linearGradient>
+                      <linearGradient id="hairGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={shade(hairColor, 30)} />
+              <stop offset="55%" stopColor={hairColor} />
+              <stop offset="100%" stopColor={shade(hairColor, -28)} />
+            </linearGradient>
+            <radialGradient id="irisGrad" cx="40%" cy="35%" r="75%">
+              <stop offset="0%" stopColor={shade(eyeColor, 48)} />
+              <stop offset="60%" stopColor={eyeColor} />
+              <stop offset="100%" stopColor={shade(eyeColor, -38)} />
+            </radialGradient>
+            <linearGradient id="lipGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#C94F6D" />
+              <stop offset="100%" stopColor="#8E2F4A" />
+            </linearGradient>
+            <filter id="softShadow" x="-30%" y="-30%" width="160%" height="160%">
+              <feDropShadow dx="0" dy="5" stdDeviation="6" floodColor="#000000" floodOpacity="0.28" />
+            </filter>
           </defs>
 
           {/* ground shadow */}
           <ellipse cx={100} cy={234} rx={46} ry={7} fill="#000" opacity={0.28} />
 
           {/* shoulders / outfit */}
-          <g>{outfitShape(outfit, outfitColor, skin, shoeColor)}</g>
+          <g filter="url(#softShadow)">{outfitShape(outfit, outfitColor, skin, shoeColor)}</g>
 
           {/* neck */}
           <path d="M 90 148 L 90 172 Q 100 180 110 172 L 110 148 Z" fill={skinShadow} />
@@ -770,6 +792,8 @@ export function CharacterView({
           {/* ears */}
           <ellipse cx={49} cy={116} rx={8} ry={10} fill={cheek} />
           <ellipse cx={151} cy={116} rx={8} ry={10} fill={cheek} />
+          <ellipse cx={50} cy={117} rx={4} ry={6} fill={skinShadow} opacity={0.35} />
+          <ellipse cx={150} cy={117} rx={4} ry={6} fill={skinShadow} opacity={0.35} />
 
           {/* hair behind head */}
           {hairBack(hair, hairColor, presentation)}

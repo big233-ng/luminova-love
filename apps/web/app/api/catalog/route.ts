@@ -720,6 +720,108 @@ async function searchWikidata(term: string, lane: string): Promise<CatalogItem[]
   return items;
 }
 
+// ------------------------------------------------------------- episodes ---
+
+interface EpisodeItem {
+  season: number | null;
+  number: number | null;
+  title: string;
+  airdate: string | null;
+  runtime: number | null;
+  summary: string;
+  url: string | null;
+  site: string | null;
+}
+
+async function fetchEpisodes(source: string, id: number): Promise<EpisodeItem[]> {
+  if (source === 'tvmaze') {
+    const rows = await fetchJson<Array<Record<string, unknown>>>(`https://api.tvmaze.com/shows/${id}/episodes`);
+    return rows.map((row) => ({
+      season: typeof row.season === 'number' ? row.season : null,
+      number: typeof row.number === 'number' ? row.number : null,
+      title: String(row.name ?? `Episode ${row.number ?? ''}`),
+      airdate: typeof row.airdate === 'string' && row.airdate ? row.airdate : null,
+      runtime: typeof row.runtime === 'number' ? row.runtime : null,
+      summary: summarise(typeof row.summary === 'string' ? row.summary : '', 220),
+      url: typeof row.url === 'string' ? row.url : null,
+      site: 'TVMaze',
+    }));
+  }
+  if (source === 'anilist') {
+    const payload = await fetchJson<AniListResponse & { data?: { Media?: { streamingEpisodes?: Array<{ title?: string; url?: string; site?: string }> } } }>(
+      'https://graphql.anilist.co',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          query: `query ($id:Int) { Media(id:$id,type:ANIME) { streamingEpisodes { title url site } } }`,
+          variables: { id },
+        }),
+      },
+    );
+    return (payload.data?.Media?.streamingEpisodes ?? []).map((ep, i) => ({
+      season: 1,
+      number: i + 1,
+      title: ep.title ?? `Episode ${i + 1}`,
+      airdate: null,
+      runtime: null,
+      summary: '',
+      url: ep.url ?? null,
+      site: ep.site ?? null,
+    }));
+  }
+  if (source === 'kitsu') {
+    const payload = await fetchJson<{ data?: Array<{ attributes?: Record<string, unknown> }> }>(
+      `https://kitsu.io/api/edge/anime/${id}/episodes?page%5Blimit%5D=100&sort=number`,
+    );
+    return (payload.data ?? []).map((row) => {
+      const a = row.attributes ?? {};
+      const titles = (a.titles ?? {}) as Record<string, string | undefined>;
+      return {
+        season: typeof a.seasonNumber === 'number' ? a.seasonNumber : 1,
+        number: typeof a.number === 'number' ? a.number : null,
+        title: String(titles.en ?? a.canonicalTitle ?? `Episode ${a.number ?? ''}`),
+        airdate: typeof a.airdate === 'string' ? a.airdate : null,
+        runtime: typeof a.length === 'number' ? a.length : null,
+        summary: summarise(typeof a.synopsis === 'string' ? a.synopsis : '', 220),
+        url: null,
+        site: 'Kitsu',
+      };
+    });
+  }
+  if (source === 'tmdb') {
+    const apiKey = process.env.TMDB_API_KEY;
+    if (!apiKey) return [];
+    const detail = await fetchJson<{ seasons?: Array<{ season_number: number }> }>(
+      `https://api.themoviedb.org/3/tv/${id}?api_key=${encodeURIComponent(apiKey)}`,
+    );
+    const seasonNumbers = (detail.seasons ?? []).map((s) => s.season_number).filter((n) => n > 0).slice(0, 12);
+    const perSeason = await Promise.allSettled(seasonNumbers.map((n) =>
+      fetchJson<{ episodes?: Array<Record<string, unknown>> }>(
+        `https://api.themoviedb.org/3/tv/${id}/season/${n}?api_key=${encodeURIComponent(apiKey)}`,
+      ),
+    ));
+    const episodes: EpisodeItem[] = [];
+    perSeason.forEach((result, seasonIndex) => {
+      if (result.status !== 'fulfilled') return;
+      for (const ep of result.value.episodes ?? []) {
+        episodes.push({
+          season: seasonNumbers[seasonIndex],
+          number: typeof ep.episode_number === 'number' ? ep.episode_number : null,
+          title: String(ep.name ?? `Episode ${ep.episode_number ?? ''}`),
+          airdate: typeof ep.air_date === 'string' && ep.air_date ? ep.air_date : null,
+          runtime: typeof ep.runtime === 'number' ? ep.runtime : null,
+          summary: summarise(typeof ep.overview === 'string' ? ep.overview : '', 220),
+          url: null,
+          site: 'TMDB',
+        });
+      }
+    });
+    return episodes;
+  }
+  return [];
+}
+
 function dedupeItems(items: CatalogItem[]): CatalogItem[] {
   const seen = new Set<string>();
   return items.filter((item) => {
@@ -827,6 +929,27 @@ export async function GET(request: NextRequest) {
         { ok: false, error: 'Could not reach the media archive. Try again in a moment.' },
         { status: 502 },
       );
+    }
+  }
+
+  const episodesParam = (params.get('episodes') ?? '').trim();
+  if (episodesParam) {
+    const [src, idStr] = episodesParam.split(':');
+    const numericId = Number.parseInt(idStr ?? '', 10);
+    if (!['tvmaze', 'anilist', 'kitsu', 'tmdb'].includes(src ?? '') || !Number.isFinite(numericId)) {
+      return NextResponse.json({ ok: false, error: 'Invalid episodes id.' }, { status: 400 });
+    }
+    const cacheKey = `episodes:${episodesParam}`;
+    const cached = cacheGet<{ ok: boolean; episodes: EpisodeItem[] }>(cacheKey);
+    if (cached) return NextResponse.json(cached);
+    try {
+      const episodes = await fetchEpisodes(src, numericId);
+      const payload = { ok: true, episodes };
+      cacheSet(cacheKey, payload);
+      return NextResponse.json(payload);
+    } catch (error) {
+      console.error('[catalog] episodes failed', error);
+      return NextResponse.json({ ok: false, episodes: [], error: 'Could not load episodes right now.' }, { status: 502 });
     }
   }
 

@@ -180,6 +180,9 @@ export function MovieStage({
   const [catalogError, setCatalogError] = useState('');
   const [resolvingId, setResolvingId] = useState<string | null>(null);
   const [selected, setSelected] = useState<CatalogItem | null>(null);
+  const [episodesOpen, setEpisodesOpen] = useState(false);
+  const [episodesLoading, setEpisodesLoading] = useState(false);
+  const [episodeList, setEpisodeList] = useState<Array<{ season: number | null; number: number | null; title: string; airdate: string | null; runtime: number | null; summary: string; url: string | null; site: string | null }>>([]);
 
   const frameRef = useRef<HTMLIFrameElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -374,6 +377,28 @@ export function MovieStage({
     },
     [kind, lane],
   );
+
+  useEffect(() => {
+    setEpisodesOpen(false);
+    setEpisodeList([]);
+  }, [selected?.id]);
+
+  const toggleEpisodes = useCallback(async () => {
+    if (!selected) return;
+    if (episodesOpen) { setEpisodesOpen(false); return; }
+    setEpisodesOpen(true);
+    if (episodeList.length) return;
+    setEpisodesLoading(true);
+    try {
+      const response = await fetch(`/api/catalog?episodes=${encodeURIComponent(selected.id)}`);
+      const data = (await response.json()) as { ok: boolean; episodes?: typeof episodeList };
+      setEpisodeList(data.episodes ?? []);
+    } catch {
+      setEpisodeList([]);
+    } finally {
+      setEpisodesLoading(false);
+    }
+  }, [episodeList.length, episodesOpen, selected]);
 
   // Browse feed whenever the room switches between movies/anime or lane.
   useEffect(() => {
@@ -1257,7 +1282,42 @@ export function MovieStage({
                     {[selected.genre.join(' · '), selected.country, selected.language, selected.status].filter(Boolean).join(' · ')}
                     {selected.trailerOnly ? ' · Trailer plays in the shared player' : ''}
                   </p>
+                  {['tvmaze', 'anilist', 'kitsu', 'tmdb'].includes(selected.source) && (
+                    <button type="button" onClick={() => void toggleEpisodes()} className="mt-2 rounded-full border border-white/15 bg-white/10 px-2.5 py-1 text-[11px] text-white/80 transition hover:bg-white/20">
+                      📺 {episodesOpen ? 'Hide episodes' : 'Seasons & episodes'}
+                    </button>
+                  )}
                 </div>
+              </div>
+            )}
+
+            {selected && episodesOpen && (
+              <div className="mt-2 max-h-72 overflow-y-auto rounded-xl border border-white/10 bg-black/25 p-3">
+                {episodesLoading ? <p className="text-xs text-white/50">Loading episodes…</p>
+                  : episodeList.length === 0 ? <p className="text-xs text-white/50">No episode data available for this title yet.</p>
+                  : [...new Set(episodeList.map((ep) => ep.season))].sort((a, b) => (a ?? 0) - (b ?? 0)).map((season) => (
+                    <div key={String(season)} className="mb-3 last:mb-0">
+                      <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-pink-200/80">Season {season ?? '—'}</p>
+                      <div className="space-y-1">
+                        {episodeList.filter((ep) => ep.season === season).slice(0, 60).map((ep, i) => {
+                          const parsed = ep.url ? parseMediaUrl(ep.url) : null;
+                          const playable = parsed?.mode === 'embed';
+                          return (
+                            <div key={`${season}-${ep.number ?? i}`} className="flex items-center gap-2 rounded-lg bg-white/[0.04] px-2.5 py-1.5 text-xs">
+                              <span className="w-8 flex-none text-white/45">{ep.number ?? i + 1}.</span>
+                              <span className="min-w-0 flex-1 truncate text-white/85" title={ep.summary || ep.title}>{ep.title}{ep.airdate ? <span className="text-white/35"> · {ep.airdate}</span> : ''}{ep.runtime ? <span className="text-white/35"> · {ep.runtime}m</span> : ''}</span>
+                              {playable && ep.url && (
+                                <button type="button" onClick={() => onLoad(ep.url as string, selected.kind === 'anime' ? 'anime' : 'series', guidFor(selected), `${selected.title} · S${season ?? '?'}E${ep.number ?? i + 1}`)} className="flex-none rounded-full bg-white/15 px-2 py-0.5 text-[10px] text-white/85 transition hover:bg-white/25">▶ play</button>
+                              )}
+                              {ep.url && !playable && (
+                                <a href={ep.url} target="_blank" rel="noreferrer" className="flex-none rounded-full bg-white/10 px-2 py-0.5 text-[10px] text-white/65 transition hover:bg-white/20" title={ep.site ?? 'Episode page'}>{ep.site ?? 'open'} ↗</a>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
               </div>
             )}
 
