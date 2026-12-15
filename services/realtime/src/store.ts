@@ -120,6 +120,13 @@ export const db = {
     persist();
     return user;
   },
+  setCharacter(id: string, character: Character) {
+    const user = data.users[id];
+    if (!user) return null;
+    user.character = character;
+    persist();
+    return user;
+  },
 
   // rooms ------------------------------------------------------------------
   createRoom(input: { name: string; ownerId: string; activity: ActivityType; season: SeasonId }): Room {
@@ -428,6 +435,6 @@ export function roomSnapshot(room: Room) {
     members: room.members
       .map((id) => db.getUser(id))
       .filter((user): user is StoredUser => Boolean(user))
-      .map(({ id, name, character }) => ({ id, name, character })),
+      .map(({ id, name, character, online, lastSeen }) => ({ id, name, character, online, lastSeen })),
   };
 }

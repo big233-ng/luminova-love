@@ -7,6 +7,7 @@ import type {
   ActivityType,
   Character,
   ChatMessage,
+  EmoteType,
   InteractionAction,
   MovieSyncState,
   MusicState,
@@ -20,16 +21,17 @@ import type {
   WaveId,
   WaveState,
 } from '@luminova/types';
-import { getSocket, loadSession, request, type SessionUser } from '@/lib/socket';
+import { getSocket, loadSession, request, saveSession, type SessionUser } from '@/lib/socket';
 import { Events } from '@/lib/events';
 import type { CharacterUpdate, RoomState } from '@/lib/types';
 import { GlassPanel } from '@luminova/ui';
 import { playSfx } from '@luminova/engines';
 import { ActivityBar } from './ActivityBar';
 import { CharacterStage } from './CharacterStage';
+import { CharacterStudio } from './CharacterStudio';
 import { ChatPanel } from './ChatPanel';
 import { DrawingPanel } from './DrawingPanel';
-import { GamesPanel } from './GamesPanel';
+import { GamesPanel, PICTIONARY_PROMPTS } from './GamesPanel';
 import { MovieStage } from './MovieStage';
 import { MusicPanel } from './MusicPanel';
 import { TimelinePanel } from './TimelinePanel';
@@ -74,6 +76,15 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
   const [copyError, setCopyError] = useState('');
   const roomIdRef = useRef<string>('');
   const lastInteractionRef = useRef(0);
+  const sfxEnabledRef = useRef(true);
+  const autoMirrorRef = useRef(true);
+
+  useEffect(() => {
+    const wave48 = state.waves.find((w) => w.waveId === 48);
+    const settings = wave48?.state?.settings as { sfxEnabled?: boolean; autoMirror?: boolean } | undefined;
+    sfxEnabledRef.current = settings?.sfxEnabled ?? true;
+    autoMirrorRef.current = settings?.autoMirror ?? true;
+  }, [state.waves]);
 
   useEffect(() => {
     let disposed = false;
@@ -144,7 +155,18 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
           members: joined.members ?? [],
         });
         setActivity((joined.room.activity as ActivityType) ?? 'movie');
-        setOnline(Object.fromEntries((joined.members ?? []).map((u) => [u.id, true])));
+        // A member only counts as present if the server still marks them online
+        // and their presence isn't stale (heartbeats run every 20s).
+        const now = Date.now();
+        setOnline(
+          Object.fromEntries(
+            (joined.members ?? []).map((member) => {
+              const presence = member as typeof member & { online?: boolean; lastSeen?: number };
+              const fresh = (presence.lastSeen ?? now) > now - 120_000;
+              return [member.id, presence.online === true && fresh];
+            }),
+          ),
+        );
         setReady(true);
       } catch (err) {
         if (!disposed) {
@@ -171,7 +193,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
     };
     
     const onCharacter = (update: CharacterUpdate) => {
-      void playSfx(update.event.expression.sfx);
+      if (sfxEnabledRef.current) void playSfx(update.event.expression.sfx);
       setAnimations((prev) => ({ ...prev, [update.userId]: update }));
       const tint = update.world?.tint;
       if (tint) {
@@ -225,19 +247,36 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
           : [...prev.waves, wave],
       }));
       
-    const onMemberJoined = (user: User) =>
+    const onMemberJoined = (payload: { user?: User }) => {
+      const user = payload?.user;
+      if (!user?.id) return;
       setState((prev) => ({
         ...prev,
         members: prev.members.some((m) => m.id === user.id)
           ? prev.members
           : [...prev.members, user],
       }));
-      
-    const onMemberLeft = (payload: { userId: string }) =>
+      setOnline((prev) => ({ ...prev, [user.id]: true }));
+    };
+
+    const onMemberLeft = (payload: { userId: string }) => {
       setState((prev) => ({ ...prev, members: prev.members.filter((m) => m.id !== payload.userId) }));
+      setOnline((prev) => ({ ...prev, [payload.userId]: false }));
+    };
+
+    const onCharacterChanged = (payload: { userId?: string; character?: Character }) => {
+      if (!payload?.userId || !payload.character) return;
+      setState((prev) => ({
+        ...prev,
+        members: prev.members.map((member) =>
+          member.id === payload.userId ? { ...member, character: payload.character as Character } : member,
+        ),
+      }));
+    };
 
     socket.on(Events.ROOM_MEMBER_JOINED, onMemberJoined);
     socket.on(Events.ROOM_MEMBER_LEFT, onMemberLeft);
+    socket.on(Events.CHARACTER_CHANGED, onCharacterChanged);
     socket.on(Events.CHAT_NEW, onChat);
     socket.on(Events.CHAT_REACTION_UPDATE, onChatReaction);
     socket.on(Events.CHAT_TYPING, onTyping);
@@ -264,6 +303,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
       clearInterval(heartbeat);
       socket.off(Events.ROOM_MEMBER_JOINED, onMemberJoined);
       socket.off(Events.ROOM_MEMBER_LEFT, onMemberLeft);
+      socket.off(Events.CHARACTER_CHANGED, onCharacterChanged);
       socket.off(Events.CHAT_NEW, onChat);
       socket.off(Events.CHAT_REACTION_UPDATE, onChatReaction);
       socket.off(Events.CHAT_TYPING, onTyping);
@@ -283,24 +323,58 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
     };
   }, [roomCode, token, router]);
 
-  const emitAction = useCallback((action: InteractionAction) => {
+  const emitAction = useCallback((action: InteractionAction, emote?: EmoteType) => {
     if (!roomIdRef.current || !session) return;
     getSocket().emit(Events.INTERACTION, {
       roomId: roomIdRef.current,
       action,
+      emote,
       stylePack: session.character.stylePack,
     });
   }, [session]);
 
+  const updateCharacter = useCallback((patch: Partial<Character>) => {
+    if (!session) return;
+    const next = { ...session.character, ...patch };
+    const updatedUser: SessionUser = { ...session, character: next };
+    setSession(updatedUser);
+    saveSession(updatedUser);
+    if (roomIdRef.current) {
+      getSocket().emit(Events.CHARACTER_SET, { roomId: roomIdRef.current, character: next });
+    }
+  }, [session]);
+
+  const emitEmote = useCallback((emote: EmoteType) => {
+    const actionMap: Record<EmoteType, InteractionAction> = {
+      laugh: 'LAUGH_EMOJI',
+      cry: 'SHY_EMOJI',
+      kiss: 'HEART_EMOJI',
+      blush: 'SHY_EMOJI',
+      sleep: 'SLEEP_MODE',
+      wave: 'TRAVEL_UPDATE',
+      dance: 'MUSIC_PLAY',
+      surprise: 'FAST_TAP',
+      hug: 'CUDDLE',
+      wink: 'SHY_EMOJI',
+      love: 'HEART_EMOJI',
+      angry: 'FAST_TAP',
+      think: 'PAUSE',
+      celebrate: 'MUSIC_PLAY',
+    };
+    emitAction(actionMap[emote], emote);
+  }, [emitAction]);
+
   // Global taps/scrolls mirror the couple's real interactions into cute animations.
   useEffect(() => {
     const onPointer = () => {
+      if (!autoMirrorRef.current) return;
       const now = Date.now();
       if (now - lastInteractionRef.current < 500) return;
       lastInteractionRef.current = now;
       emitAction('TAP');
     };
     const onScroll = () => {
+      if (!autoMirrorRef.current) return;
       const now = Date.now();
       if (now - lastInteractionRef.current < 900) return;
       lastInteractionRef.current = now;
@@ -352,6 +426,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
     url: string,
     mediaType: MediaType,
     category: MediaCategory,
+    title?: string,
   ) => {
     if (!roomIdRef.current) return;
     getSocket().emit(Events.MEDIA_LOAD, {
@@ -360,7 +435,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
       mode: activity === 'anime' ? 'anime' : 'movie',
       mediaType,
       category,
-      title: url,
+      title: title ?? url,
     });
     emitAction('TAP');
   }, [activity, emitAction]);
@@ -508,6 +583,8 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
             partnerTyping={partnerTyping}
             myUpdate={animations[session.id] ?? null}
             partnerUpdate={partner ? animations[partner.id] ?? null : null}
+            onCuddle={() => emitAction('CUDDLE')}
+            onEmote={emitEmote}
           />
 
           <GlassPanel padded className="min-h-[440px]" id="activity-panel">
@@ -533,6 +610,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
             ) : activity === 'drawing' ? (
               <DrawingPanel
                 strokes={state.drawing}
+                prompt={state.game?.game === 'pictionary' ? PICTIONARY_PROMPTS[Math.abs(Number(state.game.state.idx ?? 0) || 0) % PICTIONARY_PROMPTS.length] : undefined}
                 onStroke={(stroke) => {
                   getSocket().emit(Events.DRAWING_STROKE, { roomId: roomIdRef.current, stroke });
                 }}
@@ -549,8 +627,8 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
                 selected={selectedGame}
                 onSelect={(id) => { setSelectedGame(id); emitAction('TAP'); }}
                 onAction={emitAction}
-                onGameAction={(game, action) => {
-                  getSocket().emit(Events.GAME_ACTION, { roomId: roomIdRef.current, game, action });
+                onGameAction={(game, action, patch) => {
+                  getSocket().emit(Events.GAME_ACTION, { roomId: roomIdRef.current, game, action, patch });
                 }}
               />
             ) : activity === 'world' ? (
@@ -564,9 +642,15 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
             ) : activity === 'waves' ? (
               <WavesPanel
                 waves={state.waves}
+                world={state.world}
+                stylePack={session.character.stylePack}
                 onUpdate={(waveId, patch) => {
                   updateWave(waveId, patch);
                 }}
+                onWorldUpdate={(patch) => {
+                  getSocket().emit(Events.WORLD_UPDATE, { roomId: roomIdRef.current, patch });
+                }}
+                onAction={emitAction}
                 onAI={(prompt) =>
                   request<{ ok: boolean; response?: { text?: string }; error?: string }>(
                     Events.AI_REQUEST,
@@ -580,17 +664,30 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
                   });
                 }}
                 onCheckout={checkout}
+                userId={session.id}
+                userName={session.name}
+                partnerId={partner?.id ?? null}
+                characterId={session.character.id}
+                onSendSticker={(sticker) => {
+                  sendMessage(sticker, 'sticker');
+                }}
               />
             ) : activity === 'characters' ? (
-              <div className="flex min-h-[400px] flex-col items-center justify-center gap-4 text-center">
-                <p className="font-hand text-4xl">two little versions of us ♡</p>
-                <p className="max-w-md text-white/60">
-                  Everything you do — typing, tapping, hearts, shy stickers — happens right here
-                  in your characters. They breathe, bounce and bloom with your real actions.
-                </p>
-                <div className="flex gap-3">
-                  {(['HEART_EMOJI', 'SHY_STICKER', 'LAUGH_EMOJI', 'MUSIC_PLAY'] as InteractionAction[]).map((action) => (
-                    <button key={action} className="btn-ghost text-sm" onClick={() => emitAction(action)}>
+              <div className="space-y-4">
+                <div className="text-center">
+                  <p className="font-hand text-4xl">two little versions of us ♡</p>
+                  <p className="mx-auto max-w-md text-sm text-white/60">
+                    Restyle yourself right here — every change appears for your partner instantly, wherever they are.
+                  </p>
+                </div>
+                <CharacterStudio
+                  value={session.character}
+                  onChange={updateCharacter}
+                  onRecommendPair={partner ? () => updateCharacter({ accent: partnerCharacter.accent, outfitColor: partnerCharacter.outfitColor }) : undefined}
+                />
+                <div className="flex flex-wrap justify-center gap-2">
+                  {(['HEART_EMOJI', 'SHY_STICKER', 'LAUGH_EMOJI', 'MUSIC_PLAY', 'CUDDLE'] as InteractionAction[]).map((action) => (
+                    <button key={action} className="btn-ghost text-sm capitalize" onClick={() => emitAction(action)}>
                       {action.toLowerCase().replaceAll('_', ' ')}
                     </button>
                   ))}
@@ -617,6 +714,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
                 getSocket().emit(Events.CHAT_TYPING, { roomId: roomIdRef.current, typing });
               }}
               onAction={emitAction}
+              onEmote={emitEmote}
               onReact={(messageId, emoji) => {
                 getSocket().emit(Events.REACTION_SEND, {
                   roomId: roomIdRef.current,

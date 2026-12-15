@@ -1,0 +1,424 @@
+'use client';
+
+import { useMemo } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import type { Character, Presentation } from '@luminova/types';
+import { CharacterView } from '@luminova/ui';
+import {
+  ACCESSORIES,
+  ACCENTS,
+  BODY_SHAPES,
+  EYE_COLORS,
+  FACE_SHAPES,
+  HAIR_COLORS,
+  HAIR_OPTIONS,
+  OUTFIT_COLORS,
+  OUTFITS,
+  PERSONALITIES,
+  PRESENTATIONS,
+  SHOE_COLORS,
+  SKIN_TONES,
+  STYLE_PACKS,
+  makeDefaultLook,
+  randomLook,
+} from '@/lib/avatar-options';
+
+function Section({
+  label,
+  hint,
+  children,
+}: {
+  label: string;
+  hint?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div>
+      <div className="mb-1.5 flex items-baseline justify-between gap-2">
+        <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-white/45">{label}</p>
+        {hint && <span className="text-[10px] text-white/30">{hint}</span>}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function Chip({
+  active,
+  onClick,
+  children,
+  emoji,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+  emoji?: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium transition ${
+        active
+          ? 'bg-white/20 text-white shadow-[0_0_0_1px_rgba(255,255,255,0.35)]'
+          : 'bg-white/[0.06] text-white/60 hover:bg-white/10 hover:text-white/85'
+      }`}
+    >
+      {emoji && <span aria-hidden="true">{emoji}</span>}
+      {children}
+    </button>
+  );
+}
+
+function Swatch({
+  color,
+  active,
+  onClick,
+  label,
+}: {
+  color: string;
+  active: boolean;
+  onClick: () => void;
+  label: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      aria-pressed={active}
+      className={`h-7 w-7 rounded-full transition hover:scale-110 ${
+        active ? 'ring-2 ring-white ring-offset-2 ring-offset-[#160d24]' : 'ring-1 ring-white/15'
+      }`}
+      style={{ background: color }}
+    />
+  );
+}
+
+/**
+ * The full avatar studio: presentation presets, face, hair, outfit, accessory
+ * and a cute personality, with a live preview beside the controls.
+ */
+export function CharacterStudio({
+  value,
+  onChange,
+  onRecommendPair,
+}: {
+  value: Character;
+  onChange: (patch: Partial<Character>) => void;
+  onRecommendPair?: () => void;
+}) {
+  const presentation = value.presentation ?? 'neutral';
+  const hairOptions = useMemo(
+    () => HAIR_OPTIONS.filter((hair) => hair.visibleFor.includes(presentation)),
+    [presentation],
+  );
+  const outfitOptions = useMemo(
+    () => OUTFITS.filter((outfit) => outfit.visibleFor.includes(presentation)),
+    [presentation],
+  );
+  const personality = PERSONALITIES.find((p) => p.id === (value.personality ?? 'sunny')) ?? PERSONALITIES[0];
+  const hairId = value.hairStyle === 'wave' ? 'long-wave' : value.hairStyle;
+  const lookSummary = [
+    { label: 'look', value: PRESENTATIONS.find((p) => p.id === presentation)?.label ?? 'Neutral' },
+    { label: 'hair', value: HAIR_OPTIONS.find((h) => h.id === hairId)?.label ?? 'Long waves' },
+    { label: 'outfit', value: OUTFITS.find((o) => o.id === value.outfit)?.label ?? 'Hoodie' },
+    { label: 'body', value: BODY_SHAPES.find((b) => b.id === (value.bodyShape ?? 'chibi'))?.label ?? 'Chibi' },
+    { label: 'mood', value: personality.label },
+  ];
+
+  const changePresentation = (next: Presentation) => {
+    const patch: Partial<Character> = { presentation: next };
+    if (!HAIR_OPTIONS.find((h) => h.id === value.hairStyle)?.visibleFor.includes(next)) {
+      patch.hairStyle = HAIR_OPTIONS.find((h) => h.visibleFor.includes(next))?.id ?? 'bob';
+    }
+    if (!OUTFITS.find((o) => o.id === value.outfit)?.visibleFor.includes(next)) {
+      patch.outfit = OUTFITS.find((o) => o.visibleFor.includes(next))?.id ?? 'cozy-hoodie';
+    }
+    onChange(patch);
+  };
+
+  return (
+    <div className="glass p-4 sm:p-5">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="font-heading text-lg font-semibold">Design your little you</h2>
+          <p className="text-xs text-white/50">They mirror your taps, cuddles and moods all night long.</p>
+        </div>
+        <div className="flex gap-1.5">
+          <button
+            type="button"
+            onClick={() => onChange(randomLook(presentation, value.name))}
+            className="btn-ghost px-3 py-1.5 text-xs"
+          >
+            🎲 Surprise me
+          </button>
+          <button
+            type="button"
+            onClick={() => onChange(makeDefaultLook(presentation, value.name))}
+            className="btn-ghost px-3 py-1.5 text-xs"
+            aria-label="Reset avatar"
+          >
+            ↺
+          </button>
+        </div>
+      </div>
+
+      <div className="grid gap-5 sm:grid-cols-[190px_1fr]">
+        {/* ---------------------------------------------------- preview ---- */}
+        <div className="relative flex flex-col items-center justify-between rounded-3xl border border-white/10 bg-gradient-to-b from-white/[0.09] to-transparent px-3 py-4">
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={personality.id}
+              initial={{ opacity: 0, y: 6, scale: 0.94 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -6, scale: 0.94 }}
+              transition={{ duration: 0.28 }}
+              className="relative mb-2 max-w-[160px] rounded-2xl rounded-bl-sm bg-white/90 px-3 py-2 text-center text-[11px] font-medium leading-snug text-[#3A1F33] shadow-lg"
+            >
+              {personality.emoji} {personality.tagline}
+            </motion.div>
+          </AnimatePresence>
+
+          <CharacterView
+            character={value}
+            animation={personality.id === 'calm' ? 'idle_breathe' : 'idle_sway'}
+            size={168}
+            online
+            label={value.name || 'You'}
+          />
+
+          {onRecommendPair && (
+            <button
+              type="button"
+              onClick={onRecommendPair}
+              className="mt-2 rounded-full border border-white/15 bg-white/5 px-3 py-1 text-[10px] uppercase tracking-wider text-white/55 transition hover:bg-white/10 hover:text-white/80"
+            >
+              match my partner ♡
+            </button>
+          )}
+
+          <dl className="mt-3 w-full space-y-1 border-t border-white/10 pt-2.5 text-[10px]">
+            {lookSummary.map((row) => (
+              <div key={row.label} className="flex items-baseline justify-between gap-2">
+                <dt className="uppercase tracking-wider text-white/30">{row.label}</dt>
+                <dd className="truncate text-right text-white/70">{row.value}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+
+        {/* --------------------------------------------------- controls ---- */}
+        <div className="space-y-3.5">
+          <Section label="Presentation">
+            <div className="grid grid-cols-3 gap-1.5">
+              {PRESENTATIONS.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => changePresentation(item.id)}
+                  aria-pressed={presentation === item.id}
+                  className={`rounded-xl px-2 py-2 text-left transition ${
+                    presentation === item.id
+                      ? 'bg-white/18 text-white shadow-[0_0_0_1px_rgba(255,255,255,0.32)]'
+                      : 'bg-white/[0.05] text-white/60 hover:bg-white/10'
+                  }`}
+                >
+                  <span className="block text-xs font-semibold">{item.label}</span>
+                  <span className="block text-[10px] leading-tight text-white/40">{item.hint}</span>
+                </button>
+              ))}
+            </div>
+          </Section>
+
+          <Section label="Body" hint="full-body proportions">
+            <div className="grid grid-cols-3 gap-1.5">
+              {BODY_SHAPES.map((shape) => (
+                <button
+                  key={shape.id}
+                  type="button"
+                  onClick={() => onChange({ bodyShape: shape.id })}
+                  aria-pressed={(value.bodyShape ?? 'chibi') === shape.id}
+                  className={`rounded-xl px-2 py-2 text-left transition ${
+                    (value.bodyShape ?? 'chibi') === shape.id
+                      ? 'bg-white/18 text-white shadow-[0_0_0_1px_rgba(255,255,255,0.32)]'
+                      : 'bg-white/[0.05] text-white/60 hover:bg-white/10'
+                  }`}
+                >
+                  <span className="block text-xs font-semibold">{shape.emoji} {shape.label}</span>
+                  <span className="block text-[10px] leading-tight text-white/40">{shape.hint}</span>
+                </button>
+              ))}
+            </div>
+          </Section>
+
+          <div className="grid gap-3.5 sm:grid-cols-2">
+            <Section label="Skin">
+              <div className="flex flex-wrap gap-1.5">
+                {SKIN_TONES.map((tone) => (
+                  <Swatch
+                    key={tone}
+                    color={tone}
+                    active={value.skinTone === tone}
+                    onClick={() => onChange({ skinTone: tone })}
+                    label={`Skin tone ${tone}`}
+                  />
+                ))}
+              </div>
+            </Section>
+            <Section label="Face">
+              <div className="flex flex-wrap gap-1.5">
+                {FACE_SHAPES.map((shape) => (
+                  <Chip
+                    key={shape.id}
+                    active={(value.faceShape ?? 'round') === shape.id}
+                    onClick={() => onChange({ faceShape: shape.id })}
+                  >
+                    {shape.label}
+                  </Chip>
+                ))}
+              </div>
+            </Section>
+          </div>
+
+          <Section label="Hair" hint={`${hairOptions.length} styles`}>
+            <div className="flex flex-wrap gap-1.5">
+              {hairOptions.map((hair) => (
+                <Chip
+                  key={hair.id}
+                  active={hairId === hair.id}
+                  onClick={() => onChange({ hairStyle: hair.id })}
+                >
+                  {hair.label}
+                </Chip>
+              ))}
+            </div>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {HAIR_COLORS.map((color) => (
+                <Swatch
+                  key={color}
+                  color={color}
+                  active={(value.hairColor ?? '#5B3148') === color}
+                  onClick={() => onChange({ hairColor: color })}
+                  label={`Hair colour ${color}`}
+                />
+              ))}
+            </div>
+          </Section>
+
+          <div className="grid gap-3.5 sm:grid-cols-2">
+            <Section label="Eyes">
+              <div className="flex flex-wrap gap-1.5">
+                {EYE_COLORS.map((color) => (
+                  <Swatch
+                    key={color}
+                    color={color}
+                    active={(value.eyeColor ?? '#5B3646') === color}
+                    onClick={() => onChange({ eyeColor: color })}
+                    label={`Eye colour ${color}`}
+                  />
+                ))}
+              </div>
+            </Section>
+            <Section label="Glow">
+              <div className="flex flex-wrap gap-1.5">
+                {ACCENTS.map((color) => (
+                  <Swatch
+                    key={color}
+                    color={color}
+                    active={value.accent === color}
+                    onClick={() => onChange({ accent: color })}
+                    label={`Accent ${color}`}
+                  />
+                ))}
+              </div>
+            </Section>
+          </div>
+
+          <Section label="Outfit">
+            <div className="flex flex-wrap gap-1.5">
+              {outfitOptions.map((outfit) => (
+                <Chip
+                  key={outfit.id}
+                  emoji={outfit.emoji}
+                  active={value.outfit === outfit.id}
+                  onClick={() => onChange({ outfit: outfit.id })}
+                >
+                  {outfit.label}
+                </Chip>
+              ))}
+            </div>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {OUTFIT_COLORS.map((color) => (
+                <Swatch
+                  key={color}
+                  color={color}
+                  active={(value.outfitColor ?? '#5A2A4A') === color}
+                  onClick={() => onChange({ outfitColor: color })}
+                  label={`Outfit colour ${color}`}
+                />
+              ))}
+            </div>
+            <div className="mt-2.5 flex items-center gap-1.5">
+              <span className="text-[10px] uppercase tracking-wider text-white/35">Shoes</span>
+              {SHOE_COLORS.map((color) => (
+                <Swatch
+                  key={color}
+                  color={color}
+                  active={(value.shoeColor ?? '#2A1622') === color}
+                  onClick={() => onChange({ shoeColor: color })}
+                  label={`Shoe colour ${color}`}
+                />
+              ))}
+            </div>
+          </Section>
+
+          <Section label="Accessory">
+            <div className="flex flex-wrap gap-1.5">
+              {ACCESSORIES.map((item) => (
+                <Chip
+                  key={item.id}
+                  emoji={item.emoji}
+                  active={(value.accessory ?? 'none') === item.id}
+                  onClick={() => onChange({ accessory: item.id })}
+                >
+                  {item.label}
+                </Chip>
+              ))}
+            </div>
+          </Section>
+
+          <Section label="Personality" hint={personality.tagline}>
+            <div className="flex flex-wrap gap-1.5">
+              {PERSONALITIES.map((item) => (
+                <Chip
+                  key={item.id}
+                  emoji={item.emoji}
+                  active={(value.personality ?? 'sunny') === item.id}
+                  onClick={() => onChange({ personality: item.id })}
+                >
+                  {item.label}
+                </Chip>
+              ))}
+            </div>
+          </Section>
+
+          <Section label="Vibe">
+            <div className="flex flex-wrap gap-1.5">
+              {STYLE_PACKS.map((pack) => (
+                <Chip
+                  key={pack.id}
+                  active={(value.stylePack ?? 'cute') === pack.id}
+                  onClick={() => onChange({ stylePack: pack.id })}
+                >
+                  {pack.label}
+                </Chip>
+              ))}
+            </div>
+          </Section>
+        </div>
+      </div>
+    </div>
+  );
+}

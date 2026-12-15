@@ -2,6 +2,7 @@ import type { AnimationType, InteractionAction } from '@luminova/types';
 
 /** Explicit action -> cute animation. No emotional inference. */
 export const actionMap: Record<InteractionAction, AnimationType> = {
+  CUDDLE: 'cuddle_snug',
   TAP: 'tap_pop',
   FAST_TAP: 'tap_spark',
   LONG_PRESS: 'hold_glow',
@@ -31,6 +32,8 @@ export const actionMap: Record<InteractionAction, AnimationType> = {
 
 /** Higher priority animations win when several arrive in the same tick. */
 export const animationPriority: Record<AnimationType, number> = {
+  cuddle_snug: 99,
+  cuddle_nuzzle: 98,
   heart_pop: 100,
   heart_bloom: 99,
   heartbeat_pulse: 96,

@@ -21,6 +21,15 @@ test('parseMediaUrl accepts supported public embeds and rejects unsafe protocols
   assert.equal(hlsStream?.kind, 'hls');
   assert.equal(hlsStream?.supportsSync, true);
 
+  const webm = parseMediaUrl('https://cdn.example.com/movie.webm?token=abc');
+  assert.equal(webm?.kind, 'file');
+  assert.equal(webm?.container, 'webm');
+  assert.equal(webm?.mime, 'video/webm');
+
+  const mkv = parseMediaUrl('https://cdn.example.com/movie.mkv');
+  assert.equal(mkv?.kind, 'file');
+  assert.match(mkv?.note ?? '', /may not decode/);
+
   assert.equal(parseMediaUrl('javascript:alert(1)'), null);
 });
 

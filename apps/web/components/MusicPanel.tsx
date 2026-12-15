@@ -69,7 +69,7 @@ function loadYouTubeApi(): Promise<YouTubeApi> {
   if (window.YT?.Player) return Promise.resolve(window.YT);
   if (youtubeApiPromise) return youtubeApiPromise;
 
-  youtubeApiPromise = new Promise((resolve, reject) => {
+  youtubeApiPromise = new Promise<YouTubeApi>((resolve, reject) => {
     let script = document.querySelector<HTMLScriptElement>('script[data-youtube-iframe-api]');
     if (!script) {
       script = document.createElement('script');
@@ -91,7 +91,7 @@ function loadYouTubeApi(): Promise<YouTubeApi> {
     throw error;
   });
 
-  return youtubeApiPromise;
+  return youtubeApiPromise as Promise<YouTubeApi>;
 }
 
 function YouTubePlayerView({
@@ -161,7 +161,7 @@ function loadSoundCloudApi(): Promise<SoundCloudApi> {
   if (window.SC) return Promise.resolve(window.SC);
   if (soundCloudApiPromise) return soundCloudApiPromise;
 
-  soundCloudApiPromise = new Promise((resolve, reject) => {
+  soundCloudApiPromise = new Promise<SoundCloudApi>((resolve, reject) => {
     let script = document.querySelector<HTMLScriptElement>('script[data-soundcloud-widget]');
     if (!script) {
       script = document.createElement('script');
@@ -181,7 +181,7 @@ function loadSoundCloudApi(): Promise<SoundCloudApi> {
     throw error;
   });
 
-  return soundCloudApiPromise;
+  return soundCloudApiPromise as Promise<SoundCloudApi>;
 }
 
 function soundcloudEmbedUrl(url: string): string {
@@ -194,6 +194,31 @@ function canAnalyzeAudio(url: string): boolean {
   } catch {
     return false;
   }
+}
+
+type DeezerTrack = {
+  id: number;
+  title: string;
+  artist: { name: string };
+  album: { title: string; cover_medium?: string };
+  preview: string;
+  duration: number;
+};
+
+const MUSIC_SHELVES = [
+  { id: 'howell', label: 'John Michael Howell', query: 'John Michael Howell love songs' },
+  { id: 'love', label: 'Love songs', query: 'love songs 2025' },
+  { id: 'kdrama', label: 'K-Drama OST', query: 'kdrama ost romance' },
+  { id: 'cdrama', label: 'C-Drama romance', query: 'Chinese drama romantic piano' },
+  { id: 'anime', label: 'Anime romance', query: 'anime romance soundtrack' },
+  { id: 'modern', label: '2024–26 hits', query: 'popular love songs 2024 2025' },
+] as const;
+
+async function searchDeezer(query: string): Promise<DeezerTrack[]> {
+  const response = await fetch(`/api/music?q=${encodeURIComponent(query)}&limit=12`);
+  const data = (await response.json().catch(() => null)) as { ok?: boolean; tracks?: DeezerTrack[] } | null;
+  if (!response.ok || !data?.ok) throw new Error('Music search failed');
+  return (data.tracks ?? []).filter((track) => track.preview);
 }
 
 export function MusicPanel({
@@ -215,6 +240,11 @@ export function MusicPanel({
   const [duration, setDuration] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [visualizerError, setVisualizerError] = useState('');
+  const [shelf, setShelf] = useState<(typeof MUSIC_SHELVES)[number]['id']>('howell');
+  const [shelfTracks, setShelfTracks] = useState<DeezerTrack[]>([]);
+  const [shelfLoading, setShelfLoading] = useState(false);
+  const [musicSearch, setMusicSearch] = useState('');
+  const [selectedDeezer, setSelectedDeezer] = useState<DeezerTrack | null>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const soundcloudWidgetRef = useRef<SoundCloudWidget | null>(null);
@@ -231,6 +261,35 @@ export function MusicPanel({
   useEffect(() => {
     currentStateRef.current = state;
   }, [state]);
+
+  const loadShelf = useCallback(async (query: string) => {
+    setShelfLoading(true);
+    try {
+      const tracks = await searchDeezer(query);
+      setShelfTracks(tracks);
+      if (tracks.length === 0) setError('No 30-second previews matched that search.');
+    } catch {
+      setShelfTracks([]);
+      setError('The music catalogue is unavailable right now. You can still paste a track link below.');
+    } finally {
+      setShelfLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const info = MUSIC_SHELVES.find((item) => item.id === shelf);
+    if (info) void loadShelf(info.query);
+  }, [loadShelf, shelf]);
+
+  const playDeezerTrack = useCallback((track: DeezerTrack) => {
+    setSelectedDeezer(track);
+    setError('');
+    setUrl('');
+    onLoad(track.preview, 'audio');
+    // Server loads music paused; start it for both of you right away.
+    onSync(true, 0);
+    onAction('MUSIC_PLAY');
+  }, [onAction, onLoad, onSync]);
 
   const drawVisualizer = useCallback(() => {
     const canvas = canvasRef.current;
@@ -337,7 +396,17 @@ export function MusicPanel({
     const firstUpdateForTrack = appliedTrackRef.current !== trackKey;
     appliedTrackRef.current = trackKey;
     if (firstUpdateForTrack) setDuration(0);
-    if (state.updatedBy === userId && !firstUpdateForTrack) return;
+    if (state.updatedBy === userId && !firstUpdateForTrack) {
+      // Our own sync frames skip seeking, but the element must still follow play/pause.
+      if (state.kind === 'audio' && audioRef.current) {
+        if (state.playing && audioRef.current.paused) {
+          void audioRef.current.play().catch(() => setPlaying(false));
+        } else if (!state.playing && !audioRef.current.paused) {
+          audioRef.current.pause();
+        }
+      }
+      return;
+    }
     if (state.kind === 'audio') {
       const audio = audioRef.current;
       if (!audio) return;
@@ -547,6 +616,70 @@ export function MusicPanel({
           </div>
         )}
       </div>
+
+      <section className="rounded-3xl border border-white/15 bg-white/[0.04] p-4" aria-label="Love song catalogue">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <p className="font-hand text-2xl leading-none text-white/60">our songs</p>
+            <h3 className="mt-1 font-heading text-lg font-semibold">Love catalogue {selectedDeezer ? `· ${selectedDeezer.title}` : ''}</h3>
+            <p className="mt-1 text-xs text-white/50">Deezer 30-second previews play together here; paste a full YouTube/SoundCloud track below for the full song.</p>
+          </div>
+          <div className="flex gap-2">
+            <input
+              className="input h-9 w-44 py-1.5 text-xs"
+              value={musicSearch}
+              onChange={(event) => setMusicSearch(event.target.value)}
+              onKeyDown={(event) => { if (event.key === 'Enter' && musicSearch.trim()) void loadShelf(musicSearch.trim()); }}
+              placeholder="Search love songs…"
+              aria-label="Search love songs"
+            />
+            <button type="button" className="btn-primary px-3 py-1.5 text-xs" onClick={() => musicSearch.trim() && void loadShelf(musicSearch.trim())}>Search</button>
+          </div>
+        </div>
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          {MUSIC_SHELVES.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setShelf(item.id)}
+              className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${shelf === item.id ? 'bg-white/20 text-white' : 'bg-white/5 text-white/60 hover:bg-white/10'}`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+        {shelfLoading ? (
+          <p className="py-6 text-center text-sm text-white/50">Finding songs…</p>
+        ) : shelfTracks.length ? (
+          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
+            {shelfTracks.map((track) => (
+              <button
+                key={track.id}
+                type="button"
+                onClick={() => playDeezerTrack(track)}
+                className={`group overflow-hidden rounded-xl border text-left transition hover:border-white/30 hover:bg-white/10 ${selectedDeezer?.id === track.id ? 'border-[#FF5CF0]/60 bg-[#FF5CF0]/10' : 'border-white/10 bg-white/[0.04]'}`}
+                aria-label={`Play preview ${track.title} by ${track.artist.name} together`}
+              >
+                <div className="aspect-square bg-[#180f26]">
+                  {track.album.cover_medium ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={track.album.cover_medium} alt="" loading="lazy" className="h-full w-full object-cover transition group-hover:scale-105" />
+                  ) : (
+                    <div className="grid h-full w-full place-items-center text-3xl">🎵</div>
+                  )}
+                </div>
+                <div className="p-2">
+                  <p className="line-clamp-2 text-[11px] font-semibold leading-snug text-white/90">{track.title}</p>
+                  <p className="mt-0.5 truncate text-[10px] text-white/45">{track.artist.name} · 30s preview</p>
+                </div>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <p className="py-6 text-center text-sm text-white/50">No previews loaded yet. Try another shelf or search.</p>
+        )}
+      </section>
+
       <div>
         <div className="mb-3 flex flex-wrap gap-2 text-xs">
           <a

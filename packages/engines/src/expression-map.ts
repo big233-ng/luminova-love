@@ -53,4 +53,6 @@ export const expressionMap: Record<AnimationType, Expression> = {
   hesitate_wiggle: { animation: 'hesitate_wiggle', particles: null, sfx: null, durationMs: 900, intensity: 0.6 },
   hesitate_peek: { animation: 'hesitate_peek', particles: 'blush_dust', sfx: null, durationMs: 1100, intensity: 0.6 },
   beat_bounce: { animation: 'beat_bounce', particles: 'sparkles', sfx: null, durationMs: 500, intensity: 1.1 },
+  cuddle_snug: { animation: 'cuddle_snug', particles: 'heart_sparkles', sfx: 'heart-bloom', durationMs: 3200, intensity: 1.1 },
+  cuddle_nuzzle: { animation: 'cuddle_nuzzle', particles: 'heart_sparkles', sfx: 'heart-bloom', durationMs: 2600, intensity: 1 },
 };

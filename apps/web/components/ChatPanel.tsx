@@ -2,9 +2,10 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import type { ChatMessage, InteractionAction } from '@luminova/types';
+import type { ChatMessage, EmoteType, InteractionAction } from '@luminova/types';
 import { InteractionTracker } from '@luminova/engines';
 import { fonts } from '@luminova/tokens';
+import { classifyMood, moodEmoji, moodToAction, moodToEmote } from '@/lib/chat-mood';
 
 export function ChatPanel({
   messages,
@@ -13,6 +14,7 @@ export function ChatPanel({
   onSend,
   onTyping,
   onAction,
+  onEmote,
   onReact,
 }: {
   messages: ChatMessage[];
@@ -21,6 +23,7 @@ export function ChatPanel({
   onSend: (text: string, kind: 'text' | 'sticker') => void;
   onTyping: (typing: boolean) => void;
   onAction: (action: InteractionAction) => void;
+  onEmote?: (emote: EmoteType) => void;
   onReact: (messageId: string, emoji: string) => void;
 }) {
   const [draft, setDraft] = useState('');
@@ -56,6 +59,11 @@ export function ChatPanel({
     const text = draft.trim();
     if (!text) return;
     onSend(text, 'text');
+    // Classify mood: cute/caring/flirty/loving words make the avatar emote.
+    const mood = classifyMood(text);
+    const emote = moodToEmote(mood);
+    if (emote && onEmote) onEmote(emote);
+    else onAction(moodToAction(mood));
     setDraft('');
     onTyping(false);
     typingSent.current = false;
@@ -95,6 +103,7 @@ export function ChatPanel({
         <AnimatePresence initial={false}>
           {messages.map((message) => {
             const mine = message.senderId === myId;
+            const moodIcon = moodEmoji(classifyMood(message.text));
             return (
               <motion.div
                 key={message.id}
@@ -122,6 +131,7 @@ export function ChatPanel({
                     <span className="text-[10px] text-white/50">
                       {formatTime(message.createdAt)}
                     </span>
+                    {moodIcon && <span className="rounded-full bg-black/20 px-1.5 text-[10px]" title="Avatar mood">{moodIcon}</span>}
                     {Object.entries(message.reactions ?? {}).map(([emoji, count]) => (
                       <span key={emoji} className="rounded-full bg-black/20 px-1.5 text-[10px]">
                         {emoji} {count}
@@ -181,6 +191,34 @@ export function ChatPanel({
         <p className="mt-2 text-center text-[10px] text-white/35">
           your character wiggles while you type · hearts pop when you send ❤️
         </p>
+        <div className="mt-2 flex gap-1 flex-wrap items-center">
+          <span className="text-[9px] uppercase tracking-wider text-white/30 mr-0.5">say it for me</span>
+          {[
+            ['miss you 💌', 'kiss'],
+            ['proud of you 🤍', 'blush'],
+            ['come here 🤗', 'hug'],
+            ['thinking of you 🌙', 'love'],
+            ['you look cute today 🥺', 'blush'],
+          ].map(([phrase, emote]) => (
+            <button
+              key={phrase}
+              type="button"
+              onClick={() => {
+                onSend(phrase, 'text');
+                if (onEmote) onEmote(emote as EmoteType);
+                else onAction('HEART_EMOJI');
+              }}
+              className="rounded-full bg-white/10 px-2 py-1 text-[10px] text-white/70 transition hover:bg-white/20 hover:text-white"
+            >
+              {phrase}
+            </button>
+          ))}
+        </div>
+        <div className="mt-1.5 flex gap-1 flex-wrap">
+          {['loving','cute','caring','flirty','bold','shy','laugh'].map((m) => (
+            <span key={m} className="rounded-full bg-white/10 px-2 py-1 text-[9px] capitalize text-white/50 hover:bg-white/20 transition" title={m}>{m}</span>
+          ))}
+        </div>
       </div>
     </div>
   );

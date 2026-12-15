@@ -92,7 +92,7 @@ export function WavesPanelRN({
                 <TextInput
                   style={styles.note}
                   value={note}
-                  onChangeText={(text) =>
+                  onChangeText={(text: string) =>
                     setDrafts((prev) => ({ ...prev, [wave.id]: text }))
                   }
                   placeholder="Shared note"

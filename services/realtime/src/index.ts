@@ -15,6 +15,7 @@ import type {
   BiometricSample,
   Character,
   DrawingStroke,
+  EmoteType,
   InteractionAction,
   MediaCategory,
   MediaType,
@@ -37,6 +38,23 @@ import { BillingProviderError, createStripeCheckout } from './billing';
 
 const PORT = Number(process.env.PORT ?? 4000);
 const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN ?? 'http://localhost:3000';
+
+// Passive interactions are mirrored onto the characters, but they are too
+// frequent to record in the shared timeline.
+const AMBIENT_INTERACTIONS = new Set<InteractionAction>([
+  'TAP',
+  'FAST_TAP',
+  'SCROLL',
+  'SWIPE',
+  'DRAG',
+  'PINCH',
+  'ZOOM',
+  'TEXTING',
+  'FAST_TYPING',
+  'PAUSE',
+  'DELETE',
+  'IDLE',
+]);
 
 const app = express();
 app.use(cors({ origin: CLIENT_ORIGIN }));
@@ -266,12 +284,42 @@ function validateMediaCategory(value: unknown): MediaCategory {
 
 function validateInteraction(value: unknown): InteractionAction {
   const actions: InteractionAction[] = [
-    'TAP', 'FAST_TAP', 'LONG_PRESS', 'HOLD', 'SWIPE', 'SCROLL', 'DRAG', 'PINCH', 'ZOOM',
+    'CUDDLE', 'TAP', 'FAST_TAP', 'LONG_PRESS', 'HOLD', 'SWIPE', 'SCROLL', 'DRAG', 'PINCH', 'ZOOM',
     'TEXTING', 'FAST_TYPING', 'PAUSE', 'DELETE', 'HEART_EMOJI', 'LAUGH_EMOJI', 'SHY_EMOJI',
     'STICKER', 'MUSIC_PLAY', 'SLEEP_MODE', 'TRAVEL_UPDATE', 'WORLD_DECORATE', 'GAME_ACTION',
     'INVESTING', 'SHY_STICKER', 'IDLE',
   ];
   return actions.includes(value as InteractionAction) ? value as InteractionAction : 'IDLE';
+}
+
+function validateEmote(value: unknown): EmoteType | null {
+  const emotes: EmoteType[] = ['laugh', 'cry', 'kiss', 'blush', 'sleep', 'wave', 'dance', 'surprise', 'hug', 'wink', 'love', 'angry', 'think', 'celebrate'];
+  return emotes.includes(value as EmoteType) ? (value as EmoteType) : null;
+}
+
+function validateCharacter(value: unknown, fallback: Character): Character {
+  const raw = (value && typeof value === 'object' && !Array.isArray(value) ? value : {}) as Record<string, unknown>;
+  const pick = <T extends string>(input: unknown, allowed: readonly T[], fallbackValue: T): T =>
+    allowed.includes(input as T) ? (input as T) : fallbackValue;
+  const color = (input: unknown, fallbackValue: string): string =>
+    typeof input === 'string' && /^#[0-9a-f]{6}$/i.test(input) ? input : fallbackValue;
+  return {
+    ...fallback,
+    presentation: pick(raw.presentation, ['feminine', 'masculine', 'neutral'] as const, fallback.presentation ?? 'neutral'),
+    hairStyle: pick(raw.hairStyle, ['long-wave', 'bob', 'bun', 'curly', 'pixie', 'ponytail', 'braids', 'short', 'side-part', 'wave'] as const, fallback.hairStyle),
+    hairColor: color(raw.hairColor, fallback.hairColor ?? '#5B3148'),
+    skinTone: color(raw.skinTone, fallback.skinTone),
+    eyeColor: color(raw.eyeColor, fallback.eyeColor ?? '#6A3B4C'),
+    faceShape: pick(raw.faceShape, ['round', 'oval', 'heart', 'square'] as const, fallback.faceShape ?? 'round'),
+    outfit: pick(raw.outfit, ['cozy-hoodie', 'sweater', 'dress', 'shirt', 'boss-suit'] as const, fallback.outfit),
+    outfitColor: color(raw.outfitColor, fallback.outfitColor ?? '#5A2A4A'),
+    accessory: pick(raw.accessory, ['none', 'glasses', 'bow', 'flower', 'headphones', 'cap', 'tie', 'pacifier'] as const, fallback.accessory ?? 'none'),
+    personality: pick(raw.personality, ['sunny', 'shy', 'sassy', 'dreamy', 'calm'] as const, fallback.personality ?? 'sunny'),
+    stylePack: validateStylePack(raw.stylePack),
+    accent: color(raw.accent, fallback.accent),
+    bodyShape: pick(raw.bodyShape, ['chibi', 'classic', 'tall'] as const, fallback.bodyShape ?? 'chibi'),
+    shoeColor: color(raw.shoeColor, fallback.shoeColor ?? '#2A1622'),
+  };
 }
 
 function validateStylePack(value: unknown): StylePackId {
@@ -546,7 +594,7 @@ io.on('connection', (socket) => {
 
   socket.on(
     Events.INTERACTION,
-    async (payload: { roomId?: string; action?: InteractionAction; stylePack?: StylePackId }, ack) => {
+    async (payload: { roomId?: string; action?: InteractionAction; emote?: unknown; stylePack?: StylePackId }, ack) => {
       try {
         const user = await requireUser(socket, ack);
         if (!user) return;
@@ -554,28 +602,63 @@ io.on('connection', (socket) => {
         const room = await resolveRoom(socket, roomId, ack);
         if (!room) return;
         const action = validateInteraction(payload?.action);
+        const emote = validateEmote(payload?.emote);
         const output = orchestrate(action, user.id, validateStylePack(payload?.stylePack));
-        const entry = await db.addTimeline({
-          id: randomUUID(),
-          roomId: room.id,
-          type: output.timelineType,
-          label: `${user.name} · ${action.toLowerCase().replaceAll('_', ' ')}`,
-          animation: output.event.animation,
-          particles: output.particles?.type,
-          createdAt: Date.now(),
-        });
+        // Ambient mirroring (taps, scrolls, typing…) drives the characters but
+        // would flood "Our little history" with noise, so it isn't persisted.
+        const entry = AMBIENT_INTERACTIONS.has(action)
+          ? null
+          : await db.addTimeline({
+              id: randomUUID(),
+              roomId: room.id,
+              type: emote ? `emote:${emote}` : output.timelineType,
+              label: emote ? `${user.name} · ${emote} emote` : `${user.name} · ${action.toLowerCase().replaceAll('_', ' ')}`,
+              animation: output.event.animation,
+              particles: output.particles?.type,
+              createdAt: Date.now(),
+            });
         const update = {
           userId: user.id,
           userName: user.name,
           ...output,
+          emote,
           entry,
         };
         ack?.({ ok: true, update });
         io.to(room.id).emit(Events.CHARACTER_UPDATE, update);
-        io.to(room.id).emit(Events.TIMELINE_NEW, entry);
+        if (entry) io.to(room.id).emit(Events.TIMELINE_NEW, entry);
       } catch (error) {
         ack?.({ ok: false, error: 'Failed to process interaction.' });
         console.error('[interaction:trigger] Error:', error);
+      }
+    },
+  );
+
+  socket.on(
+    Events.CHARACTER_SET,
+    async (payload: { roomId?: string; character?: unknown }, ack) => {
+      try {
+        const user = await requireUser(socket, ack);
+        if (!user) return;
+        const roomId = validateString(payload?.roomId, 64, '');
+        const room = await resolveRoom(socket, roomId, ack);
+        if (!room) return;
+        const stored = await db.getUser(user.id);
+        if (!stored) {
+          ack?.({ ok: false, error: 'User not found.' });
+          return;
+        }
+        const next = validateCharacter(payload?.character, stored.character);
+        const updated = await db.setCharacter(user.id, next);
+        if (!updated) {
+          ack?.({ ok: false, error: 'Could not save your look.' });
+          return;
+        }
+        ack?.({ ok: true, character: updated.character });
+        io.to(room.id).emit(Events.CHARACTER_CHANGED, { userId: user.id, character: updated.character });
+      } catch (error) {
+        ack?.({ ok: false, error: 'Failed to update character.' });
+        console.error('[character:set] Error:', error);
       }
     },
   );
@@ -642,7 +725,7 @@ io.on('connection', (socket) => {
     async (payload: {
       roomId?: string;
       game?: string;
-      action?: 'tap' | 'reset';
+      action?: 'tap' | 'reset' | 'patch';
       patch?: Record<string, unknown>;
     }, ack) => {
       try {
@@ -651,8 +734,18 @@ io.on('connection', (socket) => {
         const roomId = validateString(payload?.roomId, 64, '');
         const room = await resolveRoom(socket, roomId, ack);
         if (!room) return;
-        const game = validateString(payload?.game, 32, 'glow-sync');
-        if (!['glow-sync', 'heart-link', 'tap-race'].includes(game)) {
+        const game = validateString(payload?.game, 40, 'glow-sync');
+        const allowed = new Set([
+          'glow-sync', 'heart-link', 'tap-race',
+          'question-ladder', 'truth-dare', 'know-me', 'story-madlibs',
+          'compliment-duel', 'pictionary', 'would-you-rather', 'twenty-questions',
+          'two-truths-wish', 'memory-capsule', 'gratitude-jar', 'date-roulette',
+          'love-dice', 'vibe-guess', 'dream-board',
+          'geo-guess', 'blind-portrait', 'pillow-fort', 'escape-clues',
+          'trivia-showdown', 'try-not-laugh', 'word-chain', 'staring-contest',
+          'memory-match', 'tic-tac-toe', 'connect-four', 'love-fleet', 'typing-race', 'rapid-fire',
+        ]);
+        if (!allowed.has(game)) {
           ack?.({ ok: false, error: 'Unsupported game.' });
           return;
         }
@@ -660,9 +753,29 @@ io.on('connection', (socket) => {
           ack?.({ ok: false, error: 'A game action is required.' });
           return;
         }
-        const state = payload.action === 'reset'
-          ? await db.resetGame(room.id, game)
-          : await db.tapGame(room.id, game, user.id);
+        let state;
+        if (payload.action === 'reset') {
+          state = await db.resetGame(room.id, game);
+        } else if (payload.action === 'patch') {
+          const raw = payload.patch && typeof payload.patch === 'object' && !Array.isArray(payload.patch)
+            ? (payload.patch as Record<string, unknown>)
+            : null;
+          if (!raw) {
+            ack?.({ ok: false, error: 'A patch object is required.' });
+            return;
+          }
+          // Bound payload size and only allow JSON-safe primitives/arrays/objects.
+          const safe = JSON.parse(JSON.stringify(raw)) as Record<string, unknown>;
+          const bytes = JSON.stringify(safe).length;
+          if (bytes > 12000) {
+            ack?.({ ok: false, error: 'Game update is too large.' });
+            return;
+          }
+          state = await db.patchGame(room.id, game, safe);
+        } else {
+          // tap: supported by all games; for prompt games it increments a generic counter.
+          state = await db.tapGame(room.id, game, user.id);
+        }
         ack?.({ ok: true, state });
         io.to(room.id).emit(Events.GAME_STATE, state);
       } catch (error) {
@@ -811,10 +924,12 @@ io.on('connection', (socket) => {
         };
         const waveId: WaveId = normalized.kind === 'heartbeat' ? 3 : 4;
         await db.addBiometricSample(room.id, normalized);
-        await db.patchWave(room.id, waveId, { sample: normalized }, user.id);
-        await db.patchWave(room.id, 18, { sample: normalized }, user.id);
+        const categoryWave = await db.patchWave(room.id, waveId, { sample: normalized }, user.id);
+        const healthWave = await db.patchWave(room.id, 18, { sample: normalized }, user.id);
         ack?.({ ok: true, sample: normalized });
         io.to(room.id).emit(Events.BIOMETRIC_STATE, normalized);
+        io.to(room.id).emit(Events.WAVE_STATE, categoryWave);
+        io.to(room.id).emit(Events.WAVE_STATE, healthWave);
       } catch (error) {
         ack?.({ ok: false, error: 'Failed to store biometric sample.' });
         console.error('[biometric:sample] Error:', error);
@@ -1003,19 +1118,21 @@ io.on('connection', (socket) => {
     },
   );
 
-  socket.on('disconnecting', async () => {
-    try {
-      const user = await requireUser(socket);
-      if (!user) return;
-      for (const roomId of socket.rooms) {
-        if (roomId === socket.id) continue;
-        await db.setPresence(user.id, { online: false, lastSeen: Date.now() });
-        socket.to(roomId).emit(Events.PRESENCE_UPDATE, { userId: user.id, online: false });
-        socket.to(roomId).emit(Events.ROOM_MEMBER_LEFT, { userId: user.id });
-      }
-    } catch (error) {
-      console.error('[disconnecting] Error:', error);
+  socket.on('disconnecting', () => {
+    // Capture the room list synchronously: socket.io clears `socket.rooms`
+    // as soon as the disconnect continues, so awaiting first would drop it.
+    const userId = userIdOf(socket);
+    if (!userId) return;
+    const roomIds = [...socket.rooms].filter((roomId) => roomId !== socket.id);
+
+    for (const roomId of roomIds) {
+      socket.to(roomId).emit(Events.PRESENCE_UPDATE, { userId, online: false });
+      socket.to(roomId).emit(Events.ROOM_MEMBER_LEFT, { userId });
     }
+
+    void db
+      .setPresence(userId, { online: false, lastSeen: Date.now() })
+      .catch((error) => console.error('[disconnecting] Error:', error));
   });
 });
 

@@ -12,6 +12,7 @@ export type MediaKind =
   | 'dailymotion'
   | 'bilibili'
   | 'mp4'
+  | 'file'
   | 'hls'
   | 'external';
 
@@ -24,6 +25,8 @@ export interface MediaSource {
   mode: 'embed' | 'external';
   supportsSync: boolean;
   note?: string;
+  container?: string;
+  mime?: string;
 }
 
 /** Only these hosts may ever be placed inside our iframe. */
@@ -164,15 +167,56 @@ export function parseMediaUrl(raw: string): MediaSource | null {
     };
   }
 
-  if (/\.(mp4|m4v|webm)(\?|$)/i.test(url.pathname)) {
+  if (/\.m3u8(\?|$)/i.test(url.pathname)) {
     return {
-      kind: 'mp4',
+      kind: 'hls',
       embedUrl: originalUrl,
       originalUrl,
-      siteName: 'Video file',
-      title: 'Video file',
+      siteName: 'HLS stream',
+      title: 'HLS stream',
       mode: 'embed',
       supportsSync: true,
+      container: 'm3u8',
+      mime: 'application/vnd.apple.mpegurl',
+      note: 'Direct HLS stream. DRM-protected streams are not bypassed.',
+    };
+  }
+
+  const extMatch = url.pathname.match(/\.([a-z0-9]+)$/i);
+  const ext = extMatch?.[1]?.toLowerCase();
+  const directMime: Record<string, string> = {
+    mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', ogv: 'video/ogg', ogg: 'video/ogg',
+    mov: 'video/quicktime', mkv: 'video/x-matroska', avi: 'video/x-msvideo', mpg: 'video/mpeg',
+    mpeg: 'video/mpeg', ts: 'video/mp2t', wmv: 'video/x-ms-wmv', flv: 'video/x-flv', '3gp': 'video/3gpp',
+  };
+  if (ext && directMime[ext]) {
+    const browserMayNotDecode = ['mkv', 'avi', 'wmv', 'flv'].includes(ext);
+    return {
+      kind: ext === 'mp4' ? 'mp4' : 'file',
+      embedUrl: originalUrl,
+      originalUrl,
+      siteName: 'Direct video',
+      title: `Direct video · ${ext.toUpperCase()}`,
+      mode: 'embed',
+      supportsSync: true,
+      container: ext,
+      mime: directMime[ext],
+      note: browserMayNotDecode
+        ? 'This container may not decode in every browser. MP4/WebM/HLS plays most reliably; the source opens as a fallback.'
+        : undefined,
+    };
+  }
+
+  if (ext === 'mpd') {
+    return {
+      kind: 'external',
+      embedUrl: null,
+      originalUrl,
+      siteName: 'DASH stream',
+      title: 'DASH stream',
+      mode: 'external',
+      supportsSync: false,
+      note: 'DASH (.mpd) needs a DASH player and any DRM licence from the provider. Open the source together with the shared clock.',
     };
   }
 

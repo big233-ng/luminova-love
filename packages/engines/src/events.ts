@@ -31,6 +31,8 @@ export const Events = {
   // character mirroring
   INTERACTION: 'interaction:trigger',
   CHARACTER_UPDATE: 'character:update',
+  CHARACTER_SET: 'character:set',
+  CHARACTER_CHANGED: 'character:changed',
   REACTION_SEND: 'reaction:send',
   REACTION_NEW: 'reaction:new',
 

@@ -264,6 +264,15 @@ export const prismaDb = {
     return row ? toStoredUser(row) : null;
   },
 
+  async setCharacter(id: string, character: Character): Promise<StoredUser | null> {
+    try {
+      const row = await prisma.user.update({ where: { id }, data: { character: jsonObject(character) } });
+      return toStoredUser(row);
+    } catch {
+      return null;
+    }
+  },
+
   async setPresence(
     id: string,
     patch: Partial<Pick<StoredUser, 'online' | 'typing' | 'lastSeen'>>,
@@ -824,7 +833,7 @@ export async function prismaRoomSnapshot(room: Room) {
     game,
     members: members
       .filter((member): member is StoredUser => Boolean(member))
-      .map(({ id, name, character }) => ({ id, name, character })),
+      .map(({ id, name, character, online, lastSeen }) => ({ id, name, character, online, lastSeen })),
   };
 }
 

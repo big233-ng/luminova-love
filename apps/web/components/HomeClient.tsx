@@ -1,17 +1,15 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useRouter } from 'next/navigation';
-import { CharacterView, GlassPanel, NeonButton } from '@luminova/ui';
-import { colors, gradients, stylePacks, type StylePackId } from '@luminova/tokens';
+import { GlassPanel, NeonButton } from '@luminova/ui';
+import { colors, gradients } from '@luminova/tokens';
 import type { Character } from '@luminova/types';
 import { getSocket, request, saveSession, type SessionUser } from '@/lib/socket';
 import { Events } from '@/lib/events';
-
-const skinTones = ['#FFD9BE', '#E8B58F', '#C68642', '#8D5524', '#F1C27D'];
-const hairStyles = ['wave', 'bun', 'curly'] as const;
-const accents = ['#FF4D67', '#FF5CF0', '#4DA6FF', '#7FFFD4', '#FFD93D'];
+import { CharacterStudio } from './CharacterStudio';
+import { makeDefaultLook } from '@/lib/avatar-options';
 
 interface RoomResponse {
   ok: boolean;
@@ -27,10 +25,7 @@ interface RoomResponse {
 export default function HomeClient() {
   const router = useRouter();
   const [name, setName] = useState('');
-  const [stylePack, setStylePack] = useState<StylePackId>('cute');
-  const [skin, setSkin] = useState(skinTones[0]);
-  const [hair, setHair] = useState<(typeof hairStyles)[number]>('wave');
-  const [accent, setAccent] = useState(accents[0]);
+  const [look, setLook] = useState<Character>(() => makeDefaultLook('feminine'));
   const [code, setCode] = useState('');
   const [token, setToken] = useState('');
   const [mode, setMode] = useState<'create' | 'join'>('create');
@@ -43,31 +38,29 @@ export default function HomeClient() {
     const socket = getSocket();
     const onConnect = () => setConnected(true);
     const onDisconnect = () => setConnected(false);
-    
+
     socket.on('connect', onConnect);
     socket.on('disconnect', onDisconnect);
     setConnected(socket.connected);
-    
+
     return () => {
       socket.off('connect', onConnect);
       socket.off('disconnect', onDisconnect);
     };
   }, []);
 
-  const character: Character = {
-    id: 'preview',
-    userId: 'preview',
-    name: name || 'You',
-    skinTone: skin,
-    hairStyle: hair,
-    outfit: 'cozy-hoodie',
-    stylePack,
-    accent,
-  };
+  const character = useMemo<Character>(
+    () => ({ ...look, name: name.trim() || 'You' }),
+    [look, name],
+  );
+
+  const updateLook = useCallback((patch: Partial<Character>) => {
+    setLook((prev) => ({ ...prev, ...patch }));
+  }, []);
 
   const identify = useCallback(async (): Promise<SessionUser> => {
     const socket = getSocket();
-    
+
     if (!socket.connected) {
       await new Promise<void>((resolve, reject) => {
         const timeout = setTimeout(() => reject(new Error('Connection timeout')), 10000);
@@ -77,16 +70,16 @@ export default function HomeClient() {
         });
       });
     }
-    
+
     const response = await request<{ ok: boolean; user?: SessionUser; error?: string }>(
       Events.IDENTIFY,
       { name: name.trim() || 'Guest', character },
     );
-    
+
     if (!response.ok || !response.user) {
       throw new Error(response.error ?? 'Could not start session');
     }
-    
+
     saveSession(response.user);
     return response.user;
   }, [name, character]);
@@ -94,20 +87,20 @@ export default function HomeClient() {
   const create = useCallback(async () => {
     setBusy(true);
     setError('');
-    
+
     try {
       await identify();
-      
+
       const result = await request<RoomResponse>(Events.ROOM_CREATE, {
         name: `${name || 'Our'}'s room`,
         activity: 'movie',
         season: 'spring',
       });
-      
+
       if (!result.ok || !result.room) {
         throw new Error(result.error ?? 'Could not create room');
       }
-      
+
       router.push(`/room/${result.room.code}?token=${result.room.inviteToken}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong');
@@ -119,19 +112,19 @@ export default function HomeClient() {
   const join = useCallback(async () => {
     setBusy(true);
     setError('');
-    
+
     try {
       await identify();
-      
+
       const result = await request<RoomResponse>(Events.ROOM_JOIN, {
         code: code.trim().toUpperCase(),
         token: token.trim(),
       });
-      
+
       if (!result.ok) {
         throw new Error(result.error ?? 'Invite not valid');
       }
-      
+
       router.push(`/room/${code.trim().toUpperCase()}?token=${encodeURIComponent(token.trim())}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong');
@@ -166,7 +159,7 @@ export default function HomeClient() {
         ))}
       </div>
 
-      <div className="mx-auto grid max-w-6xl gap-8 lg:grid-cols-[1.15fr_0.85fr] lg:items-center">
+      <div className="mx-auto grid max-w-6xl gap-8 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)] lg:items-start">
         <div>
           <motion.div
             initial={{ opacity: 0, y: 20 }}
@@ -184,11 +177,14 @@ export default function HomeClient() {
               className="mt-6 text-5xl font-bold leading-tight sm:text-6xl"
               style={{ fontFamily: "'Poppins', sans-serif" }}
             >
-              Closer, <span style={{ background: gradients.button, WebkitBackgroundClip: 'text', color: 'transparent' }}>together.</span>
+              Closer,{' '}
+              <span style={{ background: gradients.button, WebkitBackgroundClip: 'text', color: 'transparent' }}>
+                together.
+              </span>
             </h1>
             <p className="mt-4 max-w-lg text-lg text-white/70">
-              A shared room for the two of you. Watch, chat, play, and let your little characters
-              mirror everything you do — even from thousands of miles apart.
+              A shared room for the two of you. Watch real movies together, chat, play, and let your
+              little characters mirror everything you do — even from thousands of miles apart.
             </p>
           </motion.div>
 
@@ -217,42 +213,6 @@ export default function HomeClient() {
               maxLength={40}
             />
 
-            <div className="mt-5 grid gap-4 sm:grid-cols-2">
-              <div>
-                <p className="mb-2 text-xs uppercase tracking-wider text-white/55">Look & feel</p>
-                <div className="flex flex-wrap gap-2">
-                  {(Object.keys(stylePacks) as StylePackId[]).map((id) => (
-                    <button
-                      key={id}
-                      onClick={() => setStylePack(id)}
-                      className={`rounded-xl px-3 py-2 text-sm transition ${
-                        stylePack === id ? 'bg-white/20 text-white' : 'bg-white/5 text-white/60'
-                      }`}
-                    >
-                      {stylePacks[id].label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div>
-                <p className="mb-2 text-xs uppercase tracking-wider text-white/55">Accent glow</p>
-                <div className="flex flex-wrap gap-2">
-                  {accents.map((color) => (
-                    <button
-                      key={color}
-                      aria-label={`Accent ${color}`}
-                      onClick={() => setAccent(color)}
-                      className="h-8 w-8 rounded-full border-2 transition hover:scale-110"
-                      style={{
-                        background: color,
-                        borderColor: accent === color ? '#fff' : 'transparent',
-                      }}
-                    />
-                  ))}
-                </div>
-              </div>
-            </div>
-
             <AnimatePresence mode="wait">
               {mode === 'join' && (
                 <motion.div
@@ -260,7 +220,7 @@ export default function HomeClient() {
                   initial={{ opacity: 0, height: 0 }}
                   animate={{ opacity: 1, height: 'auto' }}
                   exit={{ opacity: 0, height: 0 }}
-                  className="mt-5 grid gap-3 sm:grid-cols-2"
+                  className="mt-4 grid gap-3 sm:grid-cols-2"
                 >
                   <input
                     className="input uppercase"
@@ -287,13 +247,14 @@ export default function HomeClient() {
               </p>
             )}
 
-            <div className="mt-6 flex items-center gap-3">
+            <div className="mt-6 flex flex-wrap items-center gap-3">
               <NeonButton onClick={mode === 'create' ? create : join} disabled={busy || !connected}>
                 {busy ? 'One moment…' : mode === 'create' ? 'Create our room →' : 'Join them →'}
               </NeonButton>
               <span className="text-xs text-white/45">No signup. Just the two of you.</span>
             </div>
           </GlassPanel>
+
           <div className="mt-5">
             {androidDownloadUrl ? (
               <a
@@ -320,48 +281,39 @@ export default function HomeClient() {
 
         <motion.div
           className="flex flex-col items-center"
-          initial={{ opacity: 0, scale: 0.92 }}
+          initial={{ opacity: 0, scale: 0.96 }}
           animate={{ opacity: 1, scale: 1 }}
-          transition={{ duration: 0.7, delay: 0.2 }}
+          transition={{ duration: 0.7, delay: 0.15 }}
         >
-          <div className="rounded-[40px] border border-white/20 bg-white/5 p-8 backdrop-blur-xl">
-            <CharacterView character={{ ...character, name: name || 'You' }} animation="idle_breathe" size={210} online />
-            <div className="mt-6 grid grid-cols-3 gap-3">
-              <div>
-                <p className="mb-1 text-[10px] uppercase tracking-wider text-white/45">Skin</p>
-                <div className="flex gap-1.5">
-                  {skinTones.map((tone) => (
-                    <button
-                      key={tone}
-                      aria-label="Skin tone"
-                      onClick={() => setSkin(tone)}
-                      className="h-5 w-5 rounded-full border transition hover:scale-110"
-                      style={{ background: tone, borderColor: skin === tone ? '#fff' : 'transparent' }}
-                    />
-                  ))}
-                </div>
-              </div>
-              <div>
-                <p className="mb-1 text-[10px] uppercase tracking-wider text-white/45">Hair</p>
-                <div className="flex gap-1.5">
-                  {hairStyles.map((style) => (
-                    <button
-                      key={style}
-                      onClick={() => setHair(style)}
-                      className={`rounded-md px-2 py-1 text-[11px] transition ${
-                        hair === style ? 'bg-white/20 text-white' : 'bg-white/5 text-white/60'
-                      }`}
-                    >
-                      {style}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-          <p className="mt-4 font-hand text-2xl text-white/70">make them yours ♡</p>
+          <p className="mb-2 self-start font-hand text-2xl text-white/70">make them yours ♡</p>
+          <CharacterStudio value={{ ...look, name: name.trim() || 'You' }} onChange={updateLook} />
+          <p className="mt-3 text-center text-xs text-white/40">
+            Your character is saved with your session and shows up in the room instantly.
+          </p>
         </motion.div>
       </div>
+
+      <div className="mx-auto mt-10 max-w-6xl">
+        <div className="grid gap-3 sm:grid-cols-3">
+          {[
+            { icon: '🎬', title: 'Watch together', copy: 'Real movie & anime catalogs, one shared player, perfectly in sync.' },
+            { icon: '🤗', title: 'Cuddle mode', copy: 'Tap cuddle and your two avatars snuggle up in the middle.' },
+            { icon: '💌', title: 'Little moments', copy: 'Chat, journal, games and 70 shared waves — kept just for you.' },
+          ].map((card) => (
+            <div
+              key={card.title}
+              className="rounded-2xl border border-white/10 bg-white/[0.04] p-4"
+            >
+              <span className="text-2xl" aria-hidden="true">{card.icon}</span>
+              <h3 className="mt-2 font-heading text-sm font-semibold">{card.title}</h3>
+              <p className="mt-1 text-xs leading-relaxed text-white/55">{card.copy}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Keeps the layout stable on very short screens. */}
+      <div className="h-4" />
     </main>
   );
 }

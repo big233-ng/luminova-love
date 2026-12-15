@@ -58,6 +58,7 @@ interface RoomJoinResponse {
 }
 
 const ACTION_EMOJIS: Record<InteractionAction, string> = {
+  CUDDLE: '🤗',
   HEART_EMOJI: '❤️',
   SHY_STICKER: '🥺',
   LAUGH_EMOJI: '😂',
@@ -452,7 +453,7 @@ export default function RoomScreen() {
 
       <FlatList
         data={messages}
-        keyExtractor={(item) => item.id}
+        keyExtractor={(item: ChatMessage) => item.id}
         renderItem={renderMessage}
         inverted
       />

@@ -17,6 +17,8 @@ const jsonDbAsync = {
     jsonDb.getUser(...args),
   setPresence: async (...args: Parameters<typeof jsonDb.setPresence>) =>
     jsonDb.setPresence(...args),
+  setCharacter: async (...args: Parameters<typeof jsonDb.setCharacter>) =>
+    jsonDb.setCharacter(...args),
   createRoom: async (...args: Parameters<typeof jsonDb.createRoom>) =>
     jsonDb.createRoom(...args),
   findRoom: async (...args: Parameters<typeof jsonDb.findRoom>) =>

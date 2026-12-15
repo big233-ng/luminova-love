@@ -1,14 +1,14 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import type { AnimationType, Character, ParticleType } from '@luminova/types';
+import type { AnimationType, Character, EmoteType } from '@luminova/types';
 import { CharacterView } from '@luminova/ui';
 import { emotionColors } from '@luminova/tokens';
 import type { CharacterUpdate } from '@/lib/types';
 
 interface CharacterSlot {
-  id: string;
+  id: 'me' | 'partner';
   name: string;
   character: Character;
   online: boolean;
@@ -18,20 +18,86 @@ interface CharacterSlot {
 
 interface AnimationState {
   animation: AnimationType;
-  particles: ParticleType | null;
+  particles: import('@luminova/types').ParticleType | null;
   burstKey: number;
+  emote: EmoteType | null;
+  emoteDuration: number;
 }
 
-function getAnimationState(slot: CharacterSlot): AnimationState {
+const EMOTES: { id: EmoteType; label: string; emoji: string }[] = [
+  { id: 'laugh', label: 'Laugh', emoji: '😂' },
+  { id: 'kiss', label: 'Kiss', emoji: '💋' },
+  { id: 'love', label: 'Love', emoji: '😍' },
+  { id: 'hug', label: 'Hug', emoji: '🤗' },
+  { id: 'blush', label: 'Blush', emoji: '🥺' },
+  { id: 'wink', label: 'Wink', emoji: '😉' },
+  { id: 'wave', label: 'Wave', emoji: '👋' },
+  { id: 'dance', label: 'Dance', emoji: '💃' },
+  { id: 'celebrate', label: 'Celebrate', emoji: '🎉' },
+  { id: 'surprise', label: 'Surprise', emoji: '😮' },
+  { id: 'think', label: 'Think', emoji: '🤔' },
+  { id: 'angry', label: 'Grumpy', emoji: '😤' },
+  { id: 'sleep', label: 'Sleepy', emoji: '😴' },
+  { id: 'cry', label: 'Cry', emoji: '🥲' },
+];
+
+function getAnimationState(slot: CharacterSlot, now = Date.now()): AnimationState {
   if (!slot.update) {
-    return { animation: 'idle_breathe', particles: null, burstKey: 0 };
+    return { animation: 'idle_breathe', particles: null, burstKey: 0, emote: null, emoteDuration: 0 };
   }
-  
+
+  const emoteAge = now - slot.update.event.startedAt;
+  const emoteWindow = Math.max(slot.update.event.durationMs, 1800);
   return {
     animation: slot.update.event.animation,
     particles: slot.update.event.expression.particles,
     burstKey: slot.update.event.startedAt,
+    emote: slot.update.emote && emoteAge <= emoteWindow ? slot.update.emote : null,
+    emoteDuration: emoteWindow,
   };
+}
+
+const CUDDLE_TYPES = new Set<AnimationType>(['cuddle_snug', 'cuddle_nuzzle']);
+/** A cuddle lingers even after the engine's own animation window ends. */
+const CUDDLE_LINGER_MS = 7000;
+
+function cuddleKeyOf(update: CharacterUpdate | null, now: number): number | null {
+  if (!update) return null;
+  const { animation, startedAt, durationMs } = update.event;
+  if (!CUDDLE_TYPES.has(animation)) return null;
+  if (now > startedAt + Math.max(durationMs, CUDDLE_LINGER_MS)) return null;
+  return startedAt;
+}
+
+/** Floating hearts between the two characters while they snuggle. */
+function CuddleHearts({ seed }: { seed: number }) {
+  const hearts = useMemo(
+    () =>
+      Array.from({ length: 7 }).map((_, index) => ({
+        id: `${seed}-${index}`,
+        delay: index * 0.16,
+        drift: ((index * 37) % 60) - 30,
+        size: 14 + (index % 3) * 6,
+      })),
+    [seed],
+  );
+
+  return (
+    <div className="pointer-events-none absolute inset-0 flex items-end justify-center pb-10" aria-hidden="true">
+      {hearts.map((heart) => (
+        <motion.span
+          key={heart.id}
+          className="absolute text-[#FF8FAB]"
+          style={{ fontSize: heart.size }}
+          initial={{ opacity: 0, y: 10, x: heart.drift }}
+          animate={{ opacity: [0, 0.95, 0], y: -110, x: heart.drift + (heart.drift > 0 ? 18 : -18) }}
+          transition={{ duration: 2.3, delay: heart.delay, repeat: Infinity, repeatDelay: 0.6 }}
+        >
+          💗
+        </motion.span>
+      ))}
+    </div>
+  );
 }
 
 export function CharacterStage({
@@ -41,6 +107,8 @@ export function CharacterStage({
   partnerTyping,
   myUpdate,
   partnerUpdate,
+  onCuddle,
+  onEmote,
 }: {
   me: Character;
   partner: Character;
@@ -48,7 +116,17 @@ export function CharacterStage({
   partnerTyping: boolean;
   myUpdate: CharacterUpdate | null;
   partnerUpdate: CharacterUpdate | null;
+  onCuddle?: () => void;
+  onEmote?: (emote: EmoteType) => void;
 }) {
+  const [now, setNow] = useState(() => Date.now());
+
+  // A light heartbeat keeps cuddle expiry + "together" hints honest.
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(timer);
+  }, []);
+
   const meSlot: CharacterSlot = useMemo(() => ({
     id: 'me',
     name: 'You',
@@ -69,52 +147,121 @@ export function CharacterStage({
 
   const slots = [meSlot, partnerSlot];
 
+  const cuddleKey =
+    cuddleKeyOf(myUpdate, now) ?? cuddleKeyOf(partnerUpdate, now) ?? null;
+  const cuddling = cuddleKey !== null;
+
   return (
-    <div 
-      className="relative flex items-center justify-center gap-6 rounded-3xl border border-white/15 bg-white/[0.04] px-4 py-3 backdrop-blur-xl sm:gap-14"
+    <div
+      className="relative overflow-hidden rounded-3xl border border-white/15 bg-white/[0.04] px-4 py-4 backdrop-blur-xl"
       role="region"
       aria-label="Character display"
     >
-      <motion.div
-        className="absolute inset-y-1/2 left-[28%] right-[28%] h-px"
-        style={{ background: `linear-gradient(90deg, ${emotionColors.love}, ${emotionColors.longing})` }}
-        animate={{ opacity: [0.35, 0.85, 0.35] }}
-        transition={{ duration: 3, repeat: Infinity }}
+      {/* soft spotlight */}
+      <div
         aria-hidden="true"
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background: `radial-gradient(60% 80% at 50% 0%, rgba(255,77,103,0.18), transparent 70%)`,
+        }}
       />
 
-      {slots.map((slot) => {
-        const state = getAnimationState(slot);
-        const intensity = slot.update?.event.expression.intensity ?? 1;
-        
-        return (
-          <div key={slot.id} className="relative z-10">
-            <CharacterView
-              character={slot.character}
-              animation={state.animation}
-              intensity={intensity}
-              particles={state.particles}
-              burstKey={state.burstKey}
-              online={slot.online}
-              size={116}
-              label={slot.name}
-            />
-            <AnimatePresence>
-              {slot.typing && (
-                <motion.div
-                  initial={{ opacity: 0, y: 4 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0 }}
-                  className="absolute -bottom-5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-white/15 px-2 py-0.5 text-[10px] text-white/80"
-                  aria-live="polite"
-                >
-                  typing…
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
-        );
-      })}
+      <div className="relative flex items-center justify-center gap-6 sm:gap-12">
+        <motion.div
+          className="absolute inset-y-1/2 left-[26%] right-[26%] h-px"
+          style={{ background: `linear-gradient(90deg, ${emotionColors.love}, ${emotionColors.longing})` }}
+          animate={{ opacity: cuddling ? [0.5, 1, 0.5] : [0.3, 0.7, 0.3] }}
+          transition={{ duration: cuddling ? 1.4 : 3, repeat: Infinity }}
+          aria-hidden="true"
+        />
+
+        {cuddling && <CuddleHearts seed={cuddleKey} />}
+
+        {slots.map((slot) => {
+          const state = getAnimationState(slot, now);
+          const intensity = slot.update?.event.expression.intensity ?? 1;
+          const isMe = slot.id === 'me';
+
+          return (
+            <motion.div
+              key={slot.id}
+              className="relative z-10"
+              animate={
+                cuddling
+                  ? { x: isMe ? 30 : -30, rotate: isMe ? 4 : -4 }
+                  : { x: 0, rotate: 0 }
+              }
+              transition={{ type: 'spring', stiffness: 130, damping: 14 }}
+            >
+              <CharacterView
+                character={slot.character}
+                animation={state.animation}
+                intensity={intensity}
+                particles={state.particles}
+                burstKey={state.burstKey}
+                emote={state.emote ?? undefined}
+                emoteDuration={state.emoteDuration}
+                online={slot.online}
+                size={118}
+                label={slot.name}
+              />
+              <AnimatePresence>
+                {slot.typing && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0 }}
+                    className="absolute -bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-white/15 px-2 py-0.5 text-[10px] text-white/80"
+                    aria-live="polite"
+                  >
+                    typing…
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </motion.div>
+          );
+        })}
+
+      </div>
+
+      {onCuddle && (
+        <div className="relative mt-3 flex flex-wrap items-center justify-center gap-2">
+          <button
+            type="button"
+            onClick={onCuddle}
+            className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-gradient-to-r from-[#ff4d67]/80 to-[#ff5cf0]/70 px-4 py-2 text-sm font-semibold text-white shadow-lg shadow-[#ff4d67]/20 transition hover:scale-[1.03] hover:shadow-[#ff5cf0]/30 active:scale-95"
+          >
+            <span aria-hidden="true">🤗</span> Cuddle {partnerOnline ? partner.name : 'your partner'}
+          </button>
+          <span className="text-[11px] text-white/40" aria-live="polite">
+            {cuddling
+              ? 'cuddling… ♡'
+              : partnerOnline
+                ? 'they feel it instantly, wherever they are'
+                : "they'll see it the moment they join"}
+          </span>
+        </div>
+      )}
+
+      {onEmote && (
+        <div className="relative mt-3 flex flex-wrap items-center justify-center gap-1.5" aria-label="Avatar emotes">
+          <span className="text-[10px] uppercase tracking-wider text-white/35 mr-1">Emote</span>
+          {EMOTES.map((emote) => (
+            <motion.button
+              key={emote.id}
+              type="button"
+              whileHover={{ scale: 1.15, rotate: -3 }}
+              whileTap={{ scale: 0.9 }}
+              onClick={() => onEmote(emote.id)}
+              className="grid h-9 w-9 place-items-center rounded-full border border-white/15 bg-white/10 text-lg transition hover:bg-white/20"
+              aria-label={`${emote.label} emote`}
+              title={emote.label}
+            >
+              {emote.emoji}
+            </motion.button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

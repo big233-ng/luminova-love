@@ -28,8 +28,8 @@ export function ActivityBar({
   }, [onChange]);
 
   return (
-    <nav 
-      className="scroll-thin flex gap-2 overflow-x-auto pb-1"
+    <nav
+      className="scroll-thin flex gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible"
       role="tablist"
       aria-label="Activity selection"
     >

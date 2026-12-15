@@ -71,7 +71,7 @@ export const MEDIA_CATEGORIES: readonly MediaCategory[] = [
 
 /** Explicit actions — never inferred emotions. */
 export type InteractionAction =
-  | 'TAP' | 'FAST_TAP' | 'LONG_PRESS' | 'HOLD'
+  | 'CUDDLE' | 'TAP' | 'FAST_TAP' | 'LONG_PRESS' | 'HOLD'
   | 'SWIPE' | 'SCROLL' | 'DRAG' | 'PINCH' | 'ZOOM'
   | 'TEXTING' | 'FAST_TYPING' | 'PAUSE' | 'DELETE'
   | 'HEART_EMOJI' | 'LAUGH_EMOJI' | 'SHY_EMOJI'
@@ -91,7 +91,14 @@ export type AnimationType =
   | 'shy_blush' | 'shy_peek' | 'heart_pop' | 'heart_bloom'
   | 'giggle_bounce' | 'laugh_shake' | 'focus_glow' | 'focus_zoom_in'
   | 'thinking_dotdotdot' | 'thinking_cloud'
-  | 'hesitate_wiggle' | 'hesitate_peek' | 'beat_bounce';
+  | 'hesitate_wiggle' | 'hesitate_peek' | 'beat_bounce'
+  | 'cuddle_snug' | 'cuddle_nuzzle';
+
+export type EmoteType =
+  | 'laugh' | 'cry' | 'kiss' | 'blush' | 'sleep' | 'wave' | 'dance' | 'surprise'
+  | 'hug' | 'wink' | 'love' | 'angry' | 'think' | 'celebrate';
+
+export type BodyShape = 'chibi' | 'classic' | 'tall';
 
 export type ParticleType =
   | 'blush_dust' | 'heart_sparkles' | 'giggle_bubbles'
@@ -102,15 +109,31 @@ export type SfxId =
   | 'tap-pop' | 'heart-bloom' | 'giggle-bubble'
   | 'shy-peek' | 'scroll-whoosh' | 'sparkle-ting' | 'idle-breathe';
 
+export type Presentation = 'feminine' | 'masculine' | 'neutral';
+export type FaceShape = 'round' | 'oval' | 'heart' | 'square';
+export type AccessoryId = 'none' | 'glasses' | 'bow' | 'flower' | 'headphones' | 'cap' | 'tie' | 'pacifier';
+export type PersonalityId = 'sunny' | 'shy' | 'sassy' | 'dreamy' | 'calm';
+
 export interface Character {
   id: string;
   userId: string;
   name: string;
   skinTone: string;
+  /** Legacy slug ('wave' | 'bun' | 'curly') or one of the hair presets. */
   hairStyle: string;
   outfit: string;
   stylePack: StylePackId;
   accent: string;
+  /** Optional presentation preset; defaults to 'neutral'. */
+  presentation?: Presentation;
+  hairColor?: string;
+  eyeColor?: string;
+  faceShape?: FaceShape;
+  accessory?: AccessoryId;
+  outfitColor?: string;
+  personality?: PersonalityId;
+  bodyShape?: BodyShape;
+  shoeColor?: string;
 }
 
 export interface AnimatedCharacter extends Character {

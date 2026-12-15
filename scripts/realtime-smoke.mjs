@@ -162,6 +162,15 @@ try {
   const billing = await billingResponse.json();
   assert(billingResponse.status === 503 && billing.error, 'billing configuration error was not explicit');
 
+  // Leaving must update the partner: online → false and a member-left broadcast.
+  const presenceLeft = waitFor(first, 'presence:update');
+  const memberLeft = waitFor(first, 'room:member-left');
+  second.disconnect();
+  const leftPresence = await presenceLeft;
+  const leftMember = await memberLeft;
+  assert(leftPresence.userId === secondIdentity.user.id && leftPresence.online === false, 'presence did not go offline');
+  assert(leftMember.userId === secondIdentity.user.id, 'member-left broadcast mismatch');
+
   console.log(JSON.stringify({
     ok: true,
     roomCode: created.room.code,
@@ -171,6 +180,7 @@ try {
     gameTaps: gameUpdate.state.taps[firstIdentity.user.id],
     waveNote: waveBroadcast.state.note,
     biometricSource: biometric.sample.source,
+    partnerLeft: leftMember.userId === secondIdentity.user.id,
     aiConfigured: ai.ok,
     billingConfigured: billingResponse.ok,
   }));

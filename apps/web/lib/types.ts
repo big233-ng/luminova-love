@@ -11,6 +11,7 @@ import type {
   Presence,
   WaveState,
   AnimationType,
+  EmoteType,
   ParticleType,
   SfxId,
 } from '@luminova/types';
@@ -66,6 +67,7 @@ export interface CharacterUpdate {
     durationMs: number;
   };
   timelineType: string;
+  emote?: EmoteType | null;
   entry: TimelineEntry;
 }
 

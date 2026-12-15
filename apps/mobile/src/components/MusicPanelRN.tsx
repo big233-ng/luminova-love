@@ -80,11 +80,13 @@ export function MusicPanelRN({
   const [localTime, setLocalTime] = useState(0);
   const soundRef = useRef<Audio.Sound | null>(null);
   const stateRef = useRef(state);
+  const onSyncRef = useRef(onSync);
   const webViewRef = useRef<WebView>(null);
   const lastProviderCommandRef = useRef(0);
   const lastProgressSyncRef = useRef(0);
 
   useEffect(() => { stateRef.current = state; }, [state]);
+  useEffect(() => { onSyncRef.current = onSync; }, [onSync]);
 
   useEffect(() => {
     let disposed = false;
@@ -287,7 +289,7 @@ export function MusicPanelRN({
             {loading ? <ActivityIndicator color="#FF8FAB" /> : <Text style={styles.musicIcon}>🎵</Text>}
             <Text style={styles.playerLabel}>Shared audio</Text>
           </View>
-        ) : state && state.kind !== 'audio' ? (
+        ) : state ? (
           <WebView
             key={state.url}
             ref={webViewRef}

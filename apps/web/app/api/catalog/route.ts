@@ -1,0 +1,864 @@
+import { NextResponse, type NextRequest } from 'next/server';
+import type { CatalogItem, CatalogKind, CatalogResponse } from '@/lib/catalog';
+
+/**
+ * Real media catalog.
+ *
+ *  - movies → Internet Archive `feature_films` (30k+ public-domain features,
+ *    each with a direct MP4 we can play and sync in the room).
+ *  - anime  → Kitsu (open anime database with posters, scores and official
+ *    YouTube trailers).
+ *
+ * Neither source needs an API key. Responses are cached in-process for ten
+ * minutes so the room stays snappy without hammering the upstreams.
+ */
+
+export const dynamic = 'force-dynamic';
+
+const CACHE_TTL_MS = 10 * 60 * 1000;
+const PAGE_SIZE = 18;
+const FETCH_TIMEOUT_MS = 9000;
+
+const cache = new Map<string, { at: number; value: unknown }>();
+
+function cacheGet<T>(key: string): T | null {
+  const hit = cache.get(key);
+  if (!hit) return null;
+  if (Date.now() - hit.at > CACHE_TTL_MS) {
+    cache.delete(key);
+    return null;
+  }
+  return hit.value as T;
+}
+
+function cacheSet(key: string, value: unknown) {
+  // Keep the map from growing forever.
+  if (cache.size > 250) {
+    const oldest = [...cache.entries()].sort((a, b) => a[1].at - b[1].at)[0];
+    if (oldest) cache.delete(oldest[0]);
+  }
+  cache.set(key, { at: Date.now(), value });
+}
+
+async function fetchJson<T>(url: string, init?: RequestInit & { timeoutMs?: number }): Promise<T> {
+  const { timeoutMs, ...rest } = init ?? {};
+  const response = await fetch(url, {
+    ...rest,
+    headers: {
+      accept: 'application/json',
+      'user-agent': 'LuminovaLove/1.0 (couples watch-party catalog)',
+      ...(init?.headers ?? {}),
+    },
+    signal: AbortSignal.timeout(timeoutMs ?? FETCH_TIMEOUT_MS),
+    cache: 'no-store',
+  });
+  if (!response.ok) {
+    throw new Error(`${new URL(url).hostname} responded ${response.status}`);
+  }
+  return (await response.json()) as T;
+}
+
+// --------------------------------------------------------------- archive ----
+
+interface ArchiveDoc {
+  identifier: string;
+  title?: string;
+  year?: string | number;
+  description?: string | string[];
+  downloads?: number;
+}
+
+interface ArchiveSearch {
+  response?: { numFound?: number; docs?: ArchiveDoc[] };
+}
+
+const QUALITY_NOISE =
+  /\b(480p|576p|720p|1080p|2160p|4k|uhd|dvdrip|dvd-?rip|brrip|bdrip|webrip|web-?dl|hdtv|hdrip|xvid|divx|x264|x265|h\.?264|h\.?265|hevc|aac|ac3|dts|mp4|mkv|avi|m4v|remux|proper|repack|extended|unrated|dubbed|subbed|goofyrip)\b/gi;
+
+/** Archive titles are often file names — make them presentation-ready. */
+function cleanArchiveTitle(raw: string): string {
+  let title = raw
+    .replace(/[_.]+/g, ' ')
+    .replace(QUALITY_NOISE, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  // Drop trailing bare years — we render the year as its own chip.
+  title = title.replace(/\s*[\[(]?\d{4}[\])]?\s*$/, '').trim();
+  title = title.replace(/[-–—:,]+$/, '').trim();
+  return title || raw;
+}
+
+function stripHtml(value: string): string {
+  return value
+    .replace(/<br\s*\/?>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function summarise(value: string | string[] | undefined, max = 320): string {
+  const raw = Array.isArray(value) ? value.join(' ') : value ?? '';
+  const text = stripHtml(raw);
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max);
+  const lastSpace = cut.lastIndexOf(' ');
+  return `${cut.slice(0, lastSpace > 0 ? lastSpace : max)}…`;
+}
+
+function archiveQuery(term: string, lane = ''): string {
+  const base = 'collection:feature_films AND mediatype:movies AND format:(MPEG4 OR "h.264")';
+  const laneTerms: Record<string, string> = {
+    romance: 'romance OR romantic OR love OR wedding',
+    action: 'action OR adventure OR war OR western',
+    betrayal: 'mystery OR thriller OR crime OR film-noir OR noir',
+    hollywood: 'action OR adventure OR drama OR comedy',
+    classics: 'romance OR comedy OR drama OR musical',
+    open: 'romance OR drama OR comedy',
+    latest: 'romance OR love OR drama OR comedy',
+  };
+  const clean = term
+    .replace(/[^\p{L}\p{N}\s'-]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 80);
+  if (!clean) {
+    return `${base} AND (${laneTerms[lane] ?? laneTerms.latest})`;
+  }
+  return `${base} AND (${clean})`;
+}
+
+/** Keep the shared screen date-night safe. */
+const ADULT_TERMS =
+  /\b(sex|sexy|nude|naked|nudist|nudity|erotic|erotica|porn|porno|xxx|stripper|striptease|prostitut|brothel|orgy|nymphomania|incest|fetish|molest\w*|nazi|holocaust|concentration camp|snuff|gore)\b/i;
+
+function familyFriendly(...fields: Array<string | null | undefined>): boolean {
+  return !ADULT_TERMS.test(fields.filter(Boolean).join(' '));
+}
+
+/** Loose identity key so "The House On Haunted Hill" and "House on Haunted Hill" are one card. */
+function dedupeKey(title: string): string {
+  return title
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .replace(/^(the|a|an)\s+/, '')
+    .trim();
+}
+
+async function searchArchive(term: string, lane = ''): Promise<CatalogItem[]> {
+  const query = archiveQuery(term, lane);
+  const url =
+    'https://archive.org/advancedsearch.php?q=' +
+    encodeURIComponent(query) +
+    '&fl%5B%5D=identifier&fl%5B%5D=title&fl%5B%5D=year&fl%5B%5D=description&fl%5B%5D=downloads' +
+    `&sort%5B%5D=downloads+desc&rows=${PAGE_SIZE * 2}&page=1&output=json`;
+
+  const payload = await fetchJson<ArchiveSearch>(url);
+  const docs = payload.response?.docs ?? [];
+
+  return docs
+    .filter((doc) => Boolean(doc.identifier) && Boolean(doc.title))
+    .map<CatalogItem>((doc) => {
+      const title = cleanArchiveTitle(String(doc.title));
+      const year = Number.parseInt(String(doc.year ?? ''), 10);
+      return {
+        id: `archive:${doc.identifier}`,
+        source: 'archive',
+        kind: 'movie',
+        title,
+        year: Number.isFinite(year) ? year : null,
+        poster: `https://archive.org/services/img/${encodeURIComponent(doc.identifier)}`,
+        backdrop: null,
+        overview: summarise(doc.description),
+        rating: null,
+        episodes: null,
+        format: 'feature',
+        playUrl: null,
+        archiveId: doc.identifier,
+        externalUrl: `https://archive.org/details/${doc.identifier}`,
+        genre: [],
+        country: null,
+        language: null,
+        status: null,
+        runtime: null,
+        container: null,
+        trailerOnly: false,
+      };
+    })
+    // Compilations, serials and reels are not a single feature film.
+    .filter(
+      (item) =>
+        !/collection|festival|compilation|box ?set|episodes?|shorts?|cartoons?|volumes?|serials?|newsreel/i.test(
+          item.title,
+        ),
+    )
+    // A plausible release year keeps the grid curated to real features.
+    .filter(
+      (item) =>
+        item.year !== null && item.year >= 1900 && item.year <= new Date().getFullYear() + 1,
+    )
+    .filter((item) => familyFriendly(item.title, item.overview))
+    // One card per film, even when the archive has several uploads of it.
+    .filter(
+      (item, index, list) => list.findIndex((other) => dedupeKey(other.title) === dedupeKey(item.title)) === index,
+    )
+    .slice(0, PAGE_SIZE);
+}
+
+interface ArchiveFile {
+  name: string;
+  format?: string;
+  size?: string;
+  source?: string;
+}
+
+interface ArchiveMetadata {
+  files?: ArchiveFile[];
+  metadata?: { title?: string; year?: string };
+  is_dark?: boolean;
+}
+
+const VIDEO_EXT = /\.(mp4|m4v|webm|ogv)$/i;
+
+/** Resolves one archive item to a directly playable video URL. */
+async function resolveArchive(identifier: string): Promise<{ url: string; title: string } | null> {
+  const meta = await fetchJson<ArchiveMetadata>(
+    `https://archive.org/metadata/${encodeURIComponent(identifier)}`,
+  );
+  if (meta.is_dark) return null;
+
+  const candidates = (meta.files ?? [])
+    .filter((file) => file.name && VIDEO_EXT.test(file.name))
+    .map((file) => ({ ...file, bytes: Number.parseInt(file.size ?? '0', 10) || 0 }))
+    .sort((a, b) => b.bytes - a.bytes);
+
+  if (!candidates.length) return null;
+  const best = candidates.find((file) => /h\.?264|mpeg4|mp4/i.test(file.format ?? '')) ?? candidates[0];
+
+  const path = best.name.split('/').map(encodeURIComponent).join('/');
+  return {
+    url: `https://archive.org/download/${encodeURIComponent(identifier)}/${path}`,
+    title: meta.metadata?.title ?? identifier,
+  };
+}
+
+// ----------------------------------------------------------------- kitsu ----
+
+interface KitsuImage {
+  medium?: string;
+  large?: string;
+  small?: string;
+  original?: string;
+}
+
+interface KitsuAttributes {
+  canonicalTitle?: string;
+  titles?: Record<string, string | undefined>;
+  slug?: string;
+  synopsis?: string;
+  startDate?: string;
+  averageRating?: string;
+  episodeCount?: number;
+  subtype?: string;
+  youtubeVideoId?: string;
+  nsfw?: boolean;
+  posterImage?: KitsuImage;
+  coverImage?: KitsuImage | null;
+}
+
+interface KitsuRow {
+  id: string;
+  attributes: KitsuAttributes;
+}
+
+interface KitsuList {
+  data?: KitsuRow[];
+}
+
+function pickTitle(attributes: KitsuAttributes): string {
+  return (
+    attributes.canonicalTitle ||
+    attributes.titles?.en ||
+    attributes.titles?.en_jp ||
+    attributes.titles?.ja_jp ||
+    'Untitled anime'
+  );
+}
+
+function mapKitsu(rows: KitsuRow[]): CatalogItem[] {
+  return rows
+    .filter((row) => !row.attributes.nsfw)
+    .filter((row) => familyFriendly(row.attributes.canonicalTitle, row.attributes.synopsis))
+    .map<CatalogItem>((row) => {
+      const a = row.attributes;
+      const year = a.startDate ? Number.parseInt(a.startDate.slice(0, 4), 10) : NaN;
+      const score = a.averageRating ? Number.parseFloat(a.averageRating) / 10 : NaN;
+      return {
+        id: `kitsu:${row.id}`,
+        source: 'kitsu',
+        kind: 'anime',
+        title: pickTitle(a),
+        year: Number.isFinite(year) ? year : null,
+        poster: a.posterImage?.medium ?? a.posterImage?.large ?? a.posterImage?.small ?? null,
+        backdrop: a.coverImage?.large ?? a.coverImage?.original ?? null,
+        overview: summarise(a.synopsis, 320),
+        rating: Number.isFinite(score) ? Number(score.toFixed(1)) : null,
+        episodes: a.episodeCount ?? null,
+        format: a.subtype ?? null,
+        playUrl: a.youtubeVideoId ? `https://www.youtube.com/watch?v=${a.youtubeVideoId}` : null,
+        archiveId: null,
+        externalUrl: a.slug ? `https://kitsu.io/anime/${a.slug}` : null,
+        genre: [],
+        country: 'JP',
+        language: 'Japanese',
+        status: null,
+        runtime: null,
+        container: null,
+        trailerOnly: Boolean(a.youtubeVideoId),
+      };
+    });
+}
+
+async function searchKitsu(term: string): Promise<CatalogItem[]> {
+  const trimmed = term.trim().slice(0, 80);
+  const url = trimmed
+    ? `https://kitsu.io/api/edge/anime?filter%5Btext%5D=${encodeURIComponent(trimmed)}&page%5Blimit%5D=${PAGE_SIZE}&sort=-averageRating`
+    : `https://kitsu.io/api/edge/trending/anime?limit=${PAGE_SIZE}`;
+  const payload = await fetchJson<KitsuList>(url);
+  return mapKitsu(payload.data ?? []);
+}
+
+// --------------------------------------------------------------- AniList---
+
+interface AniListMedia {
+  id: number;
+  title?: { english?: string | null; native?: string | null; romaji?: string | null };
+  description?: string | null;
+  averageScore?: number | null;
+  episodes?: number | null;
+  format?: string | null;
+  startDate?: { year?: number | null };
+  coverImage?: { extraLarge?: string | null; large?: string | null } | null;
+  bannerImage?: string | null;
+  trailer?: { id?: string | null; site?: string | null } | null;
+  isAdult?: boolean;
+  status?: string | null;
+  duration?: number | null;
+  genres?: string[];
+  countryOfOrigin?: string | null;
+  siteUrl?: string | null;
+}
+
+interface AniListResponse {
+  data?: { Page?: { media?: AniListMedia[] } };
+}
+
+async function searchAniList(term: string, lane: string): Promise<CatalogItem[]> {
+  const genreByLane: Record<string, string> = {
+    romance: 'Romance',
+    action: 'Action',
+    betrayal: 'Drama',
+    slice: 'Slice of Life',
+    fantasy: 'Fantasy',
+  };
+  const variables: Record<string, unknown> = {
+    page: 1,
+    perPage: PAGE_SIZE,
+    search: term.trim() ? term.trim() : undefined,
+    genre: !term.trim() && genreByLane[lane] ? genreByLane[lane] : undefined,
+    startDateGreater: lane === 'latest' && !term.trim() ? 20240101 : undefined,
+    startDateLesser: lane === 'latest' && !term.trim() ? 20261231 : undefined,
+    sort: lane === 'latest' && !term.trim() ? 'START_DATE_DESC' : 'TRENDING_DESC',
+  };
+  const payload = await fetchJson<AniListResponse>('https://graphql.anilist.co', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      query: `query ($page:Int,$perPage:Int,$search:String,$genre:String,$startDateGreater:FuzzyDateInt,$startDateLesser:FuzzyDateInt,$sort:[MediaSort]) { Page(page:$page,perPage:$perPage) { media(type:ANIME,search:$search,genre:$genre,startDate_greater:$startDateGreater,startDate_lesser:$startDateLesser,sort:$sort,isAdult:false) { id title { english native romaji } description(asHtml:false) averageScore episodes format startDate { year } coverImage { extraLarge large } bannerImage trailer { id site } status duration genres countryOfOrigin siteUrl } } }`,
+      variables: Object.fromEntries(Object.entries(variables).filter(([, value]) => value !== undefined)),
+    }),
+  });
+  return (payload.data?.Page?.media ?? [])
+    .filter((media) => !media.isAdult)
+    .map<CatalogItem>((media) => {
+      const trailerId = media.trailer?.site === 'youtube' ? media.trailer.id : null;
+      const playUrl = trailerId ? `https://www.youtube.com/watch?v=${trailerId}` : null;
+      return {
+        id: `anilist:${media.id}`,
+        source: 'anilist',
+        kind: 'anime',
+        title: media.title?.english || media.title?.romaji || media.title?.native || 'Untitled anime',
+        year: media.startDate?.year ?? null,
+        poster: media.coverImage?.extraLarge ?? media.coverImage?.large ?? null,
+        backdrop: media.bannerImage ?? null,
+        overview: summarise(media.description ?? '', 320),
+        rating: media.averageScore ? Number((media.averageScore / 10).toFixed(1)) : null,
+        episodes: media.episodes ?? null,
+        format: media.format ?? null,
+        playUrl,
+        archiveId: null,
+        externalUrl: media.siteUrl ?? `https://anilist.co/anime/${media.id}`,
+        genre: media.genres ?? [],
+        country: media.countryOfOrigin ?? null,
+        language: 'Japanese',
+        status: media.status ?? null,
+        runtime: media.duration ?? null,
+        container: null,
+        trailerOnly: Boolean(playUrl),
+      };
+    })
+    .filter((item) => familyFriendly(item.title, item.overview));
+}
+
+// ---------------------------------------------------------------- TVMaze ----
+
+const KDRAMA_TITLES = [
+  'Queen of Tears', 'Marry My Husband', 'Lovely Runner', 'Love Next Door',
+  'When the Phone Rings', 'The Atypical Family', 'Romance in the House',
+  'When Life Gives You Tangerines', 'Resident Playbook', 'Bon Appétit, Your Majesty',
+  'Dynamite Kiss', 'Would You Marry Me?', 'Squid Game',
+  'Our Unwritten Seoul', 'Head Over Heels', 'My Dearest Nemesis', 'The Potato Lab',
+];
+const CDRAMA_TITLES = [
+  'Blossoms in Adversity', 'The Double', 'Love Game in Eastern Fantasy',
+  'Flourished Peony', 'The First Frost', 'Joy of Life', 'Growing Pains',
+  'The Princess Royal', 'Are You the One', 'Legend of Female General',
+  'Loves Ambition', 'The Best Thing',
+];
+
+interface TVMazeShow {
+  id: number;
+  name: string;
+  language?: string | null;
+  genres?: string[];
+  status?: string | null;
+  runtime?: number | null;
+  averageRuntime?: number | null;
+  premiered?: string | null;
+  summary?: string | null;
+  image?: { medium?: string; original?: string } | null;
+  officialSite?: string | null;
+  url?: string;
+  country?: { code?: string; name?: string } | null;
+}
+
+async function searchTVMaze(term: string, lane: string): Promise<CatalogItem[]> {
+  const isChinese = lane === 'cdrama';
+  const wanted = isChinese ? 'Chinese' : 'Korean';
+  const titles = term.trim() ? [term.trim()] : (isChinese ? CDRAMA_TITLES : KDRAMA_TITLES);
+  const settled = await Promise.allSettled(titles.map(async (title) => {
+    const payload = await fetchJson<Array<{ score?: number; show?: TVMazeShow }>>(
+      `https://api.tvmaze.com/search/shows?q=${encodeURIComponent(title)}`,
+    );
+    const candidates = (payload ?? []).map((row) => row.show).filter(Boolean) as TVMazeShow[];
+    const exact = candidates.find((show) => show.name.toLowerCase() === title.toLowerCase() && show.language === wanted);
+    const byLanguage = candidates.find((show) => show.language === wanted);
+    return exact ?? byLanguage ?? (term.trim() ? candidates[0] : undefined);
+  }));
+  return settled
+    .filter((result) => result.status === 'fulfilled' && result.value)
+    .map((result) => (result as PromiseFulfilledResult<TVMazeShow>).value)
+    .filter((show) => !term.trim() || Number.parseInt((show.premiered ?? '0').slice(0, 4), 10) >= 2020)
+    .map<CatalogItem>((show) => ({
+      id: `tvmaze:${show.id}`,
+      source: 'tvmaze',
+      kind: 'drama',
+      title: show.name,
+      year: show.premiered ? Number.parseInt(show.premiered.slice(0, 4), 10) : null,
+      poster: show.image?.original ?? show.image?.medium ?? null,
+      backdrop: show.image?.original ?? null,
+      overview: summarise(show.summary ?? '', 320),
+      rating: null,
+      episodes: null,
+      format: 'TV',
+      playUrl: null,
+      archiveId: null,
+      externalUrl: show.officialSite ?? show.url ?? null,
+      genre: show.genres ?? [],
+      country: show.country?.name ?? null,
+      language: show.language ?? null,
+      status: show.status ?? null,
+      runtime: show.runtime ?? show.averageRuntime ?? null,
+      container: null,
+      trailerOnly: false,
+    }))
+    .sort((a, b) => (b.year ?? 0) - (a.year ?? 0));
+}
+
+// -------------------------------------------------------------- Commons -----
+
+interface CommonsPage {
+  title?: string;
+  index?: number;
+  imageinfo?: Array<{ url?: string; thumburl?: string; mime?: string; size?: number }>;
+}
+
+async function searchCommons(term: string, lane: string): Promise<CatalogItem[]> {
+  const fallback = lane === 'action' ? 'action adventure film' : lane === 'betrayal' ? 'mystery thriller film' : 'romance love short film';
+  const params = new URLSearchParams({
+    action: 'query',
+    format: 'json',
+    generator: 'search',
+    gsrsearch: `filetype:video ${term.trim() || fallback}`,
+    gsrnamespace: '6',
+    gsrlimit: String(PAGE_SIZE),
+    prop: 'imageinfo',
+    iiprop: 'url|size|mime',
+    iiurlwidth: '480',
+  });
+  const payload = await fetchJson<{ query?: { pages?: Record<string, CommonsPage> }; error?: unknown }>(
+    `https://commons.wikimedia.org/w/api.php?${params.toString()}`,
+  );
+  if (payload.error || !payload.query?.pages) return [];
+  return Object.values(payload.query.pages)
+    .sort((a, b) => (a.index ?? 0) - (b.index ?? 0))
+    .map<CatalogItem | null>((page) => {
+      const info = page.imageinfo?.[0];
+      if (!page.title || !info?.url || !info.mime?.startsWith('video/')) return null;
+      const title = page.title.replace(/^File:/i, '').replace(/\.[a-z0-9]+$/i, '').replace(/[_-]+/g, ' ').trim();
+      return {
+        id: `commons:${encodeURIComponent(page.title)}`,
+        source: 'commons',
+        kind: 'movie',
+        title: title || 'Open film',
+        year: null,
+        poster: info.thumburl ?? null,
+        backdrop: null,
+        overview: 'Creative Commons / public-domain film from Wikimedia Commons. Plays directly in the shared player.',
+        rating: null,
+        episodes: null,
+        format: 'Open film',
+        playUrl: info.url,
+        archiveId: null,
+        externalUrl: `https://commons.wikimedia.org/wiki/${encodeURIComponent(page.title)}`,
+        genre: lane === 'action' ? ['Action'] : lane === 'betrayal' ? ['Thriller'] : ['Romance'],
+        country: null,
+        language: null,
+        status: null,
+        runtime: null,
+        container: info.url.split('.').pop()?.split('?')[0]?.toLowerCase() ?? null,
+        trailerOnly: false,
+      };
+    })
+    .filter((item): item is CatalogItem => Boolean(item));
+}
+
+// ------------------------------------------------------------------ TMDB ----
+
+interface TMDBResult {
+  id: number;
+  title?: string;
+  name?: string;
+  release_date?: string;
+  first_air_date?: string;
+  overview?: string;
+  poster_path?: string | null;
+  backdrop_path?: string | null;
+  genre_ids?: number[];
+  vote_average?: number;
+  original_language?: string;
+  origin_country?: string[];
+}
+
+const TMDB_GENRES: Record<number, string> = {
+  28: 'Action', 18: 'Drama', 35: 'Comedy', 10749: 'Romance', 53: 'Thriller',
+  80: 'Crime', 9648: 'Mystery', 16: 'Animation', 10751: 'Family', 14: 'Fantasy',
+};
+
+async function searchTMDB(term: string, lane: string, apiKey: string): Promise<CatalogItem[]> {
+  const isTV = lane === 'kdrama' || lane === 'cdrama';
+  const mediaType = isTV ? 'tv' : 'movie';
+  const genreByLane: Record<string, string> = { romance: '10749', action: '28', betrayal: '53,18', hollywood: '28,18', latest: '10749,18,28' };
+  const params = new URLSearchParams({ api_key: apiKey, include_adult: 'false', page: '1', language: 'en-US' });
+  let path = '';
+  if (term.trim()) {
+    path = `/search/${mediaType}`;
+    params.set('query', term.trim());
+    params.set('include_adult', 'false');
+  } else {
+    path = `/discover/${mediaType}`;
+    params.set('sort_by', 'popularity.desc');
+    if (isTV) {
+      params.set('with_original_language', lane === 'cdrama' ? 'zh' : 'ko');
+      params.set('with_genres', '18');
+      params.set('first_air_date.gte', '2024-01-01');
+      params.set('first_air_date.lte', '2026-12-31');
+    } else {
+      params.set('primary_release_date.gte', '2024-01-01');
+      params.set('primary_release_date.lte', '2026-12-31');
+      if (genreByLane[lane]) params.set('with_genres', genreByLane[lane]);
+      if (lane === 'hollywood') params.set('region', 'US');
+    }
+  }
+  const payload = await fetchJson<{ results?: TMDBResult[] }>(`https://api.themoviedb.org/3${path}?${params.toString()}`);
+  const results = (payload.results ?? []).slice(0, PAGE_SIZE);
+  return Promise.all(results.map(async (result) => {
+    let trailerKey: string | null = null;
+    try {
+      const videos = await fetchJson<{ results?: Array<{ key: string; site: string; type: string; official?: boolean }> }>(
+        `https://api.themoviedb.org/3/${mediaType}/${result.id}/videos?api_key=${encodeURIComponent(apiKey)}`,
+      );
+      const trailer = (videos.results ?? []).find((video) => video.site === 'YouTube' && video.type === 'Trailer' && video.official)
+        ?? (videos.results ?? []).find((video) => video.site === 'YouTube' && video.type === 'Trailer');
+      trailerKey = trailer?.key ?? null;
+    } catch { /* metadata can still be useful */ }
+    const date = result.release_date ?? result.first_air_date;
+    return {
+      id: `tmdb:${mediaType}:${result.id}`,
+      source: 'tmdb' as const,
+      kind: (isTV ? 'drama' : 'movie') as CatalogItem['kind'],
+      title: result.title ?? result.name ?? 'Untitled',
+      year: date ? Number.parseInt(date.slice(0, 4), 10) : null,
+      poster: result.poster_path ? `https://image.tmdb.org/t/p/w500${result.poster_path}` : null,
+      backdrop: result.backdrop_path ? `https://image.tmdb.org/t/p/w780${result.backdrop_path}` : null,
+      overview: summarise(result.overview ?? '', 320),
+      rating: result.vote_average ? Number(result.vote_average.toFixed(1)) : null,
+      episodes: null,
+      format: isTV ? 'TV' : 'Movie',
+      playUrl: trailerKey ? `https://www.youtube.com/watch?v=${trailerKey}` : null,
+      archiveId: null,
+      externalUrl: `https://www.themoviedb.org/${mediaType}/${result.id}`,
+      genre: (result.genre_ids ?? []).map((id) => TMDB_GENRES[id] ?? 'Other'),
+      country: result.origin_country?.[0] ?? null,
+      language: result.original_language ?? null,
+      status: null,
+      runtime: null,
+      container: null,
+      trailerOnly: Boolean(trailerKey),
+    };
+  }));
+}
+
+// -------------------------------------------------------------- Wikidata --
+// Keyless modern-film database: 2024–2026 films with a trailer video ID on
+// Wikidata (usually the studio-uploaded YouTube trailer). Genre-filtered
+// per lane; posters come from the film's Commons image where available.
+
+interface WikidataBinding {
+  film?: { value?: string };
+  filmLabel?: { value?: string };
+  date?: { value?: string };
+  vid?: { value?: string };
+  img?: { value?: string };
+  desc?: { value?: string };
+  genres?: { value?: string };
+}
+
+function normalizeTrailerId(raw: string): string | null {
+  const watch = raw.match(/[?&]v=([\w-]{11})/) ?? raw.match(/youtu\.be\/([\w-]{11})/) ?? raw.match(/embed\/([\w-]{11})/);
+  if (watch) return watch[1];
+  return /^[\w-]{11}$/.test(raw.trim()) ? raw.trim() : null;
+}
+
+async function searchWikidata(term: string, lane: string): Promise<CatalogItem[]> {
+  const genreRegex = ({ romance: 'romance|romantic', action: 'action', betrayal: 'thriller|mystery|crime' } as Record<string, string>)[lane];
+  const genrePattern = genreRegex
+    ? `?film wdt:P136 ?matchGenre. ?matchGenre rdfs:label ?matchLabel. FILTER(LANG(?matchLabel) = "en" && REGEX(LCASE(STR(?matchLabel)), "${genreRegex}"))`
+    : '';
+  const sparql = `SELECT ?film ?filmLabel ?date ?vid ?img ?desc (GROUP_CONCAT(DISTINCT ?genreLabel; separator="|") AS ?genres) WHERE {
+    ?film wdt:P31 wd:Q11424;
+          wdt:P577 ?date;
+          wdt:P1651 ?vid.
+    FILTER(?date >= "2024-01-01T00:00:00Z"^^xsd:dateTime && ?date < "2027-01-01T00:00:00Z"^^xsd:dateTime)
+    ${genrePattern}
+    OPTIONAL { ?film wdt:P136 ?genre. ?genre rdfs:label ?genreLabel. FILTER(LANG(?genreLabel) = "en") }
+    OPTIONAL { ?film wdt:P18 ?img }
+    OPTIONAL { ?film schema:description ?desc. FILTER(LANG(?desc) = "en") }
+    SERVICE wikibase:label { bd:serviceParam wikibase:language "en" }
+  } GROUP BY ?film ?filmLabel ?date ?vid ?img ?desc ORDER BY DESC(?date) LIMIT 250`;
+  const payload = await fetchJson<{ results?: { bindings?: WikidataBinding[] } }>(
+    `https://query.wikidata.org/sparql?format=json&query=${encodeURIComponent(sparql)}`,
+    { headers: { accept: 'application/sparql-results+json' }, timeoutMs: 30000 },
+  );
+  const genreFilter: Record<string, RegExp> = {
+    romance: /romance|romantic|love/i,
+    action: /action/i,
+    betrayal: /thriller|mystery|crime|horror/i,
+  };
+  const wanted = genreFilter[lane];
+  const needle = term.trim().toLowerCase();
+  const seen = new Set<string>();
+  const items: CatalogItem[] = [];
+  for (const binding of payload.results?.bindings ?? []) {
+    const label = binding.filmLabel?.value ?? '';
+    const qid = (binding.film?.value ?? '').split('/').pop() ?? '';
+    const trailerId = binding.vid?.value ? normalizeTrailerId(binding.vid.value) : null;
+    if (!qid || !trailerId || !label || /^Q\d+$/.test(label) || seen.has(qid)) continue;
+    const genres = (binding.genres?.value ?? '').split('|').map((g) => g.trim()).filter(Boolean);
+    if (wanted && !wanted.test(genres.join(' '))) continue;
+    if (needle && !label.toLowerCase().includes(needle)) continue;
+    seen.add(qid);
+    const img = binding.img?.value ?? '';
+    const fileName = img.includes('/wiki/File:') ? img.split('/wiki/File:')[1] : null;
+    const year = binding.date?.value ? Number.parseInt(binding.date.value.slice(0, 4), 10) : null;
+    items.push({
+      id: `wikidata:${qid}`,
+      source: 'wikidata',
+      kind: 'movie',
+      title: label,
+      year: Number.isFinite(year) ? year : null,
+      poster: fileName ? `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(fileName)}?width=480` : null,
+      backdrop: null,
+      overview: summarise(binding.desc?.value ?? '', 320),
+      rating: null,
+      episodes: null,
+      format: 'Trailer',
+      playUrl: `https://www.youtube.com/watch?v=${trailerId}`,
+      archiveId: null,
+      externalUrl: binding.film?.value ?? null,
+      genre: genres.slice(0, 4),
+      country: null,
+      language: null,
+      status: null,
+      runtime: null,
+      container: null,
+      trailerOnly: true,
+    });
+    if (items.length >= PAGE_SIZE) break;
+  }
+  return items;
+}
+
+function dedupeItems(items: CatalogItem[]): CatalogItem[] {
+  const seen = new Set<string>();
+  return items.filter((item) => {
+    const key = `${dedupeKey(item.title)}:${item.year ?? ''}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+async function loadCatalogItems(kind: CatalogKind, lane: string, query: string): Promise<{ items: CatalogItem[]; source: CatalogResponse['source'] }> {
+  if (kind === 'anime') {
+    try {
+      const items = await searchAniList(query, lane);
+      if (items.length) return { items, source: 'anilist' };
+    } catch (error) {
+      console.error('[catalog] AniList unavailable, falling back to Kitsu', error);
+    }
+    return { items: await searchKitsu(query), source: 'kitsu' };
+  }
+
+  if (lane === 'kdrama' || lane === 'cdrama') {
+    const tmdbKey = process.env.TMDB_API_KEY;
+    if (tmdbKey) {
+      try {
+        const items = await searchTMDB(query, lane, tmdbKey);
+        if (items.length) return { items, source: 'tmdb' };
+      } catch { /* fall through to TVMaze */ }
+    }
+    return { items: await searchTVMaze(query, lane), source: 'tvmaze' };
+  }
+
+  if (kind === 'drama') {
+    return { items: await searchTVMaze(query, 'kdrama'), source: 'tvmaze' };
+  }
+
+  if (lane === 'latest' || lane === 'hollywood') {
+    const tmdbKey = process.env.TMDB_API_KEY;
+    if (tmdbKey) {
+      try {
+        const items = await searchTMDB(query, lane, tmdbKey);
+        if (items.length) return { items, source: 'tmdb' };
+      } catch { /* fall through to open catalogues */ }
+    }
+    try {
+      const wiki = await searchWikidata(query, lane);
+      if (wiki.length) return { items: wiki, source: 'wikidata' };
+    } catch { /* fall through to open catalogues */ }
+    const settled = await Promise.allSettled([
+      searchCommons(query, lane),
+      searchArchive(query, lane === 'latest' ? 'romance' : lane),
+    ]);
+    const commons = settled[0].status === 'fulfilled' ? settled[0].value : [];
+    const archive = settled[1].status === 'fulfilled' ? settled[1].value : [];
+    const items = dedupeItems([...commons, ...archive]).slice(0, PAGE_SIZE);
+    return { items, source: items.some((item) => item.source === 'commons') && items.some((item) => item.source === 'archive') ? 'mixed' : (items[0]?.source ?? 'archive') };
+  }
+
+  if (lane === 'open') {
+    const settled = await Promise.allSettled([searchCommons(query, lane), searchArchive(query, lane)]);
+    const commons = settled[0].status === 'fulfilled' ? settled[0].value : [];
+    const archive = settled[1].status === 'fulfilled' ? settled[1].value : [];
+    return { items: dedupeItems([...commons, ...archive]).slice(0, PAGE_SIZE), source: 'mixed' };
+  }
+
+  try {
+    const wiki = await searchWikidata(query, lane);
+    if (wiki.length) return { items: wiki, source: 'wikidata' };
+  } catch { /* fall through to the classics archive */ }
+  return { items: await searchArchive(query, lane), source: 'archive' };
+}
+
+// ---------------------------------------------------------------- route -----
+
+export async function GET(request: NextRequest) {
+  const params = request.nextUrl.searchParams;
+  const rawKind = params.get('kind');
+  const kind: CatalogKind = rawKind === 'anime' ? 'anime' : rawKind === 'drama' ? 'drama' : 'movie';
+  const lane = (params.get('lane') ?? '').trim().slice(0, 40) || (kind === 'anime' ? 'latest' : 'latest');
+  const query = (params.get('q') ?? '').trim().slice(0, 80);
+  const resolveId = (params.get('resolve') ?? '').trim();
+
+  // Playback resolution for archive.org items (the file name is not in search).
+  if (resolveId) {
+    const cacheKey = `resolve:${resolveId}`;
+    const cached = cacheGet<{ url: string; title: string }>(cacheKey);
+    if (cached) return NextResponse.json({ ok: true, ...cached });
+
+    if (!/^[A-Za-z0-9._-]{1,120}$/.test(resolveId)) {
+      return NextResponse.json({ ok: false, error: 'Invalid media id.' }, { status: 400 });
+    }
+    try {
+      const resolved = await resolveArchive(resolveId);
+      if (!resolved) {
+        return NextResponse.json(
+          { ok: false, error: 'This title has no playable video file.' },
+          { status: 404 },
+        );
+      }
+      cacheSet(cacheKey, resolved);
+      return NextResponse.json({ ok: true, ...resolved });
+    } catch (error) {
+      console.error('[catalog] resolve failed', error);
+      return NextResponse.json(
+        { ok: false, error: 'Could not reach the media archive. Try again in a moment.' },
+        { status: 502 },
+      );
+    }
+  }
+
+  const cacheKey = `list:${kind}:${lane}:${query.toLowerCase()}`;
+  const cached = cacheGet<CatalogResponse>(cacheKey);
+  if (cached) return NextResponse.json(cached);
+
+  try {
+    const { items, source } = await loadCatalogItems(kind, lane, query);
+    const payload: CatalogResponse = {
+      ok: true,
+      source,
+      kind,
+      lane,
+      items,
+      browsing: query.length === 0,
+    };
+    cacheSet(cacheKey, payload);
+    return NextResponse.json(payload);
+  } catch (error) {
+    console.error('[catalog] search failed', error);
+    return NextResponse.json(
+      {
+        ok: false,
+        source: kind === 'anime' ? 'kitsu' : 'archive',
+        kind,
+        lane,
+        items: [],
+        browsing: query.length === 0,
+        error: 'The catalog is taking a nap. Check your connection and try again.',
+      } satisfies CatalogResponse,
+      { status: 502 },
+    );
+  }
+}
