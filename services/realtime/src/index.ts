@@ -712,6 +712,33 @@ io.on('connection', (socket) => {
     },
   );
 
+  socket.on(
+    Events.LIVE_FACE,
+    async (payload: { roomId?: string; weights?: Record<string, unknown> }, ack) => {
+      try {
+        const user = await requireUser(socket, ack);
+        if (!user) return;
+        const roomId = validateString(payload?.roomId, 64, '');
+        const room = await resolveRoom(socket, roomId, ack);
+        if (!room) return;
+        const raw = (payload?.weights && typeof payload.weights === 'object' ? payload.weights : {}) as Record<string, unknown>;
+        const weights = {
+          jaw: validateNumber(raw.jaw, 0, 1, 0),
+          smile: validateNumber(raw.smile, 0, 1, 0),
+          blink: validateNumber(raw.blink, 0, 1, 0),
+          brow: validateNumber(raw.brow, 0, 1, 0),
+          rotX: validateNumber(raw.rotX, -1, 1, 0),
+          rotY: validateNumber(raw.rotY, -1, 1, 0),
+        };
+        ack?.({ ok: true });
+        io.to(room.id).emit(Events.LIVE_FACE, { fromUserId: user.id, weights });
+      } catch (error) {
+        ack?.({ ok: false, error: 'Failed to relay live face.' });
+        console.error('[live:face] Error:', error);
+      }
+    },
+  );
+
   socket.on(Events.REACTION_SEND, async (
     payload: { roomId?: string; messageId?: string; emoji?: string },
     ack,

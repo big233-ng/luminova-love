@@ -16,9 +16,13 @@ export interface Avatar3DProps {
   /** Drive the avatar live from the webcam (MediaPipe blendshapes). */
   liveFace?: boolean;
   onLiveFaceError?: (message: string) => void;
+  /** Incoming live weights (e.g. partner's face streamed over the socket). */
+  liveWeights?: LiveWeights | null;
+  /** Outgoing live weights from the local webcam, throttled by the tracker. */
+  onLiveWeights?: (weights: LiveWeights) => void;
 }
 
-interface LiveWeights {
+export interface LiveWeights {
   active: boolean;
   jaw: number;
   smile: number;
@@ -539,12 +543,18 @@ export function Avatar3D({
   online = false,
   liveFace = false,
   onLiveFaceError,
+  liveWeights,
+  onLiveWeights,
 }: Avatar3DProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const rigRef = useRef<Rig | null>(null);
   const emoteRef = useRef<EmoteType | null>(null);
   const animRef = useRef<AnimationType>(animation);
   const liveRef = useRef<LiveWeights>({ active: false, jaw: 0, smile: 0, blink: 0, brow: 0, rotX: 0, rotY: 0 });
+  const incomingLiveRef = useRef<LiveWeights | null>(null);
+  const onLiveWeightsRef = useRef(onLiveWeights);
+  onLiveWeightsRef.current = onLiveWeights;
+  incomingLiveRef.current = liveWeights ? { ...liveWeights, active: true } : null;
   const pointerRef = useRef({ x: 0, y: 0 });
   const intensityRef = useRef(intensity);
   const characterRef = useRef<Character | null>(character ?? null);
@@ -675,7 +685,7 @@ export function Avatar3D({
           case 'excited': bounce = Math.abs(Math.sin(t * 8)) * 0.09 * k; armLz = -2.0 + Math.sin(t * 8) * 0.3; armRz = 2.0 - Math.sin(t * 8) * 0.3; eyeSY = 1.15; mouthMode = 'open'; cheek = 0.8; break;
           default: break;
         }
-        const live = liveRef.current;
+        const live = liveRef.current.active ? liveRef.current : (incomingLiveRef.current ?? liveRef.current);
         if (live.active) {
           browL += live.brow * 0.6;
           browR += live.brow * 0.6;
@@ -705,11 +715,11 @@ export function Avatar3D({
 
         const px = pointerRef.current.x;
         const py = pointerRef.current.y;
-        rig.headGroup.rotation.y += ((px * 0.38 + (liveRef.current.active ? liveRef.current.rotY * 0.6 : 0)) - rig.headGroup.rotation.y) * s;
-        rig.headGroup.rotation.x += ((py * 0.2 + weights.headX + Math.sin(t * 0.8) * 0.02 + (liveRef.current.active ? liveRef.current.rotX * 0.5 : 0)) - rig.headGroup.rotation.x) * s;
+        rig.headGroup.rotation.y += ((px * 0.38 + (live.active ? live.rotY * 0.6 : 0)) - rig.headGroup.rotation.y) * s;
+        rig.headGroup.rotation.x += ((py * 0.2 + weights.headX + Math.sin(t * 0.8) * 0.02 + (live.active ? live.rotX * 0.5 : 0)) - rig.headGroup.rotation.x) * s;
         rig.headGroup.rotation.z += ((weights.headZ + Math.sin(t * 0.55) * 0.02) - rig.headGroup.rotation.z) * s;
 
-        const liveBlinkMul = liveRef.current.active ? Math.max(0.08, 1 - liveRef.current.blink * 0.92) : 1;
+        const liveBlinkMul = live.active ? Math.max(0.08, 1 - live.blink * 0.92) : 1;
         const finalEyeSY = Math.max(0.06, weights.eyeSY * blinkFactor * liveBlinkMul);
         rig.eyeL.scale.y = e === 'wink' ? weights.eyeSY * blinkFactor : finalEyeSY;
         rig.eyeR.scale.y = e === 'wink' || (e === 'flirt' && emotePhase < 0.9) ? 0.1 : finalEyeSY;
@@ -824,6 +834,7 @@ export function Avatar3D({
           for (const c of cats) if (c.categoryName && names.includes(c.categoryName)) best = Math.max(best, c.score ?? 0);
           return best;
         };
+        let frameCount = 0;
         const detect = () => {
           if (cancelled) return;
           raf = requestAnimationFrame(detect);
@@ -839,6 +850,10 @@ export function Avatar3D({
             live.smile = Math.max(pick(cats, 'mouthSmileLeft'), pick(cats, 'mouthSmileRight'));
             live.blink = Math.max(pick(cats, 'eyeBlinkLeft'), pick(cats, 'eyeBlinkRight'));
             live.brow = pick(cats, 'browInnerUp', 'browOuterUpLeft', 'browOuterUpRight');
+            frameCount++;
+            if (frameCount % 6 === 0) {
+              onLiveWeightsRef.current?.({ active: true, jaw: live.jaw, smile: live.smile, blink: live.blink, brow: live.brow, rotX: live.rotX, rotY: live.rotY });
+            }
             const matrix = result.facialTransformationMatrixes?.[0]?.data;
             if (matrix && matrix.length >= 16) {
               const m = new THREE.Matrix4().fromArray(matrix);

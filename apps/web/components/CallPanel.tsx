@@ -18,6 +18,16 @@ const ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun1.l.google.com:19302' },
 ];
 
+// Optional TURN relay (set NEXT_PUBLIC_TURN_URL / _USERNAME / _CREDENTIAL) for strict NATs.
+const TURN_URL = process.env.NEXT_PUBLIC_TURN_URL;
+if (TURN_URL) {
+  ICE_SERVERS.push({
+    urls: TURN_URL,
+    username: process.env.NEXT_PUBLIC_TURN_USERNAME,
+    credential: process.env.NEXT_PUBLIC_TURN_CREDENTIAL,
+  });
+}
+
 export function CallPanel({
   roomId,
   myId,

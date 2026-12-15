@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import type { AnimationType, Character, EmoteType } from '@luminova/types';
-import { CharacterView, Avatar3D } from '@luminova/ui';
+import { CharacterView, Avatar3D, type LiveWeights } from '@luminova/ui';
 import { emotionColors } from '@luminova/tokens';
 import type { CharacterUpdate } from '@/lib/types';
 
@@ -112,6 +112,8 @@ export function CharacterStage({
   partnerUpdate,
   onCuddle,
   onEmote,
+  partnerLiveWeights,
+  onLiveFaceWeights,
 }: {
   me: Character;
   partner: Character;
@@ -121,6 +123,8 @@ export function CharacterStage({
   partnerUpdate: CharacterUpdate | null;
   onCuddle?: () => void;
   onEmote?: (emote: EmoteType) => void;
+  partnerLiveWeights?: LiveWeights | null;
+  onLiveFaceWeights?: (weights: LiveWeights) => void;
 }) {
   const [now, setNow] = useState(() => Date.now());
   const [show3d, setShow3d] = useState(true);
@@ -210,6 +214,8 @@ export function CharacterStage({
                   label={slot.name}
                   liveFace={liveFace && slot.id === 'me'}
                   onLiveFaceError={slot.id === 'me' ? setLiveFaceError : undefined}
+                  liveWeights={slot.id === 'partner' ? (partnerLiveWeights ?? null) : null}
+                  onLiveWeights={slot.id === 'me' ? onLiveFaceWeights : undefined}
                 />
               ) : (
                 <CharacterView

@@ -83,6 +83,8 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
   const [selectedGame, setSelectedGame] = useState('glow-sync');
   const [promptOffset, setPromptOffset] = useState(0);
   const [emotePop, setEmotePop] = useState<{ emote: EmoteType; name: string; isMe: boolean; key: number } | null>(null);
+  const [partnerLive, setPartnerLive] = useState<import('@luminova/ui').LiveWeights | null>(null);
+  const lastLiveSentRef = useRef(0);
 
   useEffect(() => {
     if (!emotePop) return;
@@ -290,6 +292,11 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
       setOnline((prev) => ({ ...prev, [payload.userId]: false }));
     };
 
+    const onLiveFace = (payload: { fromUserId?: string; weights?: import('@luminova/ui').LiveWeights }) => {
+      if (!payload?.fromUserId || payload.fromUserId === stored.id || !payload.weights) return;
+      setPartnerLive({ ...payload.weights, active: true });
+    };
+
     const onCharacterChanged = (payload: { userId?: string; character?: Character }) => {
       if (!payload?.userId || !payload.character) return;
       setState((prev) => ({
@@ -303,6 +310,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
     socket.on(Events.ROOM_MEMBER_JOINED, onMemberJoined);
     socket.on(Events.ROOM_MEMBER_LEFT, onMemberLeft);
     socket.on(Events.CHARACTER_CHANGED, onCharacterChanged);
+    socket.on(Events.LIVE_FACE, onLiveFace);
     socket.on(Events.CHAT_NEW, onChat);
     socket.on(Events.CHAT_REACTION_UPDATE, onChatReaction);
     socket.on(Events.CHAT_TYPING, onTyping);
@@ -330,6 +338,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
       socket.off(Events.ROOM_MEMBER_JOINED, onMemberJoined);
       socket.off(Events.ROOM_MEMBER_LEFT, onMemberLeft);
       socket.off(Events.CHARACTER_CHANGED, onCharacterChanged);
+      socket.off(Events.LIVE_FACE, onLiveFace);
       socket.off(Events.CHAT_NEW, onChat);
       socket.off(Events.CHAT_REACTION_UPDATE, onChatReaction);
       socket.off(Events.CHAT_TYPING, onTyping);
@@ -679,6 +688,16 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
             partnerUpdate={partner ? animations[partner.id] ?? null : null}
             onCuddle={() => emitAction('CUDDLE')}
             onEmote={emitEmote}
+            partnerLiveWeights={partnerLive}
+            onLiveFaceWeights={(weights) => {
+              const now = Date.now();
+              if (now - lastLiveSentRef.current < 120 || !roomIdRef.current) return;
+              lastLiveSentRef.current = now;
+              getSocket().emit(Events.LIVE_FACE, {
+                roomId: roomIdRef.current,
+                weights: { jaw: weights.jaw, smile: weights.smile, blink: weights.blink, brow: weights.brow, rotX: weights.rotX, rotY: weights.rotY },
+              });
+            }}
           />
 
           <GlassPanel padded className="min-h-[440px]" id="activity-panel">

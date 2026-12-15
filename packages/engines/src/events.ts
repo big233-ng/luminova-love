@@ -72,6 +72,9 @@ export const Events = {
   // calls (WebRTC signalling relayed through the room)
   CALL_SIGNAL: 'call:signal',
   CALL_HANGUP: 'call:hangup',
+
+  // live face blendshape sync (partner avatar mirrors your webcam face)
+  LIVE_FACE: 'live:face',
 } as const;
 
 export type EventType = typeof Events[keyof typeof Events];
