@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { AnimationType, Character, EmoteType } from '@luminova/types';
 
 export interface Avatar3DProps {
@@ -62,6 +63,22 @@ interface Rig {
   headY: number;
 }
 
+function shadowTexture(): THREE.Texture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const grad = ctx.createRadialGradient(128, 128, 10, 128, 128, 126);
+    grad.addColorStop(0, 'rgba(0,0,0,0.5)');
+    grad.addColorStop(0.6, 'rgba(0,0,0,0.28)');
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 256, 256);
+  }
+  return new THREE.CanvasTexture(canvas);
+}
+
 function heartTexture(): THREE.Texture {
   const canvas = document.createElement('canvas');
   canvas.width = 128;
@@ -112,6 +129,14 @@ function buildRig(character: Character): Rig {
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
+
+  const groundShadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.5, 1.5),
+    new THREE.MeshBasicMaterial({ map: shadowTexture(), transparent: true, depthWrite: false }),
+  );
+  groundShadow.rotation.x = -Math.PI / 2;
+  groundShadow.position.y = 0.015;
+  root.add(groundShadow);
 
   for (const side of [-1, 1]) {
     const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.068, 0.42, 14), pantsMat);
@@ -229,18 +254,18 @@ function buildRig(character: Character): Rig {
   const makeEye = (side: 1 | -1) => {
     const group = new THREE.Group();
     group.position.set(side * headR * 0.37, hy + headR * 0.1, headR * 0.82);
-    const white = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.24, 24, 16), mat('#FFF8FB', 0.18));
+    const white = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.28, 24, 16), mat('#FFF8FB', 0.18));
     white.scale.set(1, 1.22, 0.55);
     const irisMat = new THREE.MeshPhysicalMaterial({ color: eyeColor, roughness: 0.22, clearcoat: 0.8, clearcoatRoughness: 0.25 });
-    const iris = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.128, 20, 14), irisMat);
-    iris.position.z = headR * 0.13;
-    const pupil = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.062, 16, 12), mat('#1d0f18', 0.2));
-    pupil.position.z = headR * 0.21;
+    const iris = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.145, 20, 14), irisMat);
+    iris.position.z = headR * 0.15;
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.07, 16, 12), mat('#1d0f18', 0.2));
+    pupil.position.z = headR * 0.24;
     const glint = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.035, 10, 8), mat('#FFFFFF', 0.15, { emissive: new THREE.Color('#FFFFFF'), emissiveIntensity: 0.9 }));
     glint.position.set(-headR * 0.05, headR * 0.06, headR * 0.24);
     const glint2 = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.018, 8, 6), mat('#FFFFFF', 0.15, { emissive: new THREE.Color('#FFFFFF'), emissiveIntensity: 0.6 }));
     glint2.position.set(headR * 0.045, -headR * 0.04, headR * 0.23);
-    const lid = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.255, 20, 12, 0, Math.PI * 2, 0, 1.15), skinMat);
+    const lid = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.29, 20, 12, 0, Math.PI * 2, 0, 1.15), skinMat);
     lid.scale.set(1, 1.22, 0.58);
     lid.position.set(0, headR * 0.02, headR * 0.015);
     lid.rotation.x = -0.5;
@@ -378,14 +403,14 @@ function buildRig(character: Character): Rig {
     }
   }
   // Groomed strand tubes sweeping front-to-back over the crown
-  for (let i = -2; i <= 2; i++) {
-    const x = i * headR * 0.2;
+  for (let i = -3; i <= 3; i++) {
+    const x = i * headR * 0.16;
     const curve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(x, hy + headR * 0.52, headR * 0.82),
       new THREE.Vector3(x * 0.7, hy + headR * 0.98, headR * 0.25),
       new THREE.Vector3(x * 0.85, hy + headR * 0.55, -headR * 0.78),
     ]);
-    const strand = new THREE.Mesh(new THREE.TubeGeometry(curve, 14, headR * 0.028, 6), hairLightMat);
+    const strand = new THREE.Mesh(new THREE.TubeGeometry(curve, 14, headR * 0.032, 6), hairLightMat);
     hairGroup.add(strand);
   }
   // Scalloped hairline (widow's-peak friendly edge instead of a hard cap line)
@@ -528,6 +553,9 @@ export function Avatar3D({
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.05;
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmrem.dispose();
     renderer.domElement.style.position = 'absolute';
     renderer.domElement.style.inset = '0';
     container.appendChild(renderer.domElement);
@@ -578,6 +606,8 @@ export function Avatar3D({
     let nextBlink = 1.8;
     let blinkStart = -1;
     const weights = { headX: 0, headY: 0, headZ: 0, browL: 0, browR: 0, armLz: -0.18, armRz: 0.18, armLx: 0, armRx: 0, bounce: 0, shake: 0, eyeSY: 1, cheek: 0.5 };
+    let emoteKey = '';
+    let emoteStart = 0;
     let raf = 0;
 
     const animate = () => {
@@ -597,13 +627,16 @@ export function Avatar3D({
 
       if (rig) {
         const e = emoteRef.current ?? animToEmote(animRef.current);
+        const eKey = e ?? 'none';
+        if (eKey !== emoteKey) { emoteKey = eKey; emoteStart = t; }
+        const emotePhase = t - emoteStart;
         const k = Math.max(0.3, Math.min(1.6, intensityRef.current));
         let headX = 0, headZ = 0, browL = 0, browR = 0, armLz = -0.18, armRz = 0.18, armLx = 0, armRx = 0, bounce = 0, shake = 0, eyeSY = 1, cheek = 0.5;
         let mouthMode: 'smile' | 'o' | 'open' = 'smile';
         let mouthRotZ = Math.PI;
         let mouthScale = 1;
         switch (e) {
-          case 'laugh': headX = -0.14; shake = Math.sin(t * 26) * 0.012 * k; bounce = Math.abs(Math.sin(t * 7)) * 0.05 * k; eyeSY = 0.55; cheek = 0.75; mouthMode = 'open'; break;
+          case 'laugh': headX = -0.14 + (emotePhase < 1.4 ? Math.sin(emotePhase * 9) * 0.045 : 0); shake = Math.sin(t * 26) * 0.012 * k; bounce = Math.abs(Math.sin(t * 7)) * 0.05 * k; eyeSY = 0.55; cheek = 0.75; mouthMode = 'open'; break;
           case 'cry': headZ = 0.2; browL = 0.45; browR = 0.45; mouthScale = 0.6; break;
           case 'kiss': headZ = -0.16; eyeSY = 0.6; mouthMode = 'o'; break;
           case 'blush': headZ = 0.12; eyeSY = 0.75; cheek = 0.95; mouthScale = 0.85; break;
@@ -617,7 +650,11 @@ export function Avatar3D({
           case 'angry': shake = Math.sin(t * 34) * 0.014 * k; browL = 0.55; browR = 0.55; mouthScale = 0.65; headX = 0.08; break;
           case 'think': headZ = -0.2; headX = 0.1; browR = -0.25; mouthRotZ = Math.PI * 0.82; break;
           case 'celebrate': bounce = Math.max(0, Math.sin(t * 7)) * 0.13 * k; armLz = -2.6 + Math.sin(t * 7) * 0.25; armRz = 2.6 - Math.sin(t * 7) * 0.25; eyeSY = 1.1; mouthMode = 'open'; break;
-          case 'flirt': headZ = -0.2; cheek = 0.95; mouthMode = 'o'; armRx = -0.95; armRz = 0.55; bounce = Math.abs(Math.sin(t * 4)) * 0.025; break;
+          case 'flirt':
+            headZ = -0.2; cheek = 0.95;
+            if (emotePhase < 0.9) { /* wink + tilt first */ }
+            else { mouthMode = 'o'; armRx = -1.25; armRz = 0.4; }
+            bounce = Math.abs(Math.sin(t * 4)) * 0.025; break;
           case 'smug': headX = -0.09; headZ = -0.13; browL = 0.45; browR = -0.25; eyeSY = 0.85; mouthRotZ = Math.PI * 0.8; break;
           case 'excited': bounce = Math.abs(Math.sin(t * 8)) * 0.09 * k; armLz = -2.0 + Math.sin(t * 8) * 0.3; armRz = 2.0 - Math.sin(t * 8) * 0.3; eyeSY = 1.15; mouthMode = 'open'; cheek = 0.8; break;
           default: break;
@@ -650,7 +687,7 @@ export function Avatar3D({
 
         const finalEyeSY = Math.max(0.06, weights.eyeSY * blinkFactor * (e === 'wink' ? 1 : 1));
         rig.eyeL.scale.y = e === 'wink' ? weights.eyeSY * blinkFactor : finalEyeSY;
-        rig.eyeR.scale.y = e === 'wink' || e === 'flirt' ? 0.1 : finalEyeSY;
+        rig.eyeR.scale.y = e === 'wink' || (e === 'flirt' && emotePhase < 0.9) ? 0.1 : finalEyeSY;
         rig.irisL.position.x = px * 0.02;
         rig.irisR.position.x = px * 0.02;
         rig.irisL.position.y = -py * 0.014;

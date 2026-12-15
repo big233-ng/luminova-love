@@ -67,7 +67,7 @@ export function DrawingPanel({
   }, []);
 
   const start = useCallback((event: React.PointerEvent<HTMLCanvasElement>) => {
-    event.currentTarget.setPointerCapture(event.pointerId);
+    try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* synthetic or already-released pointer */ }
     drawingRef.current = true;
     pointsRef.current = [pointFromEvent(event)];
     onAction('DRAG');

@@ -193,6 +193,7 @@ export function MovieStage({
   const ytPlayerRef = useRef<YTPlayer | null>(null);
   const onSyncRef = useRef(onSync);
   const [ytReady, setYtReady] = useState(false);
+  const [ytFailed, setYtFailed] = useState(false);
   const [ytTick, setYtTick] = useState(0);
   const [pageOrigin, setPageOrigin] = useState('');
 
@@ -256,6 +257,14 @@ export function MovieStage({
     };
   }, []);
 
+  // If the IFrame API script is blocked or slow, fall back to the plain embed
+  // iframe so the player never stays blank.
+  useEffect(() => {
+    if (ytReady) return;
+    const timer = window.setTimeout(() => setYtFailed(true), 6000);
+    return () => window.clearTimeout(timer);
+  }, [ytReady]);
+
   // Mount a fresh player per video. The API replaces the mount node with its
   // own iframe, so it lives inside a child div React never re-renders.
   useEffect(() => {
@@ -285,6 +294,13 @@ export function MovieStage({
             ytPlayerRef.current = event.target;
             try {
               setDuration(event.target.getDuration() || 0);
+              const current = lastStateRef.current;
+              if (current) {
+                const target = projectTime(current);
+                event.target.seekTo(target, true);
+                if (current.playing) event.target.playVideo();
+                else event.target.pauseVideo();
+              }
             } catch {
               /* not ready yet */
             }
@@ -480,6 +496,10 @@ export function MovieStage({
         } catch {
           /* player not ready */
         }
+      } else {
+        // IFrame API unavailable — drive the plain embed via postMessage.
+        command(frameRef.current, 'youtube', state.playing ? 'playVideo' : 'pauseVideo');
+        if (timeChanged) command(frameRef.current, 'youtube', 'seekTo', [target, true]);
       }
     } else if (source?.kind === 'vimeo') {
       command(frameRef.current, 'vimeo', state.playing ? 'play' : 'pause');
@@ -538,6 +558,9 @@ export function MovieStage({
       } catch {
         /* player not ready */
       }
+    } else if (source?.kind === 'youtube') {
+      command(frameRef.current, 'youtube', muted ? 'mute' : 'unMute');
+      command(frameRef.current, 'youtube', 'setVolume', [Math.round(volume * 100)]);
     }
     if (source?.kind === 'vimeo') {
       command(frameRef.current, 'vimeo', 'setVolume', [muted ? 0 : volume]);
@@ -555,6 +578,20 @@ export function MovieStage({
   }, [playing, isYouTube]);
 
   useEffect(() => { loopRef.current = loop; }, [loop]);
+
+  // Browsers block programmatic unmuted autoplay; retry once on the first tap.
+  useEffect(() => {
+    if (!state?.playing) return;
+    const retry = () => {
+      try {
+        if (ytPlayerRef.current) ytPlayerRef.current.playVideo();
+        else if (source?.kind === 'youtube') command(frameRef.current, 'youtube', 'playVideo');
+      } catch { /* player not ready */ }
+      if (videoRef.current) void videoRef.current.play().catch(() => undefined);
+    };
+    window.addEventListener('pointerdown', retry, { once: true });
+    return () => window.removeEventListener('pointerdown', retry);
+  }, [state?.playing, state?.updatedAt, source?.kind]);
 
   // Remember player preferences on this device.
   useEffect(() => {
@@ -655,8 +692,12 @@ export function MovieStage({
     if (source?.kind === 'youtube') {
       const player = ytPlayerRef.current;
       try {
-        if (next) player?.playVideo();
-        else player?.pauseVideo();
+        if (player) {
+          if (next) player.playVideo();
+          else player.pauseVideo();
+        } else {
+          command(frameRef.current, 'youtube', next ? 'playVideo' : 'pauseVideo');
+        }
       } catch {
         /* player not ready */
       }
@@ -672,7 +713,8 @@ export function MovieStage({
       onSync(playing, next);
       if (source?.kind === 'youtube') {
         try {
-          ytPlayerRef.current?.seekTo(next, true);
+          if (ytPlayerRef.current) ytPlayerRef.current.seekTo(next, true);
+          else command(frameRef.current, 'youtube', 'seekTo', [next, true]);
         } catch {
           /* player not ready */
         }
@@ -901,7 +943,7 @@ export function MovieStage({
               <track key={subTrackUrl} kind="subtitles" src={subTrackUrl} label={subName || 'Subtitles'} srcLang="en" default={captionsOn} />
             )}
           </video>
-        ) : state && isYouTube ? (
+        ) : state && isYouTube && !ytFailed ? (
           <div key={youtubeId ?? 'yt'} ref={ytHostRef} className="h-full w-full" />
         ) : state && source?.embedUrl ? (
           <iframe
@@ -1128,6 +1170,15 @@ export function MovieStage({
                 </div>
               </div>
             </div>
+          </div>
+        )}
+
+        {error && state && (
+          <div className="absolute inset-x-3 top-3 z-40 flex items-center justify-between gap-2 rounded-xl border border-[#FF8FAB]/40 bg-black/85 px-3 py-2 backdrop-blur" role="alert">
+            <p className="text-xs text-[#FFB3C2]">{error}</p>
+            <a href={state.url} target="_blank" rel="noreferrer" className="btn-ghost flex-none px-2.5 py-1 text-xs" onClick={() => onAction('TAP')}>
+              Open source ↗
+            </a>
           </div>
         )}
 

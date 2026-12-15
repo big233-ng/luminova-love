@@ -458,13 +458,17 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
     title?: string,
   ) => {
     if (!roomIdRef.current) return;
+    const rid = roomIdRef.current;
     getSocket().emit(Events.MEDIA_LOAD, {
-      roomId: roomIdRef.current,
+      roomId: rid,
       url,
       mode: activity === 'anime' ? 'anime' : 'movie',
       mediaType,
       category,
       title: title ?? url,
+    }, (ack: { ok?: boolean } | undefined) => {
+      // Start playback for both of you as soon as the title is loaded.
+      if (ack?.ok) getSocket().emit(Events.MOVIE_SYNC, { roomId: rid, playing: true, time: 0 });
     });
     emitAction('TAP');
   }, [activity, emitAction]);
