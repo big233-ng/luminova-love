@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import type { SeasonId, WorldState, InteractionAction } from '@luminova/types';
 import { seasons } from '@luminova/tokens';
@@ -14,6 +14,121 @@ const seasonEmojis: Record<string, string> = {
   leaf: '🍃',
   sparkle: '✦',
 };
+
+const WEATHER_CODES: Record<number, { icon: string; label: string }> = {
+  0: { icon: '☀️', label: 'Clear' }, 1: { icon: '🌤️', label: 'Mostly clear' }, 2: { icon: '⛅', label: 'Partly cloudy' },
+  3: { icon: '☁️', label: 'Overcast' }, 45: { icon: '🌫️', label: 'Foggy' }, 48: { icon: '🌫️', label: 'Foggy' },
+  51: { icon: '🌦️', label: 'Light drizzle' }, 53: { icon: '🌦️', label: 'Drizzle' }, 55: { icon: '🌦️', label: 'Dense drizzle' },
+  61: { icon: '🌧️', label: 'Light rain' }, 63: { icon: '🌧️', label: 'Rain' }, 65: { icon: '🌧️', label: 'Heavy rain' },
+  71: { icon: '🌨️', label: 'Light snow' }, 73: { icon: '🌨️', label: 'Snow' }, 75: { icon: '🌨️', label: 'Heavy snow' }, 77: { icon: '🌨️', label: 'Snow grains' },
+  80: { icon: '🌧️', label: 'Rain showers' }, 81: { icon: '🌧️', label: 'Rain showers' }, 82: { icon: '🌧️', label: 'Violent showers' },
+  95: { icon: '⛈️', label: 'Thunderstorm' }, 96: { icon: '⛈️', label: 'Thunderstorm with hail' }, 99: { icon: '⛈️', label: 'Thunderstorm with hail' },
+};
+
+interface SkyCity {
+  name: string;
+  country: string;
+  temp: number;
+  code: number;
+  sunrise: string | null;
+  sunset: string | null;
+}
+
+async function fetchSky(city: string): Promise<SkyCity | null> {
+  const geoRes = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=en&format=json`);
+  if (!geoRes.ok) throw new Error('City search failed');
+  const geo = (await geoRes.json()) as { results?: Array<{ name: string; country?: string; latitude: number; longitude: number }> };
+  const place = geo.results?.[0];
+  if (!place) return null;
+  const wxRes = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}&current_weather=true&daily=sunrise,sunset&timezone=auto`);
+  if (!wxRes.ok) throw new Error('Weather fetch failed');
+  const wx = (await wxRes.json()) as { current_weather?: { temperature: number; weathercode: number }; daily?: { sunrise?: string[]; sunset?: string[] } };
+  const fmt = (iso?: string) => (iso ? iso.slice(11, 16) : null);
+  return {
+    name: place.name,
+    country: place.country ?? '',
+    temp: Math.round(wx.current_weather?.temperature ?? 0),
+    code: wx.current_weather?.weathercode ?? 0,
+    sunrise: fmt(wx.daily?.sunrise?.[0]),
+    sunset: fmt(wx.daily?.sunset?.[0]),
+  };
+}
+
+function SkyCard({ label, city, sky, onSave }: { label: string; city: string; sky: SkyCity | null; onSave: (city: string) => void }) {
+  const [draft, setDraft] = useState(city);
+  const weather = sky ? (WEATHER_CODES[sky.code] ?? { icon: '🌤️', label: 'Fair' }) : null;
+  return (
+    <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-4">
+      <p className="mb-2 text-xs uppercase tracking-wider text-white/50">{label}</p>
+      {sky && weather ? (
+        <div className="mb-2">
+          <p className="text-lg font-semibold text-white/90">{sky.name}{sky.country ? <span className="text-sm font-normal text-white/50"> · {sky.country}</span> : null}</p>
+          <p className="mt-1 text-sm text-white/75">{weather.icon} {weather.label} · {sky.temp}°C</p>
+          {(sky.sunrise || sky.sunset) && <p className="mt-0.5 text-xs text-white/45">🌅 {sky.sunrise ?? '—'} · 🌇 {sky.sunset ?? '—'}</p>}
+        </div>
+      ) : (
+        <p className="mb-2 text-xs text-white/50">Add a city to see its sky here.</p>
+      )}
+      <div className="flex gap-1.5">
+        <input className="input h-9 min-w-0 flex-1 py-1 text-xs" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="City name…" aria-label={`${label} city`} />
+        <button type="button" className="btn-ghost px-3 py-1.5 text-xs" onClick={() => onSave(draft.trim())}>Save</button>
+      </div>
+    </div>
+  );
+}
+
+function OurSkies() {
+  const [cities, setCities] = useState<{ a: string; b: string }>({ a: '', b: '' });
+  const [skies, setSkies] = useState<{ a: SkyCity | null; b: SkyCity | null }>({ a: null, b: null });
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem('luminova.skies');
+      if (raw) setCities(JSON.parse(raw) as { a: string; b: string });
+    } catch { /* ignore */ }
+  }, []);
+
+  const load = useCallback(async (next: { a: string; b: string }) => {
+    setError('');
+    const [a, b] = await Promise.all([
+      next.a.trim() ? fetchSky(next.a.trim()).catch(() => null) : Promise.resolve(null),
+      next.b.trim() ? fetchSky(next.b.trim()).catch(() => null) : Promise.resolve(null),
+    ]);
+    setSkies({ a, b });
+    if ((next.a.trim() && !a) || (next.b.trim() && !b)) setError('Could not find that city — try another spelling.');
+  }, []);
+
+  useEffect(() => {
+    if (cities.a || cities.b) void load(cities);
+  }, [cities, load]);
+
+  const save = (slot: 'a' | 'b', city: string) => {
+    setCities((prev) => {
+      const next = { ...prev, [slot]: city };
+      try { localStorage.setItem('luminova.skies', JSON.stringify(next)); } catch { /* ignore */ }
+      return next;
+    });
+  };
+
+  return (
+    <section aria-label="Our skies" className="rounded-3xl border border-white/10 bg-white/[0.03] p-4">
+      <div className="mb-3 flex items-end justify-between gap-2">
+        <div>
+          <p className="font-hand text-2xl leading-none text-white/60">under the same sky</p>
+          <h3 className="mt-1 font-heading text-base font-semibold">Our skies 🌤️</h3>
+        </div>
+        <p className="text-[11px] text-white/40">Free weather · Open-Meteo</p>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <SkyCard label="Your sky" city={cities.a} sky={skies.a} onSave={(city) => save('a', city)} />
+        <SkyCard label="Their sky" city={cities.b} sky={skies.b} onSave={(city) => save('b', city)} />
+      </div>
+      {error && <p className="mt-2 text-xs text-[#FF8FAB]" role="alert">{error}</p>}
+      {skies.a && skies.b && <p className="mt-2 text-xs text-white/45">Same moon tonight, wherever you both are 🌙</p>}
+    </section>
+  );
+}
 
 export function WorldPanel({
   world,
@@ -231,6 +346,8 @@ export function WorldPanel({
           </div>
         </div>
       </div>
+
+      <OurSkies />
     </div>
   );
 }

@@ -39,6 +39,17 @@ import { TimelinePanel } from './TimelinePanel';
 import { WorldPanel } from './WorldPanel';
 import { WavesPanel } from './WavesPanel';
 
+const TONIGHT_PROMPTS = [
+  'What is one tiny thing I did today that made you smile?',
+  'Tell me a memory of us you never want to forget.',
+  'If we could teleport for dinner tonight, where are we going?',
+  'What would you do first if I walked through the door right now?',
+  'What is something about me you noticed before I did?',
+  'Describe our next perfect day together, hour by hour.',
+  'What song should we fall asleep to tonight, and why that one?',
+  'What is one thing you want us to do more of when we meet?',
+];
+
 const emptyRoom: RoomState = {
   room: null,
   messages: [],
@@ -69,6 +80,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
   const [error, setError] = useState('');
   const [activity, setActivity] = useState<ActivityType>('movie');
   const [selectedGame, setSelectedGame] = useState('glow-sync');
+  const [promptOffset, setPromptOffset] = useState(0);
   const [partnerTyping, setPartnerTyping] = useState(false);
   const [online, setOnline] = useState<Record<string, boolean>>({});
   const [animations, setAnimations] = useState<Record<string, CharacterUpdate>>({});
@@ -702,10 +714,32 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
                 </div>
               </div>
             ) : (
-              <div className="flex min-h-[400px] flex-col items-center justify-center gap-3 text-center">
+              <div className="flex min-h-[400px] flex-col items-center justify-center gap-4 text-center">
                 <span className="text-6xl">💬</span>
                 <p className="font-hand text-3xl">just us</p>
-                <p className="max-w-sm text-white/60">Use the chat on the right. Your characters will act out every message.</p>
+                <div className="w-full max-w-md rounded-3xl border border-[#FF5CF0]/25 bg-gradient-to-br from-[#FF5CF0]/10 to-white/[0.03] p-5">
+                  <p className="text-[10px] uppercase tracking-[0.25em] text-white/40">Tonight&apos;s prompt</p>
+                  <p className="mt-2 text-lg font-medium leading-snug text-pink-50">
+                    {TONIGHT_PROMPTS[Math.abs(Math.floor(Date.now() / 86400000) + promptOffset) % TONIGHT_PROMPTS.length]}
+                  </p>
+                  <div className="mt-4 flex flex-wrap justify-center gap-2">
+                    <button
+                      type="button"
+                      className="btn-primary px-4 py-2 text-sm"
+                      onClick={() => {
+                        const prompt = TONIGHT_PROMPTS[Math.abs(Math.floor(Date.now() / 86400000) + promptOffset) % TONIGHT_PROMPTS.length];
+                        sendMessage(`Tonight's prompt: ${prompt}`, 'text');
+                        emitEmote('love');
+                      }}
+                    >
+                      Send to my love 💌
+                    </button>
+                    <button type="button" className="btn-ghost px-4 py-2 text-sm" onClick={() => setPromptOffset((v) => v + 1)}>
+                      Another prompt
+                    </button>
+                  </div>
+                </div>
+                <p className="max-w-sm text-sm text-white/55">Use the chat on the right. Your characters will act out every message — cute, caring, flirty, all of it.</p>
               </div>
             )}
           </GlassPanel>

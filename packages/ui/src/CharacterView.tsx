@@ -178,9 +178,9 @@ function eyeGeometry(look: EyeShape, x: number, y: number, side: 1 | -1) {
     // Boss Baby style: large sparkling eyes
     return (
       <g>
-        <ellipse cx={x} cy={y} rx={14 * (side === 1 ? 1.2 : 1)} ry={16 * (side === 1 ? 1.2 : 1)} fill="#FFF8FB" />
-        <circle cx={x} cy={y + 1} r={8 * (side === 1 ? 1.2 : 1)} fill="url(#irisGrad)" />
-        <circle cx={x} cy={y + 2} r={4.5 * (side === 1 ? 1.2 : 1)} fill="#2A1622" />
+        <ellipse cx={x} cy={y} rx={13.5} ry={15.5} fill="#FFF8FB" />
+        <circle cx={x} cy={y + 1} r={8} fill="url(#irisGrad)" />
+        <circle cx={x} cy={y + 2} r={4.5} fill="#2A1622" />
         <circle cx={x - 3} cy={y - 2} r={2.5} fill="#FFFFFF" opacity={0.95} />
         <circle cx={x + 3.5} cy={y + 3.5} r={1.5} fill="#FFFFFF" opacity={0.7} />
         {/* Sparkle */}
@@ -396,6 +396,8 @@ function bangs(style: string, color: string, presentation: string) {
     return (
       <g>
         <path d="M 50 100 C 50 68 72 52 100 52 C 128 52 150 68 150 100 C 142 82 126 72 108 74 C 96 76 86 82 78 92 C 72 100 60 102 50 100 Z" fill="url(#hairGrad)" />
+        <path d="M 52 84 C 47 112 49 142 57 170 C 59 178 67 178 69 170 C 63 142 61 112 65 88 C 60 96 55 92 52 84 Z" fill="url(#hairGrad)" />
+        <path d="M 148 84 C 153 112 151 142 143 170 C 141 178 133 178 131 170 C 137 142 139 112 135 88 C 140 96 145 92 148 84 Z" fill="url(#hairGrad)" />
         <path d="M 118 74 C 132 78 142 88 146 100 C 138 92 128 86 116 84 Z" fill={dark} opacity={0.55} />
         <path d="M 56 96 C 62 84 72 78 84 76 C 74 84 68 92 66 102 Z" fill={dark} opacity={0.4} />
       </g>
@@ -405,6 +407,12 @@ function bangs(style: string, color: string, presentation: string) {
     <g>
       <path d="M 52 98 C 54 70 74 54 100 54 C 126 54 146 70 148 98 C 140 82 124 74 106 76 C 90 78 76 84 66 96 C 62 100 56 100 52 98 Z" fill="url(#hairGrad)" />
       <path d="M 68 82 C 84 68 104 64 122 72" stroke={shade(color, 44)} strokeWidth={3.5} strokeLinecap="round" fill="none" opacity={0.6} />
+      {['long-wave', 'bob', 'ponytail', 'braids'].includes(style) && (
+        <>
+          <path d="M 52 88 C 48 114 50 142 57 168 C 59 175 66 175 68 168 C 62 142 61 114 64 92 C 60 99 55 96 52 88 Z" fill="url(#hairGrad)" />
+          <path d="M 148 88 C 152 114 150 142 143 168 C 141 175 134 175 132 168 C 138 142 139 114 136 92 C 140 99 145 96 148 88 Z" fill="url(#hairGrad)" />
+        </>
+      )}
     </g>
   );
 }
@@ -415,24 +423,32 @@ function outfitShape(outfit: string, color: string, skin: string, shoeColor: str
   const legFill = outfit === 'dress' ? skin : shade(color, -34);
   const legs = (
     <g>
-      <rect x={76} y={196} width={17} height={34} rx={8} fill={legFill} />
-      <rect x={107} y={196} width={17} height={34} rx={8} fill={legFill} />
-      <ellipse cx={82} cy={233} rx={12} ry={5.5} fill={shoeColor} />
-      <ellipse cx={118} cy={233} rx={12} ry={5.5} fill={shoeColor} />
+      <rect x={79} y={200} width={16} height={30} rx={8} fill={legFill} />
+      <rect x={105} y={200} width={16} height={30} rx={8} fill={legFill} />
+      <ellipse cx={84} cy={233} rx={12} ry={5.5} fill={shoeColor} />
+      <ellipse cx={116} cy={233} rx={12} ry={5.5} fill={shoeColor} />
+      <ellipse cx={80} cy={231} rx={5} ry={2} fill="#FFFFFF" opacity={0.35} />
+      <ellipse cx={112} cy={231} rx={5} ry={2} fill="#FFFFFF" opacity={0.35} />
     </g>
   );
   const armStroke = outfit === 'dress' ? skin : color;
   const arms = (
     <g>
-      <path d="M 56 184 C 44 198 40 214 44 226" stroke={armStroke} strokeWidth={outfit === 'dress' ? 9 : 13} strokeLinecap="round" fill="none" />
-      <path d="M 144 184 C 156 198 160 214 156 226" stroke={armStroke} strokeWidth={outfit === 'dress' ? 9 : 13} strokeLinecap="round" fill="none" />
-      <circle cx={45} cy={228} r={6} fill={skin} />
-      <circle cx={155} cy={228} r={6} fill={skin} />
+      <path d="M 60 182 C 50 192 46 202 48 210" stroke={armStroke} strokeWidth={outfit === 'dress' ? 8 : 11} strokeLinecap="round" fill="none" />
+      <path d="M 140 182 C 150 192 154 202 152 210" stroke={armStroke} strokeWidth={outfit === 'dress' ? 8 : 11} strokeLinecap="round" fill="none" />
+      <circle cx={49} cy={211} r={5.5} fill={skin} />
+      <circle cx={151} cy={211} r={5.5} fill={skin} />
+    </g>
+  );
+  const folds = (
+    <g stroke={dark} strokeWidth={4} strokeLinecap="round" fill="none" opacity={0.22}>
+      <path d="M 78 188 C 76 196 76 202 78 206" />
+      <path d="M 122 188 C 124 196 124 202 122 206" />
     </g>
   );
   const body = (
     <path
-      d="M 100 168 C 76 168 56 178 46 196 C 42 202 40 206 40 208 L 160 208 C 160 206 158 202 154 196 C 144 178 124 168 100 168 Z"
+      d="M 100 168 C 78 168 62 176 54 192 C 50 200 50 204 52 206 L 148 206 C 150 204 150 200 146 192 C 138 176 122 168 100 168 Z"
       fill="url(#outfitGrad)"
     />
   );
@@ -440,7 +456,7 @@ function outfitShape(outfit: string, color: string, skin: string, shoeColor: str
     return (
       <g>
         {legs}
-        <path d="M 100 170 C 78 170 60 180 52 196 L 36 214 L 164 214 L 148 196 C 140 180 122 170 100 170 Z" fill="url(#outfitGrad)" />
+        <path d="M 100 170 C 82 170 68 178 62 192 L 44 216 L 156 216 L 138 192 C 132 178 118 170 100 170 Z" fill="url(#outfitGrad)" />
         <path d="M 84 172 Q 100 186 116 172" fill="none" stroke={light} strokeWidth={2} opacity={0.7} />
         {arms}
       </g>
@@ -451,10 +467,11 @@ function outfitShape(outfit: string, color: string, skin: string, shoeColor: str
       <g>
         {legs}
         {body}
-        <path d="M 100 170 L 86 186 L 100 200 L 114 186 Z" fill="#FFF8FB" />
-        <path d="M 97 186 L 103 186 L 104 202 L 100 208 L 96 202 Z" fill="#FF4D67" />
-        <path d="M 86 186 L 100 200 L 70 194 C 76 182 86 186 86 186 Z" fill={dark} opacity={0.55} />
-        <path d="M 114 186 L 100 200 L 130 194 C 124 182 114 186 114 186 Z" fill={dark} opacity={0.55} />
+        <path d="M 100 170 L 88 184 L 100 198 L 112 184 Z" fill="#FFF8FB" />
+        <path d="M 97 184 L 103 184 L 104 200 L 100 206 L 96 200 Z" fill="#FF4D67" />
+        <path d="M 88 184 L 100 198 L 76 194 C 80 184 88 184 88 184 Z" fill={dark} opacity={0.55} />
+        <path d="M 112 184 L 100 198 L 124 194 C 120 184 112 184 112 184 Z" fill={dark} opacity={0.55} />
+        {folds}
         {arms}
       </g>
     );
@@ -465,7 +482,8 @@ function outfitShape(outfit: string, color: string, skin: string, shoeColor: str
         {legs}
         {body}
         <path d="M 100 170 L 88 186 L 100 194 L 112 186 Z" fill="#FFF7FA" opacity={0.92} />
-        <path d="M 100 194 L 100 208" stroke={dark} strokeWidth={1.4} opacity={0.5} />
+        <path d="M 100 194 L 100 206" stroke={dark} strokeWidth={1.4} opacity={0.5} />
+        {folds}
         {arms}
       </g>
     );
@@ -476,7 +494,8 @@ function outfitShape(outfit: string, color: string, skin: string, shoeColor: str
         {legs}
         {body}
         <path d="M 84 170 Q 100 182 116 170" fill="none" stroke={light} strokeWidth={4} strokeLinecap="round" opacity={0.8} />
-        <path d="M 52 206 L 70 206 M 130 206 L 148 206" stroke={dark} strokeWidth={2} opacity={0.35} />
+        <path d="M 58 204 L 74 204 M 126 204 L 142 204" stroke={dark} strokeWidth={2} opacity={0.35} />
+        {folds}
         {arms}
       </g>
     );
@@ -485,11 +504,13 @@ function outfitShape(outfit: string, color: string, skin: string, shoeColor: str
     <g>
       {legs}
       {body}
-      <path d="M 70 172 C 78 186 90 192 100 192 C 110 192 122 186 130 172" fill={light} opacity={0.75} />
-      <path d="M 92 194 L 92 206 M 108 194 L 108 206" stroke={light} strokeWidth={3} strokeLinecap="round" opacity={0.85} />
-      <circle cx={92} cy={207} r={2.2} fill={light} />
-      <circle cx={108} cy={207} r={2.2} fill={light} />
-      <path d="M 74 186 L 74 206 M 126 186 L 126 206" stroke={dark} strokeWidth={2} opacity={0.35} />
+      <path d="M 72 172 C 80 184 92 190 100 190 C 108 190 120 184 128 172" fill={light} opacity={0.75} />
+      <path d="M 72 172 C 80 184 92 190 100 190 C 108 190 120 184 128 172 L 124 180 C 114 186 86 186 76 180 Z" fill={dark} opacity={0.18} />
+      <path d="M 94 192 L 94 204 M 106 192 L 106 204" stroke={light} strokeWidth={3} strokeLinecap="round" opacity={0.85} />
+      <circle cx={94} cy={205} r={2.1} fill={light} />
+      <circle cx={106} cy={205} r={2.1} fill={light} />
+      <path d="M 66 184 L 66 204 M 134 184 L 134 204" stroke={dark} strokeWidth={2} opacity={0.35} />
+      {folds}
       {arms}
     </g>
   );
@@ -786,6 +807,7 @@ export function CharacterView({
           {/* neck */}
           <path d="M 90 148 L 90 172 Q 100 180 110 172 L 110 148 Z" fill={skinShadow} />
           <path d="M 90 148 L 90 160 Q 100 168 110 160 L 110 148 Z" fill={cheek} opacity={0.4} />
+          <ellipse cx={100} cy={156} rx={15} ry={6} fill={skinShadow} opacity={0.35} />
 
           {/* Boss-Baby chibi head: oversized head over a small body */}
           <g transform={`translate(100 108) scale(${headScale}) translate(-100 -108)`}>
@@ -800,6 +822,7 @@ export function CharacterView({
 
           {/* head */}
           <path d={facePath(face, 100, 108)} fill="url(#faceGrad)" stroke={skinShadow} strokeWidth={1.4} strokeOpacity={0.5} />
+          <ellipse cx={100} cy={122} rx={38} ry={18} fill={skinShadow} opacity={0.1} />
 
           {/* bangs */}
           {bangs(hair, hairColor, presentation)}
@@ -869,18 +892,6 @@ export function CharacterView({
             </motion.text>
           )}
         </svg>
-
-        {/* blink — a separate overlay keeps the iris colour intact */}
-        <motion.div
-          aria-hidden="true"
-          className="pointer-events-none absolute left-1/2 top-[46.5%] flex -translate-x-1/2 gap-[16%]"
-          animate={{ scaleY: [1, 1, 0.08, 1] }}
-          transition={{ duration: 4.6, times: [0, 0.92, 0.955, 1], repeat: Infinity, repeatDelay: 1.2 }}
-          style={{ transformOrigin: 'center' }}
-        >
-          <span style={{ width: size * 0.085, height: size * 0.1, background: skin, borderRadius: 999 }} />
-          <span style={{ width: size * 0.085, height: size * 0.1, background: skin, borderRadius: 999 }} />
-        </motion.div>
 
       </motion.div>
 
