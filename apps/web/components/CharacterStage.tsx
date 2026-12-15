@@ -124,6 +124,8 @@ export function CharacterStage({
 }) {
   const [now, setNow] = useState(() => Date.now());
   const [show3d, setShow3d] = useState(true);
+  const [liveFace, setLiveFace] = useState(false);
+  const [liveFaceError, setLiveFaceError] = useState('');
 
   // A light heartbeat keeps cuddle expiry + "together" hints honest.
   useEffect(() => {
@@ -206,6 +208,8 @@ export function CharacterStage({
                   online={slot.online}
                   size={118}
                   label={slot.name}
+                  liveFace={liveFace && slot.id === 'me'}
+                  onLiveFaceError={slot.id === 'me' ? setLiveFaceError : undefined}
                 />
               ) : (
                 <CharacterView
@@ -271,6 +275,15 @@ export function CharacterStage({
           >
             {show3d ? '3D on' : '3D'}
           </button>
+          <button
+            type="button"
+            onClick={() => { setLiveFace((v) => !v); setLiveFaceError(''); if (!show3d) setShow3d(true); }}
+            aria-pressed={liveFace}
+            className={`rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider transition ${liveFace ? 'bg-[#FF5CF0]/30 text-pink-100' : 'bg-white/10 text-white/60 hover:bg-white/20'}`}
+            title="Drive your own 3D avatar from your webcam face (MediaPipe, on-device)"
+          >
+            🪞 Live face
+          </button>
           {EMOTES.map((emote) => (
             <motion.button
               key={emote.id}
@@ -285,6 +298,7 @@ export function CharacterStage({
               {emote.emoji}
             </motion.button>
           ))}
+          {liveFaceError && <p className="mt-1 w-full text-center text-[11px] text-[#FF8FAB]" role="alert">{liveFaceError}</p>}
         </div>
       )}
     </div>

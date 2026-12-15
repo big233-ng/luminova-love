@@ -4,7 +4,7 @@
  */
 
 export type CatalogKind = 'movie' | 'anime' | 'drama';
-export type CatalogSource = 'archive' | 'kitsu' | 'anilist' | 'tvmaze' | 'commons' | 'tmdb' | 'wikidata';
+export type CatalogSource = 'archive' | 'kitsu' | 'anilist' | 'tvmaze' | 'commons' | 'tmdb' | 'wikidata' | 'youtube';
 
 export interface CatalogItem {
   id: string;

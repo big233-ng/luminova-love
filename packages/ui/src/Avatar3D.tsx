@@ -13,6 +13,19 @@ export interface Avatar3DProps {
   size?: number;
   label?: string;
   online?: boolean;
+  /** Drive the avatar live from the webcam (MediaPipe blendshapes). */
+  liveFace?: boolean;
+  onLiveFaceError?: (message: string) => void;
+}
+
+interface LiveWeights {
+  active: boolean;
+  jaw: number;
+  smile: number;
+  blink: number;
+  brow: number;
+  rotX: number;
+  rotY: number;
 }
 
 function shade(hex: string, amount: number): string {
@@ -524,11 +537,14 @@ export function Avatar3D({
   size = 150,
   label,
   online = false,
+  liveFace = false,
+  onLiveFaceError,
 }: Avatar3DProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const rigRef = useRef<Rig | null>(null);
   const emoteRef = useRef<EmoteType | null>(null);
   const animRef = useRef<AnimationType>(animation);
+  const liveRef = useRef<LiveWeights>({ active: false, jaw: 0, smile: 0, blink: 0, brow: 0, rotX: 0, rotY: 0 });
   const pointerRef = useRef({ x: 0, y: 0 });
   const intensityRef = useRef(intensity);
   const characterRef = useRef<Character | null>(character ?? null);
@@ -659,6 +675,14 @@ export function Avatar3D({
           case 'excited': bounce = Math.abs(Math.sin(t * 8)) * 0.09 * k; armLz = -2.0 + Math.sin(t * 8) * 0.3; armRz = 2.0 - Math.sin(t * 8) * 0.3; eyeSY = 1.15; mouthMode = 'open'; cheek = 0.8; break;
           default: break;
         }
+        const live = liveRef.current;
+        if (live.active) {
+          browL += live.brow * 0.6;
+          browR += live.brow * 0.6;
+          if (live.jaw > 0.3) mouthMode = 'open';
+          else if (live.smile > 0.45) { mouthMode = 'smile'; mouthScale = Math.max(mouthScale, 1 + live.smile * 0.3); }
+        }
+
         const s = 1 - Math.exp(-14 * dt);
         weights.headX += (headX - weights.headX) * s;
         weights.headZ += (headZ - weights.headZ) * s;
@@ -681,11 +705,12 @@ export function Avatar3D({
 
         const px = pointerRef.current.x;
         const py = pointerRef.current.y;
-        rig.headGroup.rotation.y += ((px * 0.38) - rig.headGroup.rotation.y) * s;
-        rig.headGroup.rotation.x += ((py * 0.2 + weights.headX + Math.sin(t * 0.8) * 0.02) - rig.headGroup.rotation.x) * s;
+        rig.headGroup.rotation.y += ((px * 0.38 + (liveRef.current.active ? liveRef.current.rotY * 0.6 : 0)) - rig.headGroup.rotation.y) * s;
+        rig.headGroup.rotation.x += ((py * 0.2 + weights.headX + Math.sin(t * 0.8) * 0.02 + (liveRef.current.active ? liveRef.current.rotX * 0.5 : 0)) - rig.headGroup.rotation.x) * s;
         rig.headGroup.rotation.z += ((weights.headZ + Math.sin(t * 0.55) * 0.02) - rig.headGroup.rotation.z) * s;
 
-        const finalEyeSY = Math.max(0.06, weights.eyeSY * blinkFactor * (e === 'wink' ? 1 : 1));
+        const liveBlinkMul = liveRef.current.active ? Math.max(0.08, 1 - liveRef.current.blink * 0.92) : 1;
+        const finalEyeSY = Math.max(0.06, weights.eyeSY * blinkFactor * liveBlinkMul);
         rig.eyeL.scale.y = e === 'wink' ? weights.eyeSY * blinkFactor : finalEyeSY;
         rig.eyeR.scale.y = e === 'wink' || (e === 'flirt' && emotePhase < 0.9) ? 0.1 : finalEyeSY;
         rig.irisL.position.x = px * 0.02;
@@ -747,6 +772,105 @@ export function Avatar3D({
     sceneRef.current?.(character ?? null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [characterKey]);
+
+  // Live webcam face tracking (MediaPipe Face Landmarker, loaded lazily from CDN).
+  useEffect(() => {
+    if (!liveFace) {
+      liveRef.current.active = false;
+      return;
+    }
+    let cancelled = false;
+    let raf = 0;
+    let stream: MediaStream | null = null;
+    let landmarker: { detectForVideo: (video: HTMLVideoElement, ts: number) => unknown; close?: () => void } | null = null;
+    const video = document.createElement('video');
+    video.muted = true;
+    video.playsInline = true;
+    video.style.display = 'none';
+    document.body.appendChild(video);
+
+    const start = async () => {
+      try {
+        const importEsm = new Function('u', 'return import(u)') as (u: string) => Promise<Record<string, unknown>>;
+        const vision = (await importEsm('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18/+esm')) as {
+          FaceLandmarker: { createFromOptions: (fileset: unknown, options: Record<string, unknown>) => Promise<typeof landmarker> };
+          FilesetResolver: { forVisionTasks: (path: string) => Promise<unknown> };
+        };
+        const fileset = await vision.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18/wasm');
+        const make = (delegate: string) => vision.FaceLandmarker.createFromOptions(fileset, {
+          baseOptions: {
+            modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',
+            delegate,
+          },
+          outputFaceBlendshapes: true,
+          outputFacialTransformationMatrixes: true,
+          runningMode: 'VIDEO',
+          numFaces: 1,
+        });
+        try {
+          landmarker = await make('GPU');
+        } catch {
+          landmarker = await make('CPU');
+        }
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+        if (cancelled) return;
+        video.srcObject = stream;
+        await video.play().catch(() => undefined);
+        liveRef.current.active = true;
+
+        const pick = (cats: Array<{ categoryName?: string; score?: number }> | undefined, ...names: string[]) => {
+          if (!cats) return 0;
+          let best = 0;
+          for (const c of cats) if (c.categoryName && names.includes(c.categoryName)) best = Math.max(best, c.score ?? 0);
+          return best;
+        };
+        const detect = () => {
+          if (cancelled) return;
+          raf = requestAnimationFrame(detect);
+          if (!landmarker || video.readyState < 2) return;
+          try {
+            const result = landmarker.detectForVideo(video, performance.now()) as {
+              faceBlendshapes?: Array<{ categories?: Array<{ categoryName?: string; score?: number }> }>;
+              facialTransformationMatrixes?: Array<{ data?: number[] }>;
+            };
+            const cats = result.faceBlendshapes?.[0]?.categories;
+            const live = liveRef.current;
+            live.jaw = pick(cats, 'jawOpen');
+            live.smile = Math.max(pick(cats, 'mouthSmileLeft'), pick(cats, 'mouthSmileRight'));
+            live.blink = Math.max(pick(cats, 'eyeBlinkLeft'), pick(cats, 'eyeBlinkRight'));
+            live.brow = pick(cats, 'browInnerUp', 'browOuterUpLeft', 'browOuterUpRight');
+            const matrix = result.facialTransformationMatrixes?.[0]?.data;
+            if (matrix && matrix.length >= 16) {
+              const m = new THREE.Matrix4().fromArray(matrix);
+              const euler = new THREE.Euler().setFromRotationMatrix(m);
+              live.rotX = THREE.MathUtils.clamp(euler.x, -0.45, 0.45);
+              live.rotY = THREE.MathUtils.clamp(euler.y, -0.55, 0.55);
+            }
+          } catch {
+            /* detection hiccup — keep last weights */
+          }
+        };
+        detect();
+      } catch {
+        if (!cancelled) {
+          liveRef.current.active = false;
+          onLiveFaceError?.('Live face tracking could not start here (camera or model blocked).');
+        }
+      }
+    };
+    void start();
+
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf);
+      landmarker?.close?.();
+      stream?.getTracks().forEach((track) => track.stop());
+      video.srcObject = null;
+      video.remove();
+      liveRef.current.active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveFace]);
 
   return (
     <div className="relative flex flex-col items-center" style={{ width: size }}>

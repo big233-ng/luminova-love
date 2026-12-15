@@ -823,6 +823,46 @@ async function fetchEpisodes(source: string, id: number): Promise<EpisodeItem[]>
   return [];
 }
 
+async function searchYouTubeTrailers(term: string, lane: string, apiKey: string): Promise<CatalogItem[]> {
+  const query = term.trim() || ({ latest: 'official trailer 2025 romance drama', romance: 'romance official trailer', action: 'action official trailer', betrayal: 'thriller official trailer', hollywood: 'official trailer 2025' } as Record<string, string>)[lane] || 'official trailer';
+  const params = new URLSearchParams({
+    key: apiKey,
+    part: 'snippet',
+    type: 'video',
+    maxResults: String(PAGE_SIZE),
+    q: query,
+    videoEmbeddable: 'true',
+  });
+  const payload = await fetchJson<{ items?: Array<{ id?: { videoId?: string }; snippet?: { title?: string; description?: string; publishedAt?: string; thumbnails?: { high?: { url?: string }; medium?: { url?: string } } } }> }>(
+    `https://www.googleapis.com/youtube/v3/search?${params.toString()}`,
+  );
+  return (payload.items ?? [])
+    .filter((item) => item.id?.videoId && item.snippet?.title)
+    .map<CatalogItem>((item) => ({
+      id: `youtube:${item.id?.videoId}`,
+      source: 'youtube',
+      kind: 'movie',
+      title: item.snippet?.title ?? 'Trailer',
+      year: item.snippet?.publishedAt ? Number.parseInt(item.snippet.publishedAt.slice(0, 4), 10) : null,
+      poster: item.snippet?.thumbnails?.high?.url ?? item.snippet?.thumbnails?.medium?.url ?? null,
+      backdrop: null,
+      overview: summarise(item.snippet?.description ?? '', 220),
+      rating: null,
+      episodes: null,
+      format: 'Trailer',
+      playUrl: `https://www.youtube.com/watch?v=${item.id?.videoId}`,
+      archiveId: null,
+      externalUrl: `https://www.youtube.com/watch?v=${item.id?.videoId}`,
+      genre: lane === 'romance' ? ['Romance'] : lane === 'action' ? ['Action'] : lane === 'betrayal' ? ['Thriller'] : [],
+      country: null,
+      language: null,
+      status: null,
+      runtime: null,
+      container: null,
+      trailerOnly: true,
+    }));
+}
+
 function dedupeItems(items: CatalogItem[]): CatalogItem[] {
   const seen = new Set<string>();
   return items.filter((item) => {
@@ -871,6 +911,13 @@ async function loadCatalogItems(kind: CatalogKind, lane: string, query: string):
       const wiki = await searchWikidata(query, lane);
       if (wiki.length) return { items: wiki, source: 'wikidata' };
     } catch { /* fall through to open catalogues */ }
+    const ytKey = process.env.YOUTUBE_API_KEY;
+    if (ytKey) {
+      try {
+        const yt = await searchYouTubeTrailers(query, lane, ytKey);
+        if (yt.length) return { items: yt, source: 'youtube' };
+      } catch { /* fall through */ }
+    }
     const settled = await Promise.allSettled([
       searchCommons(query, lane),
       searchArchive(query, lane === 'latest' ? 'romance' : lane),
