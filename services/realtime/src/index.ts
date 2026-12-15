@@ -663,6 +663,55 @@ io.on('connection', (socket) => {
     },
   );
 
+  socket.on(
+    Events.CALL_SIGNAL,
+    async (payload: { roomId?: string; toUserId?: string; signal?: unknown }, ack) => {
+      try {
+        const user = await requireUser(socket, ack);
+        if (!user) return;
+        const roomId = validateString(payload?.roomId, 64, '');
+        const room = await resolveRoom(socket, roomId, ack);
+        if (!room) return;
+        const toUserId = validateString(payload?.toUserId, 64, '');
+        const signal = payload?.signal;
+        if (!toUserId || toUserId === user.id || !signal || typeof signal !== 'object' || Array.isArray(signal)) {
+          ack?.({ ok: false, error: 'Invalid call signal.' });
+          return;
+        }
+        if (JSON.stringify(signal).length > 32768) {
+          ack?.({ ok: false, error: 'Call signal too large.' });
+          return;
+        }
+        ack?.({ ok: true });
+        io.to(room.id).emit(Events.CALL_SIGNAL, { fromUserId: user.id, toUserId, signal });
+      } catch (error) {
+        ack?.({ ok: false, error: 'Failed to relay call signal.' });
+        console.error('[call:signal] Error:', error);
+      }
+    },
+  );
+
+  socket.on(
+    Events.CALL_HANGUP,
+    async (payload: { roomId?: string; toUserId?: string }, ack) => {
+      try {
+        const user = await requireUser(socket, ack);
+        if (!user) return;
+        const roomId = validateString(payload?.roomId, 64, '');
+        const room = await resolveRoom(socket, roomId, ack);
+        if (!room) return;
+        const toUserId = validateString(payload?.toUserId, 64, '');
+        if (toUserId && toUserId !== user.id) {
+          io.to(room.id).emit(Events.CALL_HANGUP, { fromUserId: user.id, toUserId });
+        }
+        ack?.({ ok: true });
+      } catch (error) {
+        ack?.({ ok: false, error: 'Failed to end call.' });
+        console.error('[call:hangup] Error:', error);
+      }
+    },
+  );
+
   socket.on(Events.REACTION_SEND, async (
     payload: { roomId?: string; messageId?: string; emoji?: string },
     ack,

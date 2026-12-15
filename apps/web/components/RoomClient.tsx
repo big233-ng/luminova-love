@@ -29,6 +29,7 @@ import { playSfx } from '@luminova/engines';
 import { ActivityBar } from './ActivityBar';
 import { CharacterStage } from './CharacterStage';
 import { CharacterStudio } from './CharacterStudio';
+import { CallPanel } from './CallPanel';
 import { ChatPanel } from './ChatPanel';
 import { DrawingPanel } from './DrawingPanel';
 import { GamesPanel, PICTIONARY_PROMPTS } from './GamesPanel';
@@ -557,6 +558,13 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
           <h1 className="font-heading text-2xl font-semibold">{state.room?.name}</h1>
         </div>
         <div className="flex items-center gap-2">
+          <CallPanel
+            roomId={state.room?.id ?? null}
+            myId={session.id}
+            partnerId={partner?.id ?? null}
+            partnerName={partner?.name ?? null}
+            partnerOnline={Boolean(partner && online[partner.id])}
+          />
           <button className="btn-ghost text-sm" onClick={copyInvite}>
             {copied ? '✓ copied' : 'Copy invite link'}
           </button>

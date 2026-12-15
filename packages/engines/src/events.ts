@@ -68,6 +68,10 @@ export const Events = {
 
   // watch-together invitations
   WATCH_INVITE: 'watch:invite',
+
+  // calls (WebRTC signalling relayed through the room)
+  CALL_SIGNAL: 'call:signal',
+  CALL_HANGUP: 'call:hangup',
 } as const;
 
 export type EventType = typeof Events[keyof typeof Events];
