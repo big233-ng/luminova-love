@@ -192,6 +192,28 @@ export function ChatPanel({
           your character wiggles while you type · hearts pop when you send ❤️
         </p>
         <div className="mt-2 flex gap-1 flex-wrap items-center">
+          <span className="text-[9px] uppercase tracking-wider text-white/30 mr-0.5">mood check-in</span>
+          {[
+            ['😊', 'happy'], ['🥰', 'in love'], ['😴', 'sleepy'], ['🥺', 'need a hug'], ['😢', 'sad today'], ['😤', 'grumpy'],
+          ].map(([emoji, label]) => (
+            <button
+              key={emoji}
+              type="button"
+              title={`Mood: ${label}`}
+              aria-label={`Mood check-in ${label}`}
+              onClick={() => {
+                onSend(`${emoji} mood check-in: ${label}`, 'text');
+                const emote = moodToEmote(classifyMood(label));
+                if (emote && onEmote) onEmote(emote);
+                else onAction('HEART_EMOJI');
+              }}
+              className="grid h-8 w-8 place-items-center rounded-full bg-white/10 text-lg transition hover:scale-110 hover:bg-white/20"
+            >
+              {emoji}
+            </button>
+          ))}
+        </div>
+        <div className="mt-2 flex gap-1 flex-wrap items-center">
           <span className="text-[9px] uppercase tracking-wider text-white/30 mr-0.5">say it for me</span>
           {[
             ['miss you 💌', 'kiss'],

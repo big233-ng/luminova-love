@@ -8,7 +8,8 @@ import { getSocket } from '@/lib/socket';
 type CallSignal =
   | { type: 'offer'; sdp: RTCSessionDescriptionInit }
   | { type: 'answer'; sdp: RTCSessionDescriptionInit }
-  | { type: 'ice'; candidate: RTCIceCandidateInit };
+  | { type: 'ice'; candidate: RTCIceCandidateInit }
+  | { type: 'share'; sharing: boolean };
 
 type CallStatus = 'idle' | 'calling' | 'incoming' | 'connected';
 
@@ -35,6 +36,7 @@ export function CallPanel({
   const [muted, setMuted] = useState(false);
   const [camOff, setCamOff] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [partnerSharing, setPartnerSharing] = useState(false);
 
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
@@ -77,6 +79,7 @@ export function CallPanel({
     setMuted(false);
     setCamOff(false);
     setSharing(false);
+    setPartnerSharing(false);
     setStatus('idle');
   }, []);
 
@@ -179,6 +182,7 @@ export function CallPanel({
       screenStreamRef.current?.getTracks().forEach((track) => track.stop());
       screenStreamRef.current = null;
       if (localVideoRef.current && localStreamRef.current) localVideoRef.current.srcObject = localStreamRef.current;
+      if (propsRef.current.partnerId) sendSignal(propsRef.current.partnerId, { type: 'share', sharing: false });
       setSharing(false);
       return;
     }
@@ -189,8 +193,10 @@ export function CallPanel({
       const sender = pc.getSenders().find((s) => s.track?.kind === 'video');
       await sender?.replaceTrack(screenTrack);
       if (localVideoRef.current) localVideoRef.current.srcObject = screen;
+      if (propsRef.current.partnerId) sendSignal(propsRef.current.partnerId, { type: 'share', sharing: true });
       screenTrack.onended = () => {
         screenStreamRef.current = null;
+        if (propsRef.current.partnerId) sendSignal(propsRef.current.partnerId, { type: 'share', sharing: false });
         setSharing(false);
         if (localVideoRef.current && localStreamRef.current) localVideoRef.current.srcObject = localStreamRef.current;
         const cameraTrack = localStreamRef.current?.getVideoTracks()[0];
@@ -216,6 +222,8 @@ export function CallPanel({
           void pc.setRemoteDescription(signal.sdp).then(() => flushIce(pc)).catch(() => undefined);
           setStatus('connected');
         }
+      } else if (signal.type === 'share') {
+        setPartnerSharing(signal.sharing);
       } else if (signal.type === 'ice') {
         const pc = pcRef.current;
         if (pc && pc.remoteDescription) void pc.addIceCandidate(signal.candidate).catch(() => undefined);
@@ -276,9 +284,14 @@ export function CallPanel({
       )}
 
       {inCall && (
-        <div className={`fixed bottom-4 right-4 z-50 ${sharing ? 'w-[560px]' : 'w-[340px]'} max-w-[calc(100vw-2rem)] overflow-hidden rounded-3xl border border-white/20 bg-black/90 shadow-2xl backdrop-blur-xl transition-[width] duration-300`}>
+        <div className={`fixed bottom-4 right-4 z-50 ${sharing || partnerSharing ? 'w-[560px]' : 'w-[340px]'} max-w-[calc(100vw-2rem)] overflow-hidden rounded-3xl border border-white/20 bg-black/90 shadow-2xl backdrop-blur-xl transition-[width] duration-300`}>
+          {(sharing || partnerSharing) && (
+            <p className="bg-[#FF5CF0]/25 px-3 py-1.5 text-center text-[11px] font-semibold text-pink-100">
+              {sharing ? '📺 You are hosting — your partner is watching your screen' : `📺 Watching ${partnerName ?? 'your partner'}'s screen — guest view`}
+            </p>
+          )}
           <div className="relative aspect-video bg-[#180f26]">
-            <video ref={remoteVideoRef} autoPlay playsInline className={`h-full w-full ${sharing ? 'object-contain' : 'object-cover'}`} aria-label="Partner video" />
+            <video ref={remoteVideoRef} autoPlay playsInline className={`h-full w-full ${sharing || partnerSharing ? 'object-contain' : 'object-cover'}`} aria-label="Partner video" />
             {status !== 'connected' && (
               <div className="absolute inset-0 grid place-items-center text-center">
                 <div>

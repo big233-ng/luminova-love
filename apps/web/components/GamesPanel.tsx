@@ -41,6 +41,8 @@ const CATALOG: GameDef[] = [
   { id: 'reversi', emoji: '⚫', name: 'Reversi Duel', mood: 'playful', hint: 'Flip discs, outflank your love, most discs wins.' },
   { id: 'wordle-duo', emoji: '🟩', name: 'Wordle Duo', mood: 'deep', hint: 'Take turns guessing the secret word together.' },
   { id: 'hangman', emoji: '🌿', name: 'Hangman Garden', mood: 'cozy', hint: 'One hides a word, the other grows or wilts the garden.' },
+  { id: 'stickman-duel', emoji: '🥊', name: 'Stickman Duel', mood: 'playful', hint: 'Turn-based stickman battle: punch, kick, block or heal.' },
+  { id: 'love-coupons', emoji: '🎟️', name: 'Love Coupons', mood: 'cozy', hint: 'Create sweet coupons for your partner to redeem.' },
   { id: 'glow-sync', emoji: '✨', name: 'Glow Sync', mood: 'cozy', hint: 'Tap together to fill the shared glow.' },
   { id: 'heart-link', emoji: '💞', name: 'Heart Link', mood: 'cozy', hint: 'Send hearts and watch the love meter bloom.' },
   { id: 'tap-race', emoji: '⚡', name: 'Tiny Tap Race', mood: 'playful', hint: 'A harmless little race — first to twenty wins.' },
@@ -163,6 +165,8 @@ export function GamesPanel({ game, myId, partnerId, selected, onSelect, onAction
           {selected === 'reversi' && <Reversi state={state} myId={myId} partnerId={partnerId} patch={patch} bump={bump} onAction={onAction} />}
           {selected === 'wordle-duo' && <WordleDuo state={state} myId={myId} partnerId={partnerId} patch={patch} bump={bump} onAction={onAction} />}
           {selected === 'hangman' && <Hangman state={state} myId={myId} partnerId={partnerId} patch={patch} bump={bump} onAction={onAction} />}
+          {selected === 'stickman-duel' && <StickmanDuel state={state} myId={myId} partnerId={partnerId} patch={patch} bump={bump} onAction={onAction} />}
+          {selected === 'love-coupons' && <LoveCoupons state={state} myId={myId} patch={patch} onAction={onAction} />}
           {(selected === 'glow-sync' || selected === 'heart-link' || selected === 'tap-race') && <TapGame selected={selected} state={state} myId={myId} partnerId={partnerId} onGameAction={onGameAction} onAction={onAction} />}
         </div>
       </div>
@@ -1013,6 +1017,148 @@ function Hangman({ state, myId, partnerId, patch, bump, onAction }: any) {
       </div>
     )}
     <p className="text-xs text-white/45">{letters.length ? `Guessed: ${letters.join(', ')} · wrong ${wrong}/7` : 'No letters guessed yet.'}</p>
+  </div>;
+}
+
+type PoseName = 'idle' | 'punch' | 'kick' | 'block' | 'hurt' | 'heal' | 'ko';
+const STICK_POSES: Record<PoseName, { head: [number, number]; neck: [number, number]; hip: [number, number]; elbowL: [number, number]; handL: [number, number]; elbowR: [number, number]; handR: [number, number]; kneeL: [number, number]; footL: [number, number]; kneeR: [number, number]; footR: [number, number] }> = {
+  idle: { head: [0, -98], neck: [0, -80], hip: [0, -40], elbowL: [-26, -50], handL: [-20, -32], elbowR: [26, -50], handR: [20, -32], kneeL: [-14, -18], footL: [-23, 0], kneeR: [14, -18], footR: [23, 0] },
+  punch: { head: [4, -96], neck: [2, -79], hip: [0, -40], elbowL: [-26, -50], handL: [-20, -32], elbowR: [36, -72], handR: [64, -74], kneeL: [-14, -18], footL: [-23, 0], kneeR: [14, -18], footR: [23, 0] },
+  kick: { head: [-4, -94], neck: [-2, -78], hip: [0, -40], elbowL: [-28, -52], handL: [-24, -34], elbowR: [24, -56], handR: [30, -38], kneeL: [-8, -16], footL: [-16, 0], kneeR: [34, -50], footR: [68, -42] },
+  block: { head: [0, -96], neck: [0, -79], hip: [0, -40], elbowL: [22, -58], handL: [18, -82], elbowR: [30, -62], handR: [26, -86], kneeL: [-14, -18], footL: [-23, 0], kneeR: [14, -18], footR: [23, 0] },
+  hurt: { head: [-14, -92], neck: [-9, -76], hip: [0, -40], elbowL: [-30, -44], handL: [-34, -28], elbowR: [10, -46], handR: [4, -30], kneeL: [-16, -18], footL: [-25, 0], kneeR: [10, -18], footR: [19, 0] },
+  heal: { head: [0, -98], neck: [0, -80], hip: [0, -40], elbowL: [-14, -56], handL: [-6, -74], elbowR: [14, -56], handR: [6, -74], kneeL: [-14, -18], footL: [-23, 0], kneeR: [14, -18], footR: [23, 0] },
+  ko: { head: [-58, -14], neck: [-38, -10], hip: [0, -6], elbowL: [-30, 6], handL: [-44, 2], elbowR: [24, 4], handR: [40, -2], kneeL: [-16, -2], footL: [-28, 0], kneeR: [18, -2], footR: [30, 0] },
+};
+
+function StickFigure({ pose, color, flip, ko }: { pose: PoseName; color: string; flip?: boolean; ko?: boolean }) {
+  const p = STICK_POSES[pose];
+  const j = (pt: [number, number]) => `${pt[0]} ${pt[1]}`;
+  return (
+    <g transform={flip ? 'scale(-1 1)' : undefined} stroke={color} strokeWidth={6} strokeLinecap="round" fill="none">
+      <circle cx={p.head[0]} cy={p.head[1]} r={13} fill="none" stroke={color} strokeWidth={5} />
+      <line x1={p.head[0]} y1={p.head[1] + 12} x2={p.neck[0]} y2={p.neck[1]} />
+      <line x1={p.neck[0]} y1={p.neck[1]} x2={p.hip[0]} y2={p.hip[1]} />
+      <polyline points={`${j(p.neck)} ${j(p.elbowL)} ${j(p.handL)}`} />
+      <polyline points={`${j(p.neck)} ${j(p.elbowR)} ${j(p.handR)}`} />
+      <polyline points={`${j(p.hip)} ${j(p.kneeL)} ${j(p.footL)}`} />
+      <polyline points={`${j(p.hip)} ${j(p.kneeR)} ${j(p.footR)}`} />
+      {pose === 'heal' && <text x={-4} y={-112} fontSize={22} stroke="none" fill="#7FFFD4" textAnchor="middle">✚</text>}
+      {ko && <text x={-52} y={-34} fontSize={18} stroke="none" fill="#FFD93D">✦ ✦</text>}
+    </g>
+  );
+}
+
+function StickmanDuel({ state, myId, partnerId, patch, bump, onAction }: any) {
+  const hp = (state.hp as Record<string, number>) ?? {};
+  const poses = (state.poses as Record<string, PoseName>) ?? {};
+  const turn = (state.turn as string | null) ?? null;
+  const guard = (state.guard as Record<string, boolean>) ?? {};
+  const healsUsed = (state.healsUsed as Record<string, number>) ?? {};
+  const winner = (state.winner as string | null) ?? null;
+  const opponentId = partnerId ?? 'partner';
+  const myHp = hp[myId] ?? 100;
+  const theirHp = hp[opponentId] ?? 100;
+  const myTurn = turn === myId && !winner;
+  const last = (state.last as string) ?? 'Two stick legends enter the arena. Loser owes a cuddle.';
+  const act = (kind: 'punch' | 'kick' | 'block' | 'heal') => {
+    if (!myTurn) return;
+    const nextHp: Record<string, number> = { ...hp, [myId]: myHp, [opponentId]: theirHp };
+    let nextGuard: Record<string, boolean> = { ...guard };
+    const nextPoses: Record<string, PoseName> = { [myId]: kind === 'block' ? 'block' : kind, [opponentId]: 'idle' };
+    let text = '';
+    if (kind === 'block') {
+      nextGuard[myId] = true; nextGuard[opponentId] = false;
+      text = 'Block up! The next hit will sting half as much.';
+    } else if (kind === 'heal') {
+      const used = healsUsed[myId] ?? 0;
+      if (used >= 2) return;
+      nextHp[myId] = Math.min(100, myHp + 14);
+      patch({ hp: nextHp, guard: nextGuard, poses: nextPoses, healsUsed: { ...healsUsed, [myId]: used + 1 }, turn: opponentId, last: `Heal +14 — hearts mended (heal left: ${2 - used - 1}).` });
+      onAction('HEART_EMOJI');
+      return;
+    } else {
+      const missed = kind === 'kick' && Math.random() < 0.25;
+      let dmg = kind === 'punch' ? 8 + Math.floor(Math.random() * 7) : 12 + Math.floor(Math.random() * 9);
+      const blocked = guard[opponentId];
+      if (blocked) dmg = Math.max(1, Math.round(dmg / 2));
+      nextGuard = { [myId]: false, [opponentId]: false };
+      if (missed) {
+        text = 'Kick whiffs through the air!';
+        nextPoses[opponentId] = 'idle';
+      } else {
+        nextHp[opponentId] = Math.max(0, theirHp - dmg);
+        nextPoses[opponentId] = nextHp[opponentId] <= 0 ? 'ko' : blocked ? 'block' : 'hurt';
+        text = blocked ? `Blocked! Only ${dmg} damage.` : `${kind === 'punch' ? 'Punch' : 'Kick'} lands for ${dmg}!`;
+      }
+    }
+    const ko = (nextHp[opponentId] ?? 100) <= 0;
+    patch({ hp: nextHp, guard: nextGuard, poses: nextPoses, turn: ko ? null : opponentId, winner: ko ? myId : null, last: ko ? `${text} K.O.!` : text });
+    if (ko) bump(2, 0);
+    onAction(kind === 'block' ? 'SHY_STICKER' : ko ? 'CUDDLE' : 'TAP');
+  };
+  const myPose = winner ? (winner === myId ? 'heal' : 'ko') : (poses[myId] ?? 'idle');
+  const theirPose = winner ? (winner === opponentId ? 'heal' : 'ko') : (poses[opponentId] ?? 'idle');
+  return <div className="space-y-3">
+    <Prompt label="Stickman Duel" text={winner ? (winner === myId ? 'K.O.! You win the duel (and a cuddle).' : 'K.O.! They win — demand a rematch.') : myTurn ? 'Your move, stick legend' : 'Their move…'} />
+    <div className="rounded-2xl border border-white/10 bg-gradient-to-b from-white/[0.06] to-transparent p-3">
+      <div className="mb-1 flex justify-between text-xs text-white/60"><span>You · {myHp} HP</span><span>{last}</span><span>Them · {theirHp} HP</span></div>
+      <div className="mb-2 flex gap-2">
+        <div className="h-3 flex-1 overflow-hidden rounded-full bg-white/10"><motion.div className="h-full bg-gradient-to-r from-[#FF4D67] to-[#FF9AD5]" animate={{ width: `${myHp}%` }} /></div>
+        <div className="h-3 flex-1 overflow-hidden rounded-full bg-white/10"><motion.div className="ml-auto h-full bg-gradient-to-l from-[#4DA6FF] to-[#7FFFD4]" animate={{ width: `${theirHp}%` }} /></div>
+      </div>
+      <motion.svg key={`${myPose}-${theirPose}-${turn ?? 'end'}`} viewBox="0 0 640 170" className="w-full" initial={{ x: theirPose === 'hurt' ? 6 : 0 }} animate={{ x: 0 }} transition={{ type: 'spring', stiffness: 260, damping: 12 }} aria-label="Stickman duel arena">
+        <line x1={20} y1={152} x2={620} y2={152} stroke="rgba(255,255,255,0.25)" strokeWidth={3} strokeLinecap="round" />
+        <g transform="translate(170 150)"><StickFigure pose={myPose} color="#FF8FAB" ko={myPose === 'ko'} /></g>
+        <g transform="translate(470 150)"><StickFigure pose={theirPose} color="#7FD4FF" flip ko={theirPose === 'ko'} /></g>
+        {winner && <text x={320} y={60} textAnchor="middle" fontSize={34} fontWeight={800} fill="#FFD93D">K.O.!</text>}
+      </motion.svg>
+    </div>
+    <div className="flex flex-wrap gap-2">
+      <SmallBtn tone="primary" onClick={() => act('punch')}>👊 Punch</SmallBtn>
+      <SmallBtn tone="primary" onClick={() => act('kick')}>🦵 Kick</SmallBtn>
+      <SmallBtn onClick={() => act('block')}>🛡️ Block</SmallBtn>
+      <SmallBtn onClick={() => act('heal')}>✚ Heal ({2 - (healsUsed[myId] ?? 0)} left)</SmallBtn>
+      <SmallBtn onClick={() => patch({ hp: { [myId]: 100, [opponentId]: 100 }, poses: {}, guard: {}, healsUsed: {}, turn: myId, winner: null, last: 'Back to full health. Fight!' })}>New duel</SmallBtn>
+    </div>
+  </div>;
+}
+
+type LoveCoupon = { id: string; title: string; detail: string; from: string; redeemedBy?: string; at: number };
+
+function LoveCoupons({ state, myId, patch, onAction }: any) {
+  const [title, setTitle] = useState('');
+  const [detail, setDetail] = useState('');
+  const coupons = (state.coupons as LoveCoupon[]) ?? [];
+  const create = () => {
+    if (!title.trim()) return;
+    patch({ coupons: [...coupons, { id: `${myId}-${Date.now()}`, title: title.trim(), detail: detail.trim(), from: myId, at: Date.now() }] });
+    setTitle(''); setDetail('');
+    onAction('HEART_EMOJI');
+  };
+  const redeem = (coupon: LoveCoupon) => {
+    patch({ coupons: coupons.map((c) => (c.id === coupon.id ? { ...c, redeemedBy: myId } : c)) });
+    onAction('CUDDLE');
+  };
+  return <div className="space-y-3">
+    <Prompt label="Love Coupons" text="Make little promises your partner can redeem anytime — a hug, breakfast in bed, picking the next movie. Gift one, redeem one." />
+    <div className="grid gap-3 sm:grid-cols-2">
+      <Field label="Coupon promise" value={title} onChange={setTitle} placeholder="e.g. One long hug, no letting go first" />
+      <Field label="Detail (optional)" value={detail} onChange={setDetail} placeholder="Redeemable at 2am, with snacks…" />
+    </div>
+    <SmallBtn tone="primary" onClick={create}>Gift this coupon 🎟️</SmallBtn>
+    <div className="grid gap-2 sm:grid-cols-2">
+      {coupons.slice().reverse().map((coupon) => (
+        <div key={coupon.id} className={`rounded-2xl border border-dashed p-3 ${coupon.redeemedBy ? 'border-white/15 bg-white/[0.03] opacity-60' : 'border-[#FF5CF0]/40 bg-[#FF5CF0]/10'}`}>
+          <p className="text-[10px] uppercase tracking-wider text-white/45">{coupon.from === myId ? 'For them, from you' : 'For you, from them'}</p>
+          <p className="mt-1 font-semibold text-pink-50">🎟️ {coupon.title}</p>
+          {coupon.detail && <p className="mt-0.5 text-xs text-white/60">{coupon.detail}</p>}
+          {coupon.redeemedBy ? <p className="mt-2 text-xs text-emerald-200/80">Redeemed {coupon.redeemedBy === myId ? 'by you' : 'by them'} ✓</p>
+            : coupon.from !== myId && <SmallBtn tone="primary" onClick={() => redeem(coupon)}>Redeem it</SmallBtn>}
+        </div>
+      ))}
+      {coupons.length === 0 && <p className="text-sm text-white/40">No coupons yet — gift the first one above.</p>}
+    </div>
   </div>;
 }
 
