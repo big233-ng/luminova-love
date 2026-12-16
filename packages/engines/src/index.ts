@@ -10,3 +10,6 @@ export * from './music';
 export * from './sync';
 export * from './sfx';
 export * from './events';
+export * from './affection-engine';
+export * from './trivia-engine';
+export * from './board-engine';

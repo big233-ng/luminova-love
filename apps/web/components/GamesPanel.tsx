@@ -3,6 +3,22 @@
 import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import type { GameState, InteractionAction } from '@luminova/types';
+import {
+  COUPLE_TRIVIA,
+  applyChessMove,
+  chessNotation,
+  chessStatus,
+  has2048Moves,
+  initialChessBoard,
+  legalChessMoves,
+  minefield,
+  neighborMineCount,
+  revealRegion,
+  slide2048,
+  spawn2048Tile,
+  type ChessBoard,
+  type SlideDirection,
+} from '@luminova/engines';
 
 type GameAction = 'tap' | 'reset' | 'patch';
 type GameDef = { id: string; emoji: string; name: string; mood: 'cozy' | 'flirty' | 'deep' | 'playful'; hint: string };
@@ -43,6 +59,9 @@ const CATALOG: GameDef[] = [
   { id: 'hangman', emoji: '🌿', name: 'Hangman Garden', mood: 'cozy', hint: 'One hides a word, the other grows or wilts the garden.' },
   { id: 'stickman-duel', emoji: '🥊', name: 'Stickman Duel', mood: 'playful', hint: 'Turn-based stickman battle: punch, kick, block or heal.' },
   { id: 'love-coupons', emoji: '🎟️', name: 'Love Coupons', mood: 'cozy', hint: 'Create sweet coupons for your partner to redeem.' },
+  { id: 'chess-duel', emoji: '♟️', name: 'Chess Duel', mood: 'deep', hint: 'Full chess for two — checkmate your love.' },
+  { id: 'duo-2048', emoji: '🔢', name: '2048 Duo', mood: 'playful', hint: 'Co-op sliding tiles — reach 2048 together.' },
+  { id: 'minesweeper', emoji: '💣', name: 'Minesweeper Duo', mood: 'playful', hint: 'Reveal safe cells together; hit a mine and it booms.' },
   { id: 'glow-sync', emoji: '✨', name: 'Glow Sync', mood: 'cozy', hint: 'Tap together to fill the shared glow.' },
   { id: 'heart-link', emoji: '💞', name: 'Heart Link', mood: 'cozy', hint: 'Send hearts and watch the love meter bloom.' },
   { id: 'tap-race', emoji: '⚡', name: 'Tiny Tap Race', mood: 'playful', hint: 'A harmless little race — first to twenty wins.' },
@@ -77,13 +96,7 @@ const GEO_ROUNDS = [
   { clue: 'A river through the city, trams, tulips in spring and cycling everywhere.', options: ['Copenhagen', 'Amsterdam', 'Vienna', 'Prague'], answer: 1, fact: 'Amsterdam — canals, bikes and tulips.' },
   { clue: 'The Seine, Haussmann rooftops, and the world’s most famous tower sparkling at night.', options: ['Rome', 'Paris', 'Madrid', 'Brussels'], answer: 1, fact: 'Paris — the Seine and the Eiffel Tower.' },
 ];
-const TRIVIA = [
-  { q: 'Which drink does your partner reach for first thing?', options: ['Coffee', 'Tea', 'Juice', 'Water'], a: 0 },
-  { q: 'What is their dream trip together?', options: ['Beach cabin', 'City food tour', 'Mountain road trip', 'Anywhere with you'], a: 3 },
-  { q: 'How do they prefer to be comforted after a hard day?', options: ['Quiet cuddle', 'Talk it out', 'Food + distraction', 'Space, then check back'], a: 0 },
-  { q: 'Which movie night snack wins?', options: ['Popcorn', 'Chocolate', 'Ice cream', 'Whatever you’re having'], a: 0 },
-  { q: 'What time are they most awake and sweet?', options: ['Early morning', 'Midnight', 'After food', 'Right now'], a: 1 },
-];
+const TRIVIA = COUPLE_TRIVIA;
 const PILLOW_ITEMS = ['Under the blankets together', 'Lights dimmed', 'Headphones on', 'Same movie or song queued', 'Snacks/drinks ready', 'Phones on Do Not Disturb', 'One shared-home idea agreed'];
 const ESCAPE_SYMBOLS = ['♡', '☾', '✿', '★', '☁', '✦'];
 export const PICTIONARY_PROMPTS = PICTIONARY;
@@ -167,6 +180,9 @@ export function GamesPanel({ game, myId, partnerId, selected, onSelect, onAction
           {selected === 'hangman' && <Hangman state={state} myId={myId} partnerId={partnerId} patch={patch} bump={bump} onAction={onAction} />}
           {selected === 'stickman-duel' && <StickmanDuel state={state} myId={myId} partnerId={partnerId} patch={patch} bump={bump} onAction={onAction} />}
           {selected === 'love-coupons' && <LoveCoupons state={state} myId={myId} patch={patch} onAction={onAction} />}
+          {selected === 'chess-duel' && <ChessDuel state={state} myId={myId} partnerId={partnerId} patch={patch} bump={bump} onAction={onAction} />}
+          {selected === 'duo-2048' && <Duo2048 state={state} myId={myId} patch={patch} bump={bump} onAction={onAction} />}
+          {selected === 'minesweeper' && <MinesweeperDuo state={state} myId={myId} partnerId={partnerId} patch={patch} bump={bump} onAction={onAction} />}
           {(selected === 'glow-sync' || selected === 'heart-link' || selected === 'tap-race') && <TapGame selected={selected} state={state} myId={myId} partnerId={partnerId} onGameAction={onGameAction} onAction={onAction} />}
         </div>
       </div>
@@ -1159,6 +1175,155 @@ function LoveCoupons({ state, myId, patch, onAction }: any) {
       ))}
       {coupons.length === 0 && <p className="text-sm text-white/40">No coupons yet — gift the first one above.</p>}
     </div>
+  </div>;
+}
+
+const CHESS_GLYPHS: Record<string, string> = { wP: '♙', wN: '♘', wB: '♗', wR: '♖', wQ: '♕', wK: '♔', bP: '♟', bN: '♞', bB: '♝', bR: '♜', bQ: '♛', bK: '♚' };
+
+function ChessDuel({ state, myId, partnerId, patch, bump, onAction }: any) {
+  const [selected, setSelected] = useState<number | null>(null);
+  const board = (state.board as ChessBoard | undefined) ?? initialChessBoard();
+  const starter = (state.starter as string | null) ?? null;
+  const turnUser = (state.turnUser as string | null) ?? starter;
+  const winner = (state.winner as string | null) ?? null;
+  const myColor = starter === myId ? 'w' : 'b';
+  const turnColor = turnUser === myId ? myColor : (myColor === 'w' ? 'b' : 'w');
+  const status = starter ? chessStatus(board, turnColor) : 'playing';
+  const legal = selected !== null && turnUser === myId && !winner ? legalChessMoves(board, selected) : [];
+  const clickCell = (idx: number) => {
+    if (!starter || winner || turnUser !== myId) return;
+    const code = board[idx];
+    if (selected !== null && legal.includes(idx)) {
+      const next = applyChessMove(board, selected, idx);
+      const oppColor = myColor === 'w' ? 'b' : 'w';
+      const nextStatus = chessStatus(next, oppColor);
+      const isMate = nextStatus === 'checkmate';
+      patch({
+        board: next,
+        turnUser: isMate ? null : (partnerId ?? myId),
+        winner: isMate ? myId : null,
+        lastMove: chessNotation(selected, idx),
+      });
+      if (isMate) bump(2, 0);
+      setSelected(null);
+      onAction(isMate ? 'CUDDLE' : 'TAP');
+      return;
+    }
+    if (code && code[0] === myColor) setSelected(idx);
+    else setSelected(null);
+  };
+  return <div className="space-y-3">
+    <Prompt label="Chess Duel" text={!starter ? 'Press New game — you play White ♙ and move first. Tap a piece, then a highlighted square.' : winner ? (winner === myId ? 'Checkmate! You win the duel ♛' : 'Checkmate — they win. Rematch?') : status === 'checkmate' ? 'Checkmate!' : status === 'stalemate' ? 'Stalemate — honours shared.' : turnUser === myId ? `Your move (${status === 'check' ? 'you are in check — defend your king!' : myColor === 'w' ? 'White' : 'Black'})` : 'Their move…'} />
+    <SmallBtn tone="primary" onClick={() => { patch({ board: initialChessBoard(), starter: myId, turnUser: myId, winner: null, scored: false, lastMove: '' }); setSelected(null); }}>New game</SmallBtn>
+    <div className="grid max-w-[420px] grid-cols-8 gap-0.5 rounded-2xl border border-white/10 bg-black/30 p-2">
+      {board.map((code, i) => {
+        const x = i % 8;
+        const y = Math.floor(i / 8);
+        const isTarget = legal.includes(i);
+        const isSel = selected === i;
+        return (
+          <button key={i} type="button" onClick={() => clickCell(i)} aria-label={`Square ${'abcdefgh'[x]}${8 - y}`} className={`grid aspect-square place-items-center rounded-md text-2xl leading-none transition sm:text-3xl ${isSel ? 'bg-[#FF5CF0]/40' : isTarget ? 'bg-emerald-300/25 hover:bg-emerald-300/40' : (x + y) % 2 ? 'bg-white/[0.07]' : 'bg-white/[0.02]'}`}>
+            {code ? <span className={code[0] === 'b' ? 'text-[#1c1426] drop-shadow-[0_0_2px_rgba(255,255,255,0.65)]' : 'text-[#FFF6FA]'}>{CHESS_GLYPHS[code]}</span> : isTarget ? <span className="text-emerald-200/70">·</span> : ''}
+          </button>
+        );
+      })}
+    </div>
+    <p className="text-xs text-white/45">{state.lastMove ? `Last move: ${String(state.lastMove)}` : 'White moves first.'} · Pawns auto-promote to queens. Castling/en-passant sit this dance out.</p>
+  </div>;
+}
+
+function Duo2048({ state, patch, bump, onAction }: any) {
+  const board = (state.board as number[] | undefined) ?? Array(16).fill(0);
+  const score = (state.score as number) ?? 0;
+  const started = (state.started as boolean) ?? false;
+  const over = started && !has2048Moves(board);
+  const won = board.some((v) => v >= 2048);
+  const tileClass = (v: number) => v === 0 ? 'bg-white/[0.04] text-transparent' : v <= 4 ? 'bg-[#FFE3EA] text-[#8E2F4A]' : v <= 32 ? 'bg-[#FFB3C2] text-[#8E2F4A]' : v <= 128 ? 'bg-[#FF8FAB] text-white' : v <= 512 ? 'bg-[#FF5CF0] text-white' : 'bg-[#7C3AED] text-white shadow-[0_0_18px_rgba(255,92,240,0.55)]';
+  const move = (dir: SlideDirection) => {
+    if (!started || over) return;
+    const result = slide2048(board, dir);
+    if (!result.moved) return;
+    const nextBoard = spawn2048Tile(result.board, Math.random);
+    const milestone = !won && nextBoard.some((v) => v >= 2048);
+    patch({ board: nextBoard, score: score + result.gained, started: true });
+    if (milestone) bump(2, 2);
+    onAction(milestone ? 'CUDDLE' : 'TAP');
+  };
+  const start = () => {
+    let b = Array(16).fill(0);
+    b = spawn2048Tile(b, Math.random);
+    b = spawn2048Tile(b, Math.random);
+    patch({ board: b, score: 0, started: true });
+    onAction('TAP');
+  };
+  return <div className="space-y-3">
+    <Prompt label="2048 Duo" text={!started ? 'Press New game, then slide together — either of you can move. Reach 2048 as a team!' : over ? `No moves left — team score ${score}. One more run?` : won ? `2048 reached together! 🎉 Keep going for a higher score (team ${score}).` : `Team score ${score} — slide with the arrows below`} />
+    <SmallBtn tone="primary" onClick={start}>New game</SmallBtn>
+    <div className="grid max-w-[340px] grid-cols-4 gap-2">
+      {board.map((v, i) => <div key={i} className={`grid aspect-square place-items-center rounded-xl text-xl font-extrabold ${tileClass(v)}`}>{v || '·'}</div>)}
+    </div>
+    <div className="flex flex-wrap gap-2">
+      <SmallBtn onClick={() => move('up')}>↑ Up</SmallBtn>
+      <SmallBtn onClick={() => move('left')}>← Left</SmallBtn>
+      <SmallBtn onClick={() => move('down')}>↓ Down</SmallBtn>
+      <SmallBtn onClick={() => move('right')}>Right →</SmallBtn>
+    </div>
+  </div>;
+}
+
+function MinesweeperDuo({ state, myId, partnerId, patch, bump, onAction }: any) {
+  const seed = (state.seed as number | null) ?? null;
+  const revealed = (state.revealed as number[]) ?? [];
+  const flags = (state.flags as number[]) ?? [];
+  const blownBy = (state.blownBy as string | null) ?? null;
+  const size = 8;
+  const mineCount = 10;
+  const mines = seed !== null ? minefield(seed, size, mineCount) : new Set<number>();
+  const won = seed !== null && revealed.length >= size * size - mineCount && !blownBy;
+  const reveal = (idx: number) => {
+    if (seed === null || blownBy || won || revealed.includes(idx) || flags.includes(idx)) return;
+    if (mines.has(idx)) {
+      patch({ blownBy: myId, revealed: [...revealed, idx] });
+      bump(0, 1);
+      onAction('LAUGH_EMOJI');
+      return;
+    }
+    const fresh = revealRegion(mines, size, idx).filter((c) => !revealed.includes(c));
+    const nextRevealed = [...revealed, ...fresh];
+    patch({ revealed: nextRevealed });
+    onAction(nextRevealed.length >= size * size - mineCount ? 'CUDDLE' : 'TAP');
+  };
+  const toggleFlag = (idx: number) => {
+    if (seed === null || blownBy || won || revealed.includes(idx)) return;
+    patch({ flags: flags.includes(idx) ? flags.filter((f) => f !== idx) : [...flags, idx] });
+  };
+  const numColor = (n: number) => ['text-white/30', 'text-[#7FD4FF]', 'text-emerald-300', 'text-[#FF8FAB]', 'text-violet-300', 'text-amber-300', 'text-pink-300', 'text-white', 'text-white'][n] ?? 'text-white';
+  return <div className="space-y-3">
+    <Prompt label="Minesweeper Duo" text={seed === null ? 'Press New game — 10 mines hide under this 8×8 heart. Numbers count neighbouring mines.' : blownBy ? (blownBy === myId ? 'BOOM — you found a mine! Point to them.' : 'They hit a mine — point to you!') : won ? 'Field cleared together — sharp minds, both of you 💗' : `Revealed ${revealed.length}/${size * size - mineCount} safe cells — take turns, tap a cell to reveal, 🚩 to flag`} />
+    <SmallBtn tone="primary" onClick={() => patch({ seed: Math.floor(Math.random() * 1000000), revealed: [], flags: [], blownBy: null, scored: false })}>New game</SmallBtn>
+    {seed !== null && (
+      <div className="grid max-w-[420px] grid-cols-8 gap-1">
+        {Array.from({ length: size * size }, (_, idx) => {
+          const isRevealed = revealed.includes(idx);
+          const isMine = mines.has(idx);
+          const count = neighborMineCount(mines, size, idx);
+          return (
+            <button
+              key={idx}
+              type="button"
+              disabled={isRevealed || Boolean(blownBy)}
+              onClick={() => reveal(idx)}
+              onContextMenu={(e) => { e.preventDefault(); toggleFlag(idx); }}
+              aria-label={`Cell ${idx + 1}`}
+              className={`grid aspect-square place-items-center rounded-lg border text-sm font-bold transition ${isRevealed ? (isMine ? 'border-[#FF4D67]/60 bg-[#FF4D67]/25' : 'border-white/10 bg-white/[0.06]') : 'border-white/15 bg-white/10 hover:bg-white/20'}`}
+            >
+              {isRevealed ? (isMine ? '💣' : count > 0 ? <span className={numColor(count)}>{count}</span> : '') : flags.includes(idx) ? '🚩' : '·'}
+            </button>
+          );
+        })}
+      </div>
+    )}
+    <p className="text-xs text-white/45">Right-click (or long-press) a cell to plant a flag. Clicking a mine ends the run.</p>
   </div>;
 }
 

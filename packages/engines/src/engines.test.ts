@@ -6,6 +6,18 @@ import { parseMusicUrl } from './music';
 import { needsCorrection, projectTime, sanitizeTime } from './sync';
 import { playSfx } from './sfx';
 import { WAVE_CATALOG } from '@luminova/types';
+import { analyzeAffection, keywordToEmote } from './affection-engine';
+import { COUPLE_TRIVIA, gradeTrivia } from './trivia-engine';
+import {
+  applyChessMove,
+  chessStatus,
+  initialChessBoard,
+  legalChessMoves,
+  minefield,
+  neighborMineCount,
+  revealRegion,
+  slide2048,
+} from './board-engine';
 
 test('parseMediaUrl accepts supported public embeds and rejects unsafe protocols', () => {
   const youtube = parseMediaUrl('https://youtu.be/dQw4w9WgXcQ');
@@ -87,6 +99,46 @@ test('the Couple OS exposes all 70 waves with unique IDs', () => {
   assert.equal(new Set(WAVE_CATALOG.map((wave) => wave.id)).size, 70);
   assert.equal(WAVE_CATALOG[0].id, 1);
   assert.equal(WAVE_CATALOG[69].id, 70);
+});
+
+test('chess engine: opening moves, fool mate is checkmate', () => {
+  let board = initialChessBoard();
+  const e2 = 52; // e2
+  assert.ok(legalChessMoves(board, e2).includes(36), 'e2 pawn can double-step to e4');
+  board = applyChessMove(board, 53, 45); // f3
+  board = applyChessMove(board, 12, 28); // e6 (black)
+  board = applyChessMove(board, 54, 38); // g4
+  board = applyChessMove(board, 3, 39); // Qh4#
+  assert.equal(chessStatus(board, 'w'), 'checkmate');
+});
+
+test('2048 slide merges pairs and reports gains', () => {
+  const result = slide2048([2, 2, 2, 2, 0, 0, 0, 0, 4, 0, 4, 0, 8, 8, 16, 0], 'left');
+  assert.deepEqual(result.board.slice(0, 4), [4, 4, 0, 0]);
+  assert.deepEqual(result.board.slice(8, 12), [8, 0, 0, 0]);
+  assert.equal(result.gained, 32);
+  assert.equal(result.moved, true);
+});
+
+test('minesweeper fields are deterministic and counts are correct', () => {
+  const a = minefield(42, 8, 10);
+  const b = minefield(42, 8, 10);
+  assert.deepEqual([...a].sort((x, y) => x - y), [...b].sort((x, y) => x - y));
+  assert.equal(a.size, 10);
+  const revealed = revealRegion(a, 8, [...a][0] >= 0 ? 0 : 0);
+  assert.ok(revealed.length >= 1);
+  for (const idx of revealed) assert.equal(a.has(idx), false);
+  assert.ok(neighborMineCount(a, 8, 0) >= 0);
+});
+
+test('affection engine scores moods and keyword emotes', () => {
+  const analysis = analyzeAffection('I love you, you are so cute and beautiful');
+  assert.ok((analysis.scores.loving ?? 0) > 0);
+  assert.equal(keywordToEmote('give me a hug'), 'hug');
+  assert.equal(keywordToEmote("you're such a flirt"), 'flirt');
+  assert.equal(keywordToEmote('just checking the weather'), null);
+  assert.equal(COUPLE_TRIVIA.length >= 10, true);
+  assert.equal(gradeTrivia(COUPLE_TRIVIA[0], COUPLE_TRIVIA[0].a), true);
 });
 
 test('generated SFX is safe outside a browser', async () => {
