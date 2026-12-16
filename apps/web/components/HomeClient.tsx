@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { GlassPanel, NeonButton } from '@luminova/ui';
 import { colors, gradients } from '@luminova/tokens';
@@ -447,6 +448,17 @@ export default function HomeClient() {
 
       {/* Keeps the layout stable on very short screens. */}
       <div className="h-4" />
+
+      <footer className="mt-6 flex flex-col items-center gap-2 border-t border-white/10 pt-5 text-center text-xs text-white/40">
+        <p>Made for two people who are tired of missing each other.</p>
+        <nav className="flex items-center gap-4" aria-label="Legal">
+          <Link href="/legal" className="text-white/55 underline-offset-4 transition hover:text-white hover:underline">
+            Privacy &amp; terms
+          </Link>
+          <span aria-hidden="true" className="text-white/20">·</span>
+          <span>Messages stay end-to-end encrypted</span>
+        </nav>
+      </footer>
     </main>
   );
 }
