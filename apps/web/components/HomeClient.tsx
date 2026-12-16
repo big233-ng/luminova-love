@@ -74,7 +74,10 @@ export default function HomeClient() {
   const [error, setError] = useState('');
   const [connected, setConnected] = useState(false);
   const [spaces, setSpaces] = useState<SavedRoom[]>([]);
-  const androidDownloadUrl = process.env.NEXT_PUBLIC_ANDROID_DOWNLOAD_URL;
+  // Default the Android download to the public GitHub releases page.
+  const androidDownloadUrl =
+    process.env.NEXT_PUBLIC_ANDROID_DOWNLOAD_URL ??
+    'https://github.com/big233-ng/luminova-love/releases/latest';
 
   useEffect(() => {
     const socket = getSocket();
@@ -400,14 +403,15 @@ export default function HomeClient() {
               </a>
             ) : (
               <div>
-                <span
-                  className="inline-flex cursor-not-allowed items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-2.5 text-sm text-white/50"
-                  aria-disabled="true"
-                  title="Set NEXT_PUBLIC_ANDROID_DOWNLOAD_URL after publishing an Android APK."
+                <Link
+                  className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-white/15"
+                  href="/download"
                 >
-                  Android download coming soon <span aria-hidden="true">↓</span>
-                </span>
-                <p className="mt-2 text-xs text-white/40">The install link appears here after an APK is published.</p>
+                  Get the Android app <span aria-hidden="true">↓</span>
+                </Link>
+                <p className="mt-2 text-xs text-white/40">
+                  Install as a PWA right now, or grab the APK from the download page once it is published.
+                </p>
               </div>
             )}
           </div>

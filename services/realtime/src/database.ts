@@ -87,6 +87,8 @@ const jsonDbAsync = {
     jsonDb.addBiometricSample(...args),
   addBillingCheckout: async (...args: Parameters<typeof jsonDb.addBillingCheckout>) =>
     jsonDb.addBillingCheckout(...args),
+  completeBillingCheckout: async (sessionId: string) =>
+    jsonDb.completeBillingCheckout(sessionId),
   addSubscription: async (record: PushSubscriptionRecord) => record,
   removeSubscription: async (_endpoint: string) => undefined,
   subscriptions: async (): Promise<PushSubscriptionRecord[]> => [],

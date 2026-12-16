@@ -24,6 +24,18 @@ body {
   font-family: 'Inter', system-ui, sans-serif;
 }
 
+html {
+  /* stop mobile browsers from inflating text sizes */
+  text-size-adjust: 100%;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  /* dvh tracks the dynamic viewport so the last content is not hidden
+     behind the Android gesture bar */
+  min-height: 100dvh;
+}
+
 body::before {
   content: '';
   position: fixed;
@@ -114,4 +126,33 @@ body::after {
 .scroll-thin::-webkit-scrollbar-thumb {
   background: rgba(255, 255, 255, 0.2);
   border-radius: 99px;
+}
+
+/* Android / touch ergonomics ------------------------------------------------ */
+* {
+  -webkit-tap-highlight-color: transparent;
+}
+html {
+  overscroll-behavior-y: none;
+}
+body {
+  /* honour cutouts and gesture bars on notched Android phones */
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+@media (pointer: coarse) {
+  /* 16px inputs stop Android Chrome from auto-zooming on focus */
+  .input,
+  textarea.input,
+  select.input {
+    font-size: 16px;
+  }
+  /* comfortable thumb-sized targets for the primary actions */
+  .btn-primary,
+  .btn-ghost {
+    min-height: 44px;
+  }
+  .input {
+    min-height: 44px;
+  }
 }

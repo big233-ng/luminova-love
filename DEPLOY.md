@@ -44,6 +44,31 @@ node apps/web/node_modules/next/dist/bin/next start -p 3000   # web (from apps/w
 - Room seats are reclaimed after `PRESENCE_TTL_MS`; a closed laptop no longer blocks a partner from rejoining.
 - PWA: the web app registers `public/sw.js`, serves `/manifest.webmanifest`, and supports Web Push (messages + calls).
   Push requires HTTPS (or localhost) and the VAPID keys above.
+  The realtime service also loads `services/realtime/.env` (process env always wins), so a local
+  `.env` with the VAPID keys is enough to run `npm run dev:server` without exporting variables manually.
+  The service worker re-subscribes automatically if the browser drops a push subscription
+  (`pushsubscriptionchange`), and notification taps focus the already-open room window.
 - WebRTC calls use public STUN servers; add a TURN server in `CallPanel.tsx` (`ICE_SERVERS`) if your users sit behind strict corporate NATs.
 - MediaPipe live face tracking and the Deezer/iTunes music search load from public CDNs at runtime - ensure your content-security policy allows `cdn.jsdelivr.net` and `storage.googleapis.com` if you set one.
 - Rotate the Supabase password that previously appeared in `.env.example` history before going public.
+
+## Billing webhooks
+- Create the endpoint in Stripe (Developers → Webhooks) pointing at `https://<realtime-host>/api/billing/webhook`
+  with the `checkout.session.completed` event, and set `STRIPE_WEBHOOK_SECRET`.
+- The route verifies the `stripe-signature` HMAC against the raw body and marks matching checkout
+  records complete (`db.completeBillingCheckout`); Prisma deployments use a batched `updateMany`.
+
+## Android app + download page
+- CI: `.github/workflows/android.yml` builds the Expo app for Android with EAS (`npx eas-cli build --platform android --profile preview --non-interactive`), requires the `EXPO_TOKEN` repo secret, and the run attaches the APK to GitHub Releases.
+- Web: `/download` always exists. It links the APK at `NEXT_PUBLIC_ANDROID_DOWNLOAD_URL` when that env is
+  set, otherwise it links the project's latest GitHub release, and documents PWA installation meanwhile.
+- The homepage also links the releases page, and a `beforeinstallprompt` banner offers the native install on
+  Android Chrome. iOS needs "Add to Home screen" instructions (see `/download`).
+- Mobile parity note: building and testing the React Native app locally needs the Android SDK/Java;
+  the workspace typecheck runs everywhere, the APK build runs in CI.
+
+## Publishing the repository
+- Data files (`services/realtime/data/*.json`, root `data/*.json`) and every `.env*` except the example
+  are git-ignored: room history, push subscriptions and invite tokens never get published.
+- After the first push, set the repo's visibility to public in GitHub settings (or `gh repo edit --visibility public`).
+

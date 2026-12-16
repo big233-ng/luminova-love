@@ -134,6 +134,17 @@ export function CharacterStage({
   const [show3d, setShow3d] = useState(true);
   const [liveFace, setLiveFace] = useState(false);
   const [liveFaceError, setLiveFaceError] = useState('');
+  const [avatarSize, setAvatarSize] = useState(118);
+
+  // Android phones get slightly smaller avatars so two of them plus the
+  // emote row never overflow a ~360px viewport.
+  useEffect(() => {
+    const query = window.matchMedia('(max-width: 640px)');
+    const apply = () => setAvatarSize(query.matches ? 92 : 118);
+    apply();
+    query.addEventListener('change', apply);
+    return () => query.removeEventListener('change', apply);
+  }, []);
 
   // A light heartbeat keeps cuddle expiry + "together" hints honest.
   useEffect(() => {
@@ -180,7 +191,7 @@ export function CharacterStage({
         }}
       />
 
-      <div className="relative flex items-center justify-center gap-6 sm:gap-12">
+      <div className="relative flex items-center justify-center gap-4 sm:gap-12">
         <motion.div
           className="absolute inset-y-1/2 left-[26%] right-[26%] h-px"
           style={{ background: `linear-gradient(90deg, ${emotionColors.love}, ${emotionColors.longing})` }}
@@ -214,12 +225,12 @@ export function CharacterStage({
                   emote={state.emote ?? undefined}
                   intensity={intensity}
                   online={slot.online}
-                  size={118}
                   label={slot.name}
                   liveFace={liveFace && slot.id === 'me'}
                   onLiveFaceError={slot.id === 'me' ? setLiveFaceError : undefined}
                   liveWeights={slot.id === 'partner' ? (partnerLiveWeights ?? null) : null}
                   onLiveWeights={slot.id === 'me' ? onLiveFaceWeights : undefined}
+                  size={avatarSize}
                 />
               ) : (
                 <CharacterView
@@ -231,7 +242,7 @@ export function CharacterStage({
                   emote={state.emote ?? undefined}
                   emoteDuration={state.emoteDuration}
                   online={slot.online}
-                  size={118}
+                  size={avatarSize}
                   label={slot.name}
                 />
               )}
@@ -301,7 +312,7 @@ export function CharacterStage({
               whileHover={{ scale: 1.15, rotate: -3 }}
               whileTap={{ scale: 0.9 }}
               onClick={() => onEmote(emote.id)}
-              className="grid h-9 w-9 place-items-center rounded-full border border-white/15 bg-white/10 text-lg transition hover:bg-white/20"
+              className="grid h-10 w-10 place-items-center rounded-full border border-white/15 bg-white/10 text-lg transition hover:bg-white/20 sm:h-9 sm:w-9"
               aria-label={`${emote.label} emote`}
               title={emote.label}
             >

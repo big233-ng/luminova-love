@@ -19,5 +19,5 @@
       "@luminova/ui": ["./packages/ui/src/index.ts"]
     }
   },
-  "exclude": ["node_modules", "apps/web/.next", "apps/mobile/node_modules"]
+  "exclude": ["node_modules", "apps/web/.next", "apps/mobile", "apps/mobile/node_modules"]
 }

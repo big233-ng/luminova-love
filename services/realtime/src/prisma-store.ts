@@ -817,6 +817,14 @@ export const prismaDb = {
     return toBilling(row);
   },
 
+  async completeBillingCheckout(sessionId: string): Promise<number> {
+    const result = await prisma.billingCheckout.updateMany({
+      where: { sessionId, status: { not: 'complete' } },
+      data: { status: 'complete' },
+    });
+    return result.count;
+  },
+
   async addSubscription(record: PushSubscriptionRecord): Promise<PushSubscriptionRecord> {
     const row = await prisma.pushSubscription.upsert({
       where: { endpoint: record.endpoint },

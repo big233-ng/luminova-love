@@ -1,0 +1,41 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install workspaces
+        run: npm install
+
+      - name: Shared typecheck (server, web, mobile, packages)
+        run: npm run typecheck
+
+      - name: Engine + game tests
+        run: npm test
+
+      - name: Realtime typecheck + Prisma schema validation
+        run: npm run test:server
+        env:
+          # Prisma validate resolves env() references; placeholders are enough.
+          DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci
+          DIRECT_URL: postgresql://ci:ci@127.0.0.1:5432/ci
+
+      - name: Mobile workspace typecheck
+        run: npm run typecheck -w @luminova/mobile
+
+      - name: Web production build
+        run: npm run test:web
+        env:
+          NEXT_IGNORE_INCORRECT_LOCKFILE: '1'

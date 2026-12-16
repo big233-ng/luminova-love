@@ -236,7 +236,6 @@ function buildRig(character: Character): Rig {
     emissive: new THREE.Color(shade(skin, -6)), emissiveIntensity: 0.16,
   });
   const hairMat = mat(hairColor, 0.82);
-  const hairLightMat = mat(shade(hairColor, 30), 0.55);
   const outfitMat = mat(outfitColor, 0.78);
   const pantsMat = mat(outfit === 'dress' ? skin : shade(outfitColor, -36), 0.75);
   const shoeMat = mat(shoeColor, 0.42);
@@ -254,69 +253,80 @@ function buildRig(character: Character): Rig {
   root.add(groundShadow);
 
   for (const side of [-1, 1]) {
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.068, 0.42, 14), pantsMat);
-    leg.position.set(side * 0.13, 0.42, 0);
+    // Rounded capsule legs, chibi proportions.
+    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.34, 6, 12), pantsMat);
+    leg.position.set(side * 0.14 * widthScale, 0.26, 0);
     body.add(leg);
-    const shoe = new THREE.Mesh(new THREE.SphereGeometry(0.09, 18, 12), shoeMat);
-    shoe.scale.set(1, 0.5, 1.7);
-    shoe.position.set(side * 0.13, 0.07, 0.05);
+    const shoe = new THREE.Mesh(new THREE.SphereGeometry(0.1, 18, 12), shoeMat);
+    shoe.scale.set(1, 0.5, 1.8);
+    shoe.position.set(side * 0.14 * widthScale, 0.1, 0.06);
     body.add(shoe);
   }
 
-  let torso: THREE.Mesh;
+  // Rounded torso: broad shoulders, soft waist, chest (lathe profile).
+  const torsoProfile: Array<[number, number]> = [
+    [0.3, 0.45], [0.34, 0.58], [0.33, 0.78], [0.27, 0.95], [0.25, 1.02], [0.17, 1.08],
+  ];
+  const torso = new THREE.Mesh(
+    new THREE.LatheGeometry(torsoProfile.map(([r, y]) => new THREE.Vector2(r * widthScale, y)), 28),
+    outfitMat,
+  );
+  body.add(torso);
   if (outfit === 'dress') {
-    torso = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.27, 0.34, 24), outfitMat);
-    torso.position.set(0, 1.1, 0);
-    const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.46, 0.44, 24), outfitMat);
-    skirt.position.set(0, 0.8, 0);
-    body.add(torso, skirt);
+    const skirtGeo = new THREE.LatheGeometry([
+      [0.28, 0.5], [0.4, 0.72], [0.46, 0.98],
+    ].map(([r, y]) => new THREE.Vector2(r, y)), 24);
+    const skirt = new THREE.Mesh(skirtGeo, outfitMat);
+    body.add(skirt);
   } else {
-    torso = new THREE.Mesh(new THREE.CylinderGeometry(0.25 * widthScale, 0.3 * widthScale, 0.56, 24), outfitMat);
-    torso.position.set(0, 0.98, 0);
-    body.add(torso);
     if (outfit === 'boss-suit' || outfit === 'shirt' || character.accessory === 'tie') {
       const shirt = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.3, 0.03), mat('#FFF8FB', 0.7));
-      shirt.position.set(0, 1.06, 0.25);
+      shirt.position.set(0, 0.95, 0.25);
       shirt.rotation.x = -0.12;
       body.add(shirt);
     }
     if (outfit === 'boss-suit' || character.accessory === 'tie') {
       const tie = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.012, 0.24, 10), mat('#FF4D67', 0.5));
-      tie.position.set(0, 1.0, 0.28);
+      tie.position.set(0, 0.92, 0.28);
       tie.scale.z = 0.45;
       const knot = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), mat('#FF4D67', 0.5));
-      knot.position.set(0, 1.14, 0.27);
+      knot.position.set(0, 1.06, 0.27);
       body.add(tie, knot);
     }
   }
+  // Neck: soft column joining torso and head.
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.16 * widthScale, 0.13 * widthScale, 0.45, 14), skinMat);
+  neck.position.set(0, 1.28, 0);
+  body.add(neck);
 
   const makeArm = (side: 1 | -1) => {
     const group = new THREE.Group();
-    group.position.set(side * 0.3 * widthScale, 1.2, 0);
+    // Shoulder sits on top of the torso.
+    group.position.set(side * 0.3 * widthScale, 1.02, 0);
     const sleeveMat = outfit === 'dress' ? skinMat : outfitMat;
-    const shoulderCap = new THREE.Mesh(new THREE.SphereGeometry(0.095, 16, 12), sleeveMat);
-    const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.082, 0.062, 0.2, 14), sleeveMat);
-    upper.position.y = -0.11;
+    const shoulderCap = new THREE.Mesh(new THREE.SphereGeometry(0.1, 16, 12), sleeveMat);
+    shoulderCap.position.y = 0;
+    const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.2, 6, 12), sleeveMat);
+    upper.position.y = -0.16;
     const elbow = new THREE.Group();
-    elbow.position.y = -0.21;
-    elbow.rotation.x = -0.28;
-    const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.046, 0.17, 14), outfit === 'dress' ? skinMat : sleeveMat);
-    forearm.position.y = -0.08;
+    elbow.position.y = -0.3;
+    const forearm = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.16, 6, 12), outfit === 'dress' ? skinMat : sleeveMat);
+    forearm.position.y = -0.12;
     const hand = new THREE.Group();
-    hand.position.y = -0.19;
-    const palm = new THREE.Mesh(new THREE.SphereGeometry(0.062, 14, 10), skinMat);
-    palm.scale.set(1, 0.85, 1);
+    hand.position.y = -0.3;
+    const palm = new THREE.Mesh(new THREE.SphereGeometry(0.07, 14, 10), skinMat);
+    palm.scale.set(1, 0.9, 1);
     hand.add(palm);
     for (let f = -1; f <= 1; f++) {
-      const finger = new THREE.Mesh(new THREE.CapsuleGeometry(0.016, 0.035, 4, 8), skinMat);
-      finger.position.set(f * 0.032, -0.055, 0.012);
+      const finger = new THREE.Mesh(new THREE.CapsuleGeometry(0.014, 0.03, 4, 8), skinMat);
+      finger.position.set(f * 0.032, -0.05, 0.012);
       finger.rotation.x = 0.5;
       finger.rotation.z = f * 0.18;
       hand.add(finger);
     }
     elbow.add(forearm, hand);
     group.add(shoulderCap, upper, elbow);
-    group.rotation.z = side * 0.18;
+    group.rotation.z = side * 0.15;
     body.add(group);
     return group;
   };
@@ -324,7 +334,8 @@ function buildRig(character: Character): Rig {
   const armR = makeArm(1);
 
   const headGroup = new THREE.Group();
-  headGroup.position.set(0, headY - headR * 0.85, 0);
+  // Chin sits just above the neck so the neck reads between torso and head.
+  headGroup.position.set(0, 1.36, 0);
   body.add(headGroup);
   const hy = headR * 0.85;
 
@@ -406,9 +417,10 @@ function buildRig(character: Character): Rig {
 
   const browMat = mat(shade(hairColor, -14), 0.55);
   const makeBrow = (side: 1 | -1) => {
-    const brow = new THREE.Mesh(new THREE.CapsuleGeometry(headR * 0.028, headR * 0.24, 4, 10), browMat);
-    brow.rotation.z = Math.PI / 2 + side * 0.1;
-    brow.position.set(side * headR * 0.37, hy + headR * 0.44, headR * 0.8);
+    // Soft vertical brow arcs sitting just above each eye.
+    const brow = new THREE.Mesh(new THREE.CapsuleGeometry(headR * 0.03, headR * 0.2, 4, 10), browMat);
+    brow.rotation.z = 0;
+    brow.position.set(side * headR * 0.37, hy + headR * 0.5, headR * 0.82);
     headGroup.add(brow);
     return brow;
   };
@@ -456,12 +468,12 @@ function buildRig(character: Character): Rig {
   mouthTeeth.visible = false;
   mouthTongue.visible = false;
 
-  // Hair: shaped cap + groomed strands + scalloped hairline
+  // Hair: soft dome + groomed bangs + side locks (no hard cap rim, no blob fringe).
   const hairGroup = new THREE.Group();
   headGroup.add(hairGroup);
-  const cap = (thetaLength: number, tilt = -0.3, yOff = 0.03) => {
+  const cap = (thetaLength: number, tilt = -0.35, yOff = 0.04) => {
     const capMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(headR * 1.1, 36, 22, 0, Math.PI * 2, 0, thetaLength),
+      new THREE.SphereGeometry(headR * 1.05, 36, 22, 0, Math.PI * 2, 0, thetaLength),
       hairMat,
     );
     capMesh.position.y = hy + yOff;
@@ -472,34 +484,34 @@ function buildRig(character: Character): Rig {
   };
   switch (hairStyle) {
     case 'bun': {
-      cap(1.55);
+      cap(1.5);
       const bun = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.3, 18, 14), hairMat);
-      bun.position.set(0, hy + headR * 0.98, -headR * 0.25);
+      bun.position.set(0, hy + headR * 1.0, -headR * 0.2);
       hairGroup.add(bun);
       break;
     }
     case 'ponytail': {
-      cap(1.6);
-      const tail = new THREE.Mesh(new THREE.CapsuleGeometry(headR * 0.13, headR * 0.7, 6, 12), hairMat);
-      tail.position.set(0, hy + headR * 0.35, -headR * 0.95);
-      tail.rotation.x = 0.55;
+      cap(1.55);
+      const tail = new THREE.Mesh(new THREE.CapsuleGeometry(headR * 0.13, headR * 0.65, 6, 12), hairMat);
+      tail.position.set(0, hy + headR * 0.3, -headR * 0.95);
+      tail.rotation.x = 0.5;
       hairGroup.add(tail);
       break;
     }
     case 'braids': {
-      cap(1.7);
+      cap(1.6);
       for (const side of [-1, 1]) {
-        const braid = new THREE.Mesh(new THREE.CapsuleGeometry(headR * 0.11, headR * 0.75, 6, 12), hairMat);
-        braid.position.set(side * headR * 0.82, hy - headR * 0.1, headR * 0.25);
+        const braid = new THREE.Mesh(new THREE.CapsuleGeometry(headR * 0.11, headR * 0.6, 6, 12), hairMat);
+        braid.position.set(side * headR * 0.8, hy - headR * 0.1, headR * 0.25);
         braid.rotation.z = side * -0.14;
         hairGroup.add(braid);
       }
       break;
     }
     case 'curly': {
-      cap(1.9, -0.2, 0.06);
-      for (let i = 0; i < 11; i++) {
-        const angle = (i / 11) * Math.PI * 2;
+      cap(1.7, -0.2, 0.06);
+      for (let i = 0; i < 9; i++) {
+        const angle = (i / 9) * Math.PI * 2;
         const puff = new THREE.Mesh(new THREE.SphereGeometry(headR * (0.2 + (i % 3) * 0.03), 14, 10), hairMat);
         puff.position.set(Math.cos(angle) * headR * 0.72, hy + headR * (0.62 + (i % 2) * 0.22), Math.sin(angle) * headR * 0.72 - headR * 0.1);
         hairGroup.add(puff);
@@ -507,44 +519,35 @@ function buildRig(character: Character): Rig {
       break;
     }
     case 'bob': {
-      const bob = cap(2.15, -0.18, -0.02);
+      const bob = cap(1.9, -0.18, -0.02);
       bob.scale.set(1.04, 1.12, 1.04);
       break;
     }
     case 'pixie': case 'short': case 'side-part': {
-      const m = cap(hairStyle === 'side-part' ? 1.5 : 1.35, -0.42, 0.04);
+      const m = cap(hairStyle === 'side-part' ? 1.4 : 1.3, -0.42, 0.04);
       if (hairStyle === 'side-part') m.rotation.z = 0.16;
       break;
     }
     default: {
-      cap(2.0, -0.22, 0.02);
-      for (const side of [-1, 1]) {
-        const lock = new THREE.Mesh(new THREE.CapsuleGeometry(headR * 0.14, headR * 0.55, 6, 12), hairMat);
-        lock.position.set(side * headR * 0.88, hy - headR * 0.25, headR * 0.3);
-        lock.rotation.z = side * -0.1;
-        hairGroup.add(lock);
-      }
+      cap(1.7, -0.25, 0.02);
     }
   }
-  // Groomed strand tubes sweeping front-to-back over the crown
-  for (let i = -3; i <= 3; i++) {
-    const x = i * headR * 0.16;
-    const curve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(x, hy + headR * 0.52, headR * 0.82),
-      new THREE.Vector3(x * 0.7, hy + headR * 0.98, headR * 0.25),
-      new THREE.Vector3(x * 0.85, hy + headR * 0.55, -headR * 0.78),
-    ]);
-    const strand = new THREE.Mesh(new THREE.TubeGeometry(curve, 14, headR * 0.032, 6), hairLightMat);
-    hairGroup.add(strand);
+  // Bangs: soft fringe across the forehead.
+  for (let i = -2; i <= 2; i++) {
+    const x = i * headR * 0.26;
+    const bang = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.3, 16, 12), hairMat);
+    bang.scale.set(1, 0.72, 0.45);
+    bang.position.set(x, hy + headR * 0.18, headR * 0.78);
+    hairGroup.add(bang);
   }
-  // Scalloped hairline (widow's-peak friendly edge instead of a hard cap line)
-  for (let i = 0; i < 7; i++) {
-    const a = -0.95 + (i / 6) * 1.9;
-    const scallop = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.09, 12, 8), hairMat);
-    scallop.scale.set(1, 0.7, 1);
-    scallop.position.set(Math.sin(a) * headR * 0.88, hy + headR * (0.5 + Math.cos(a) * 0.14), Math.cos(a) * headR * 0.78);
-    hairGroup.add(scallop);
+  // Side locks framing the face.
+  for (const side of [-1, 1]) {
+    const lock = new THREE.Mesh(new THREE.CapsuleGeometry(headR * 0.13, headR * 0.5, 6, 12), hairMat);
+    lock.position.set(side * headR * 0.85, hy - headR * 0.1, headR * 0.3);
+    lock.rotation.z = side * -0.12;
+    hairGroup.add(lock);
   }
+  // (Strand tubes and the scallop ring were replaced by groomed bangs + side locks above.)
 
   const accessory = character.accessory ?? 'none';
   if (accessory === 'glasses') {
@@ -688,9 +691,9 @@ export function Avatar3D({
     const container = containerRef.current;
     if (!container) return;
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(32, 0.78, 0.1, 50);
-    camera.position.set(0, 1.3, 3.9);
-    camera.lookAt(0, 1.05, 0);
+    const camera = new THREE.PerspectiveCamera(30, 0.78, 0.1, 50);
+    camera.position.set(0, 1.35, 4.6);
+    camera.lookAt(0, 1.15, 0);
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -855,7 +858,7 @@ export function Avatar3D({
         rig.root.scale.set(base * (1 + sq * 0.6), base * (1 - sq), base * (1 + sq * 0.6));
         rig.root.position.y = weights.bounce;
         rig.root.position.x = weights.shake;
-        rig.root.rotation.z = Math.sin(t * 0.7) * 0.012;
+        rig.root.rotation.z = Math.sin(t * 0.7) * 0.012 + Math.sin(t * 0.45) * 0.008;
 
         const px = pointerRef.current.x;
         const py = pointerRef.current.y;

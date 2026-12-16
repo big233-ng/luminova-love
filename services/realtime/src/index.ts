@@ -1,3 +1,4 @@
+import './env';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import cors from 'cors';
@@ -35,7 +36,11 @@ import {
   webPushPublicKey,
 } from './push';
 import { askCompanion, CompanionProviderError } from './ai';
-import { BillingProviderError, createStripeCheckout } from './billing';
+import {
+  BillingProviderError,
+  createStripeCheckout,
+  verifyStripeSignature,
+} from './billing';
 
 const PORT = Number(process.env.PORT ?? 4000);
 const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN ?? 'http://localhost:3000';
@@ -62,7 +67,13 @@ const AMBIENT_INTERACTIONS = new Set<InteractionAction>([
 
 const app = express();
 app.use(cors({ origin: CLIENT_ORIGIN }));
-app.use(express.json({ limit: '1mb' }));
+// Keep the raw bytes around so Stripe webhook signatures can be verified.
+app.use(express.json({
+  limit: '1mb',
+  verify: (req: express.Request, _res: express.Response, buffer: Buffer) => {
+    (req as express.Request & { rawBody?: Buffer }).rawBody = Buffer.from(buffer);
+  },
+}));
 
 const httpServer = createServer(app);
 const io = new Server(httpServer, {
@@ -146,6 +157,36 @@ app.post('/api/billing/checkout', async (req, res) => {
       ? error.message
       : 'Billing provider request failed.';
     res.status(error instanceof BillingProviderError ? 503 : 502).json({ error: message });
+  }
+});
+
+app.post('/api/billing/webhook', async (req, res) => {
+  const raw = (req as express.Request & { rawBody?: Buffer }).rawBody;
+  const signature = req.header('stripe-signature') ?? '';
+  const secret = process.env.STRIPE_WEBHOOK_SECRET;
+  if (!secret) {
+    res.status(503).json({ error: 'Billing webhooks are not configured. Set STRIPE_WEBHOOK_SECRET.' });
+    return;
+  }
+  if (!raw) {
+    res.status(400).json({ error: 'Raw webhook body missing.' });
+    return;
+  }
+  try {
+    const event = verifyStripeSignature(raw, signature, secret);
+    if (event.type === 'checkout.session.completed') {
+      const sessionId = event.data?.object?.id ?? '';
+      if (sessionId) {
+        const updated = await db.completeBillingCheckout(sessionId);
+        if (updated) console.log(`[billing] completed ${updated} checkout(s) for ${sessionId}`);
+      }
+    }
+    res.json({ received: true });
+  } catch (error) {
+    const message = error instanceof BillingProviderError
+      ? error.message
+      : 'Webhook could not be processed.';
+    res.status(400).json({ error: message });
   }
 });
 
@@ -574,9 +615,20 @@ io.on('connection', (socket) => {
             };
           })
           .filter((item): item is MovieQueueItem => Boolean(item));
+        const previousQueue = await db.queue(room.id);
+        const previousIds = new Set(previousQueue.map((item) => item.id));
+        const added = items.filter((item) => !previousIds.has(item.id));
         await db.setQueue(room.id, items);
         ack?.({ ok: true, queue: items });
         io.to(room.id).emit(Events.QUEUE_STATE, { queue: items, updatedBy: user.id });
+        if (added.length > 0) {
+          void notifyAll({
+            title: `${user.name} added to your watch queue`,
+            body: `“${added[0].title}” is ready to watch together`,
+            url: `/room/${room.code}?token=${room.inviteToken}`,
+            tag: 'queue',
+          });
+        }
       } catch (error) {
         ack?.({ ok: false, error: 'Failed to update the watch queue.' });
         console.error('[queue:update] Error:', error);
@@ -677,7 +729,16 @@ io.on('connection', (socket) => {
         };
         ack?.({ ok: true, update });
         io.to(room.id).emit(Events.CHARACTER_UPDATE, update);
-        if (entry) io.to(room.id).emit(Events.TIMELINE_NEW, entry);
+        if (entry) {
+          io.to(room.id).emit(Events.TIMELINE_NEW, entry);
+          // Push keeps the offline partner in the loop for what the other "did".
+          void notifyAll({
+            title: `${user.name} ${emote ? `sent ${emote}` : 'did something'}`,
+            body: entry.label,
+            url: `/room/${room.code}?token=${room.inviteToken}`,
+            tag: 'room',
+          });
+        }
       } catch (error) {
         ack?.({ ok: false, error: 'Failed to process interaction.' });
         console.error('[interaction:trigger] Error:', error);
@@ -832,6 +893,12 @@ io.on('connection', (socket) => {
         userId: user.id,
         emoji,
         at: Date.now(),
+      });
+      void notifyAll({
+        title: `${user.name} reacted ${emoji}`,
+        body: messageId ? 'They reacted to your message 💞' : `A floating ${emoji} crossed your room`,
+        url: `/room/${room.code}?token=${room.inviteToken}`,
+        tag: 'reaction',
       });
       ack?.({ ok: true });
     } catch (error) {

@@ -452,6 +452,20 @@ export const db = {
     persist();
     return record;
   },
+  /** Marks every pending checkout for a Stripe session as complete. */
+  completeBillingCheckout(sessionId: string): number {
+    let updated = 0;
+    for (const list of Object.values(data.billingCheckouts)) {
+      for (const record of list) {
+        if (record.sessionId === sessionId && record.status !== 'complete') {
+          record.status = 'complete';
+          updated += 1;
+        }
+      }
+    }
+    if (updated) persist();
+    return updated;
+  },
 };
 
 export function flushPersistence(): void {
