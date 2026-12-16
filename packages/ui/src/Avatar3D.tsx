@@ -77,7 +77,13 @@ interface Rig {
   cheekMatL: THREE.MeshStandardMaterial;
   cheekMatR: THREE.MeshStandardMaterial;
   hearts: THREE.Sprite[];
+  sparkles: THREE.Sprite[];
+  tears: THREE.Sprite[];
+  steam: THREE.Sprite[];
+  notes: THREE.Sprite[];
   headY: number;
+  headR: number;
+  baseScale: number;
 }
 
 function shadowTexture(): THREE.Texture {
@@ -109,6 +115,98 @@ function heartTexture(): THREE.Texture {
   }
   const tex = new THREE.CanvasTexture(canvas);
   return tex;
+}
+
+/** Four-point star with a soft glow — used for sparkle bursts. */
+function sparkleTexture(): THREE.Texture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const glow = ctx.createRadialGradient(64, 64, 2, 64, 64, 62);
+    glow.addColorStop(0, 'rgba(255,255,255,0.95)');
+    glow.addColorStop(0.35, 'rgba(255,214,238,0.55)');
+    glow.addColorStop(1, 'rgba(255,150,205,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, 128, 128);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const angle = (i / 8) * Math.PI * 2;
+      const radius = i % 2 === 0 ? 56 : 12;
+      const x = 64 + Math.cos(angle) * radius;
+      const y = 64 + Math.sin(angle) * radius;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.fill();
+  }
+  return new THREE.CanvasTexture(canvas);
+}
+
+/** Teardrop with a highlight, for cry / pout. */
+function tearTexture(): THREE.Texture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const grad = ctx.createLinearGradient(0, 8, 0, 120);
+    grad.addColorStop(0, '#EAF7FF');
+    grad.addColorStop(0.55, '#9BD8FF');
+    grad.addColorStop(1, '#5BB0E8');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(64, 8);
+    ctx.bezierCurveTo(104, 58, 108, 98, 64, 120);
+    ctx.bezierCurveTo(20, 98, 24, 58, 64, 8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.beginPath();
+    ctx.ellipse(50, 74, 9, 16, -0.35, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  return new THREE.CanvasTexture(canvas);
+}
+
+/** Soft round puff for frustrated/steamy pouts. */
+function steamTexture(): THREE.Texture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const grad = ctx.createRadialGradient(64, 64, 4, 64, 64, 60);
+    grad.addColorStop(0, 'rgba(255,255,255,0.9)');
+    grad.addColorStop(0.55, 'rgba(255,255,255,0.4)');
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(64, 64, 60, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  return new THREE.CanvasTexture(canvas);
+}
+
+/** Music note for cheer / dance. */
+function noteTexture(): THREE.Texture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.font = 'bold 92px serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#FFD7EC';
+    ctx.shadowColor = 'rgba(255,110,190,0.9)';
+    ctx.shadowBlur = 14;
+    ctx.fillText('♪', 64, 68);
+  }
+  return new THREE.CanvasTexture(canvas);
 }
 
 function buildRig(character: Character): Rig {
@@ -258,39 +356,48 @@ function buildRig(character: Character): Rig {
   }
 
   // Soft embedded blush (subsurface fake: translucent, slightly proud of the surface)
-  const cheekMatL = new THREE.MeshPhysicalMaterial({ color: '#FF9EB0', roughness: 0.8, transparent: true, opacity: 0.38, sheen: 0.6, sheenColor: new THREE.Color('#FFB3C2') });
+  const cheekMatL = new THREE.MeshPhysicalMaterial({ color: '#FF9EB0', roughness: 0.8, transparent: true, opacity: 0.34, sheen: 0.6, sheenColor: new THREE.Color('#FFB3C2') });
   const cheekMatR = cheekMatL.clone();
   for (const [side, cheekMat] of [[-1, cheekMatL], [1, cheekMatR]] as const) {
-    const cheek = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.24, 18, 12), cheekMat);
-    cheek.scale.set(1, 0.75, 0.45);
-    cheek.position.set(side * headR * 0.5, hy - headR * 0.2, headR * 0.68);
+    const cheek = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.26, 20, 14), cheekMat);
+    cheek.scale.set(1, 0.72, 0.42);
+    cheek.position.set(side * headR * 0.5, hy - headR * 0.21, headR * 0.68);
     headGroup.add(cheek);
   }
 
-  // Oversized glossy eyes with lids + lashes (~28% of face width each)
+  // Oversized glossy eyes with lids + lashes (~31% of face width each)
   const makeEye = (side: 1 | -1) => {
     const group = new THREE.Group();
-    group.position.set(side * headR * 0.37, hy + headR * 0.1, headR * 0.82);
-    const white = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.28, 24, 16), mat('#FFF8FB', 0.18));
-    white.scale.set(1, 1.22, 0.55);
-    const irisMat = new THREE.MeshPhysicalMaterial({ color: eyeColor, roughness: 0.22, clearcoat: 0.8, clearcoatRoughness: 0.25 });
-    const iris = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.145, 20, 14), irisMat);
-    iris.position.z = headR * 0.15;
-    const pupil = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.07, 16, 12), mat('#1d0f18', 0.2));
-    pupil.position.z = headR * 0.24;
-    const glint = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.035, 10, 8), mat('#FFFFFF', 0.15, { emissive: new THREE.Color('#FFFFFF'), emissiveIntensity: 0.9 }));
-    glint.position.set(-headR * 0.05, headR * 0.06, headR * 0.24);
-    const glint2 = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.018, 8, 6), mat('#FFFFFF', 0.15, { emissive: new THREE.Color('#FFFFFF'), emissiveIntensity: 0.6 }));
-    glint2.position.set(headR * 0.045, -headR * 0.04, headR * 0.23);
-    const lid = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.29, 20, 12, 0, Math.PI * 2, 0, 1.15), skinMat);
-    lid.scale.set(1, 1.22, 0.58);
-    lid.position.set(0, headR * 0.02, headR * 0.015);
+    group.position.set(side * headR * 0.37, hy + headR * 0.11, headR * 0.82);
+    // Flattened eyeball so the iris can sit proud of it like a printed lens.
+    const white = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.28, 26, 18), mat('#FFF9FC', 0.14));
+    white.scale.set(1, 1.18, 0.5);
+    const irisMat = new THREE.MeshPhysicalMaterial({ color: eyeColor, roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.18 });
+    const iris = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.17, 22, 16), irisMat);
+    iris.scale.set(1, 1, 0.5);
+    iris.position.z = headR * 0.13;
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.08, 16, 12), mat('#1d0f18', 0.15));
+    pupil.scale.set(1, 1, 0.3);
+    pupil.position.z = headR * 0.165;
+    // Big primary catchlight plus two smaller glints = the classic "doll eye" shine.
+    const glint = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.05, 12, 10), mat('#FFFFFF', 0.1, { emissive: new THREE.Color('#FFFFFF'), emissiveIntensity: 1.1 }));
+    glint.scale.set(1, 1.15, 0.25);
+    glint.position.set(-headR * 0.055, headR * 0.07, headR * 0.192);
+    const glint2 = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.025, 10, 8), mat('#FFFFFF', 0.1, { emissive: new THREE.Color('#FFFFFF'), emissiveIntensity: 0.8 }));
+    glint2.scale.set(1, 1, 0.25);
+    glint2.position.set(headR * 0.052, -headR * 0.05, headR * 0.188);
+    const glint3 = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.014, 8, 6), mat('#FFFFFF', 0.1, { emissive: new THREE.Color('#FFFFFF'), emissiveIntensity: 0.55 }));
+    glint3.scale.set(1, 1, 0.25);
+    glint3.position.set(headR * 0.032, headR * 0.105, headR * 0.186);
+    const lid = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.29, 22, 14, 0, Math.PI * 2, 0, 1.18), skinMat);
+    lid.scale.set(1, 1.18, 0.54);
+    lid.position.set(0, headR * 0.02, headR * 0.012);
     lid.rotation.x = -0.5;
-    const lash = new THREE.Mesh(new THREE.TorusGeometry(headR * 0.24, headR * 0.018, 8, 20, Math.PI * 0.9), mat('#33202E', 0.5));
-    lash.scale.set(1, 1.22, 0.55);
+    const lash = new THREE.Mesh(new THREE.TorusGeometry(headR * 0.24, headR * 0.019, 8, 22, Math.PI * 0.92), mat('#33202E', 0.45));
+    lash.scale.set(1, 1.18, 0.55);
     lash.position.z = headR * 0.03;
     lash.rotation.z = Math.PI * 0.55;
-    group.add(white, iris, pupil, glint, glint2, lid, lash);
+    group.add(white, iris, pupil, glint, glint2, glint3, lid, lash);
     headGroup.add(group);
     return { group, iris, irisMat, lid };
   };
@@ -501,15 +608,23 @@ function buildRig(character: Character): Rig {
   }
 
   const tex = heartTexture();
-  const hearts: THREE.Sprite[] = [];
-  for (let i = 0; i < 6; i++) {
-    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 0, depthWrite: false }));
-    sprite.scale.set(0.22, 0.22, 1);
-    sprite.position.set(0, headY + 0.5, 0.3);
-    sprite.visible = false;
-    body.add(sprite);
-    hearts.push(sprite);
-  }
+  const makePool = (texture: THREE.Texture, count: number, scaleAt: number, z: number) => {
+    const pool: THREE.Sprite[] = [];
+    for (let i = 0; i < count; i++) {
+      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, opacity: 0, depthWrite: false }));
+      sprite.scale.set(scaleAt, scaleAt, 1);
+      sprite.position.set(0, headY + 0.5, z);
+      sprite.visible = false;
+      body.add(sprite);
+      pool.push(sprite);
+    }
+    return pool;
+  };
+  const hearts = makePool(tex, 6, 0.22, 0.3);
+  const sparkles = makePool(sparkleTexture(), 10, 0.16, 0.34);
+  const tears = makePool(tearTexture(), 6, 0.11, 0.42);
+  const steam = makePool(steamTexture(), 6, 0.16, 0.3);
+  const notes = makePool(noteTexture(), 6, 0.15, 0.36);
 
   root.scale.setScalar(bodyShape === 'tall' ? 1.04 : 1);
   return {
@@ -518,7 +633,8 @@ function buildRig(character: Character): Rig {
     irisL: eyeL.iris, irisR: eyeR.iris,
     irisMatL: eyeL.irisMat, irisMatR: eyeR.irisMat,
     browL, browR, mouthSmile, mouthO, mouthCavity, mouthTeeth, mouthTongue, armL, armR, torso,
-    cheekMatL, cheekMatR, hearts, headY,
+    cheekMatL, cheekMatR, hearts, sparkles, tears, steam, notes, headY, headR,
+    baseScale: bodyShape === 'tall' ? 1.04 : 1,
   };
 }
 
@@ -631,7 +747,7 @@ export function Avatar3D({
     const clock = new THREE.Clock();
     let nextBlink = 1.8;
     let blinkStart = -1;
-    const weights = { headX: 0, headY: 0, headZ: 0, browL: 0, browR: 0, armLz: -0.18, armRz: 0.18, armLx: 0, armRx: 0, bounce: 0, shake: 0, eyeSY: 1, cheek: 0.5 };
+    const weights = { headX: 0, headY: 0, headZ: 0, browL: 0, browR: 0, armLz: -0.18, armRz: 0.18, armLx: 0, armRx: 0, bounce: 0, shake: 0, eyeSY: 1, cheek: 0.5, squash: 0 };
     let emoteKey = '';
     let emoteStart = 0;
     let raf = 0;
@@ -658,31 +774,54 @@ export function Avatar3D({
         const emotePhase = t - emoteStart;
         const k = Math.max(0.3, Math.min(1.6, intensityRef.current));
         let headX = 0, headZ = 0, browL = 0, browR = 0, armLz = -0.18, armRz = 0.18, armLx = 0, armRx = 0, bounce = 0, shake = 0, eyeSY = 1, cheek = 0.5;
+        let squash = 0;
         let mouthMode: 'smile' | 'o' | 'open' = 'smile';
         let mouthRotZ = Math.PI;
         let mouthScale = 1;
         switch (e) {
-          case 'laugh': headX = -0.14 + (emotePhase < 1.4 ? Math.sin(emotePhase * 9) * 0.045 : 0); shake = Math.sin(t * 26) * 0.012 * k; bounce = Math.abs(Math.sin(t * 7)) * 0.05 * k; eyeSY = 0.55; cheek = 0.75; mouthMode = 'open'; break;
-          case 'cry': headZ = 0.2; browL = 0.45; browR = 0.45; mouthScale = 0.6; break;
-          case 'kiss': headZ = -0.16; eyeSY = 0.6; mouthMode = 'o'; break;
-          case 'blush': headZ = 0.12; eyeSY = 0.75; cheek = 0.95; mouthScale = 0.85; break;
+          case 'laugh': headX = -0.14 + (emotePhase < 1.4 ? Math.sin(emotePhase * 9) * 0.045 : 0); shake = Math.sin(t * 26) * 0.012 * k; bounce = Math.abs(Math.sin(t * 7)) * 0.05 * k; squash = Math.sin(t * 7) * 0.03; eyeSY = 0.55; cheek = 0.75; mouthMode = 'open'; break;
+          case 'cry': headZ = 0.2; browL = 0.45; browR = 0.45; mouthScale = 0.6; mouthRotZ = 0; break;
+          case 'kiss': headZ = -0.16; eyeSY = 0.6; mouthMode = 'o'; bounce = Math.abs(Math.sin(t * 4)) * 0.015; break;
+          case 'blush': headZ = 0.12; eyeSY = 0.78; cheek = 0.95; mouthScale = 0.85; break;
           case 'sleep': headX = 0.42; headZ = -0.08; eyeSY = 0.12; armLz = -0.3; armRz = 0.3; break;
-          case 'wave': armRz = 2.5 + Math.sin(t * 9) * 0.35; headZ = 0.08; break;
-          case 'dance': bounce = Math.abs(Math.sin(t * 6.5)) * 0.07 * k; armLz = -0.18 + Math.sin(t * 6.5) * 0.5; armRz = 0.18 - Math.sin(t * 6.5) * 0.5; headZ = Math.sin(t * 3.25) * 0.09; cheek = 0.7; break;
+          case 'wave': armRz = 2.5 + Math.sin(t * 9) * 0.35; headZ = 0.08; cheek = 0.6; break;
+          case 'dance': bounce = Math.abs(Math.sin(t * 6.5)) * 0.07 * k; squash = Math.sin(t * 6.5) * 0.05; armLz = -0.18 + Math.sin(t * 6.5) * 0.5; armRz = 0.18 - Math.sin(t * 6.5) * 0.5; headZ = Math.sin(t * 3.25) * 0.09; cheek = 0.7; break;
           case 'surprise': headX = -0.1; browL = -0.3; browR = -0.3; eyeSY = 1.18; mouthMode = 'o'; break;
           case 'hug': armLx = -1.15; armRx = -1.15; headZ = 0.06; cheek = 0.85; break;
           case 'wink': eyeSY = 1; browR = -0.2; mouthRotZ = Math.PI * 0.8; break;
-          case 'love': eyeSY = 1.1; cheek = 0.95; bounce = Math.abs(Math.sin(t * 5)) * 0.03; break;
-          case 'angry': shake = Math.sin(t * 34) * 0.014 * k; browL = 0.55; browR = 0.55; mouthScale = 0.65; headX = 0.08; break;
+          case 'love': eyeSY = 1.1; cheek = 0.95; bounce = Math.abs(Math.sin(t * 5)) * 0.03; squash = Math.sin(t * 5) * 0.02; break;
+          case 'angry': shake = Math.sin(t * 34) * 0.014 * k; browL = 0.55; browR = 0.55; mouthScale = 0.65; mouthRotZ = 0; headX = 0.08; break;
           case 'think': headZ = -0.2; headX = 0.1; browR = -0.25; mouthRotZ = Math.PI * 0.82; break;
-          case 'celebrate': bounce = Math.max(0, Math.sin(t * 7)) * 0.13 * k; armLz = -2.6 + Math.sin(t * 7) * 0.25; armRz = 2.6 - Math.sin(t * 7) * 0.25; eyeSY = 1.1; mouthMode = 'open'; break;
+          case 'celebrate': bounce = Math.max(0, Math.sin(t * 7)) * 0.13 * k; squash = -Math.sin(t * 7) * 0.05; armLz = -2.6 + Math.sin(t * 7) * 0.25; armRz = 2.6 - Math.sin(t * 7) * 0.25; eyeSY = 1.1; mouthMode = 'open'; break;
           case 'flirt':
             headZ = -0.2; cheek = 0.95;
             if (emotePhase < 0.9) { /* wink + tilt first */ }
             else { mouthMode = 'o'; armRx = -1.25; armRz = 0.4; }
             bounce = Math.abs(Math.sin(t * 4)) * 0.025; break;
           case 'smug': headX = -0.09; headZ = -0.13; browL = 0.45; browR = -0.25; eyeSY = 0.85; mouthRotZ = Math.PI * 0.8; break;
-          case 'excited': bounce = Math.abs(Math.sin(t * 8)) * 0.09 * k; armLz = -2.0 + Math.sin(t * 8) * 0.3; armRz = 2.0 - Math.sin(t * 8) * 0.3; eyeSY = 1.15; mouthMode = 'open'; cheek = 0.8; break;
+          case 'excited': bounce = Math.abs(Math.sin(t * 8)) * 0.09 * k; squash = -Math.sin(t * 8) * 0.05; armLz = -2.0 + Math.sin(t * 8) * 0.3; armRz = 2.0 - Math.sin(t * 8) * 0.3; eyeSY = 1.15; mouthMode = 'open'; cheek = 0.8; break;
+          // Dab: right arm sweeps up across the face, head dips into the crook.
+          case 'dab': {
+            const dabbing = emotePhase < 1.25;
+            headZ = 0.3; headX = 0.12; cheek = 0.65;
+            armRz = dabbing ? 1.55 : 0.3;
+            armRx = dabbing ? -2.05 : 0;
+            armLz = 0.45; armLx = 0.3;
+            bounce = Math.abs(Math.sin(t * 6)) * 0.02;
+            break;
+          }
+          // Shy: both hands creep up to the cheeks, knees-together head tilt.
+          case 'shy': headX = 0.28; headZ = 0.16; eyeSY = 0.82; cheek = 1; mouthScale = 0.78;
+            armLz = -1.75; armRz = 1.75; armLx = -1.2; armRx = -1.2;
+            bounce = -0.015; break;
+          // Pout: crossed arms, frown, steam rising.
+          case 'pout': headX = 0.2; browL = 0.42; browR = 0.42; cheek = 0.85; mouthScale = 0.55; mouthRotZ = 0;
+            armLz = 0.55; armRz = -0.55; armLx = -0.7; armRx = -0.7;
+            shake = Math.sin(t * 16) * 0.005; break;
+          // Cheer: both arms punched up with an ecstatic hop.
+          case 'cheer': armLz = -2.8 + Math.sin(t * 9) * 0.2; armRz = 2.8 - Math.sin(t * 9) * 0.2;
+            bounce = Math.max(0, Math.sin(t * 8)) * 0.12 * k; squash = -Math.sin(t * 8) * 0.06;
+            eyeSY = 1.08; cheek = 0.95; mouthMode = 'open'; break;
           default: break;
         }
         const live = liveRef.current.active ? liveRef.current : (incomingLiveRef.current ?? liveRef.current);
@@ -709,6 +848,11 @@ export function Avatar3D({
 
         const breathe = Math.sin(t * 1.5) * 0.012;
         rig.torso.scale.set(1, 1 + breathe, 1);
+        weights.squash = (weights.squash ?? 0) + (squash - (weights.squash ?? 0)) * s;
+        const sq = weights.squash;
+        const base = rig.baseScale;
+        // Squash & stretch: squash widens and shortens, negative stretch narrows and lifts.
+        rig.root.scale.set(base * (1 + sq * 0.6), base * (1 - sq), base * (1 + sq * 0.6));
         rig.root.position.y = weights.bounce;
         rig.root.position.x = weights.shake;
         rig.root.rotation.z = Math.sin(t * 0.7) * 0.012;
@@ -749,10 +893,13 @@ export function Avatar3D({
         rig.armL.rotation.x = weights.armLx;
         rig.armR.rotation.x = weights.armRx;
 
-        rig.cheekMatL.opacity = weights.cheek;
-        rig.cheekMatR.opacity = weights.cheek;
+        // Heartbeat blush: strong blushes throb gently instead of sitting flat.
+        const blushPulse = weights.cheek > 0.72 ? Math.sin(t * 6.2) * 0.09 : 0;
+        const blush = Math.max(0, Math.min(1, weights.cheek + blushPulse));
+        rig.cheekMatL.opacity = blush;
+        rig.cheekMatR.opacity = blush;
 
-        const showHearts = e === 'love' || e === 'kiss' || e === 'hug' || e === 'celebrate' || e === 'flirt';
+        const showHearts = e === 'love' || e === 'kiss' || e === 'hug' || e === 'celebrate' || e === 'flirt' || e === 'shy';
         rig.hearts.forEach((sprite, i) => {
           if (!showHearts) { sprite.visible = false; return; }
           sprite.visible = true;
@@ -760,6 +907,74 @@ export function Avatar3D({
           sprite.position.set(Math.sin((t + i) * 1.7) * 0.3, rig.headY + 0.35 + frac * 0.85, 0.35);
           (sprite.material as THREE.SpriteMaterial).opacity = (1 - frac) * 0.95;
           const sc = 0.16 + frac * 0.12;
+          sprite.scale.set(sc, sc, 1);
+        });
+
+        // Rising sparkles: celebrate / cheer / excited / dab / love.
+        const showSparkles = e === 'celebrate' || e === 'cheer' || e === 'excited' || e === 'dab' || e === 'love';
+        rig.sparkles.forEach((sprite, i) => {
+          if (!showSparkles) { sprite.visible = false; return; }
+          sprite.visible = true;
+          const frac = (t * 0.55 + i / rig.sparkles.length) % 1;
+          const angle = (i / rig.sparkles.length) * Math.PI * 2 + t * 0.6;
+          sprite.position.set(
+            Math.cos(angle) * (rig.headR * 0.75 + frac * 0.2),
+            rig.headY + 0.2 + frac * 0.9,
+            Math.sin(angle) * 0.25 + 0.22,
+          );
+          (sprite.material as THREE.SpriteMaterial).opacity = (1 - frac) * 0.9;
+          const twinkle = 0.1 + Math.sin(t * 8 + i) * 0.035 + frac * 0.06;
+          sprite.scale.set(twinkle, twinkle, 1);
+        });
+
+        // Tears drip from the outer corners of the eyes.
+        const showTears = e === 'cry' || e === 'pout';
+        rig.tears.forEach((sprite, i) => {
+          if (!showTears) { sprite.visible = false; return; }
+          sprite.visible = true;
+          const frac = (t * 0.7 + i / rig.tears.length) % 1;
+          const side = i % 2 === 0 ? -1 : 1;
+          sprite.position.set(
+            side * rig.headR * 0.42,
+            rig.headY + 0.28 - frac * 0.5,
+            rig.headR * 0.95,
+          );
+          (sprite.material as THREE.SpriteMaterial).opacity = (1 - frac) * 0.9;
+          const sc = 0.09 + (1 - frac) * 0.04;
+          sprite.scale.set(sc, sc * 1.25, 1);
+        });
+
+        // Steamy little puffs above the head when flustered.
+        const showSteam = e === 'angry' || e === 'pout';
+        rig.steam.forEach((sprite, i) => {
+          if (!showSteam) { sprite.visible = false; return; }
+          sprite.visible = true;
+          const frac = (t * 0.5 + i / rig.steam.length) % 1;
+          const side = i % 2 === 0 ? -1 : 1;
+          sprite.position.set(
+            side * (rig.headR * 0.5 + frac * 0.18),
+            rig.headY + 0.75 + frac * 0.45,
+            rig.headR * 0.4,
+          );
+          (sprite.material as THREE.SpriteMaterial).opacity = (1 - frac) * 0.4;
+          const sc = 0.12 + frac * 0.2;
+          sprite.scale.set(sc, sc * 0.85, 1);
+        });
+
+        // Music notes for dance / cheer / excited.
+        const showNotes = e === 'dance' || e === 'cheer' || e === 'excited';
+        rig.notes.forEach((sprite, i) => {
+          if (!showNotes) { sprite.visible = false; return; }
+          sprite.visible = true;
+          const frac = (t * 0.4 + i / rig.notes.length) % 1;
+          const side = i % 2 === 0 ? -1 : 1;
+          sprite.position.set(
+            side * (rig.headR * 0.8 + Math.sin(t * 2 + i) * 0.12),
+            rig.headY + 0.45 + frac * 0.85,
+            0.3,
+          );
+          (sprite.material as THREE.SpriteMaterial).opacity = (1 - frac) * 0.85;
+          const sc = 0.11 + frac * 0.07;
           sprite.scale.set(sc, sc, 1);
         });
       }

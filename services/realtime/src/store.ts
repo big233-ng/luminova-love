@@ -158,6 +158,9 @@ export const db = {
       return room;
     }
   },
+  allRooms(): Room[] {
+    return Object.values(data.rooms);
+  },
   findRoom(codeOrId: string): Room | null {
     const code = normalizeCode(codeOrId);
     if (data.rooms[code]) return data.rooms[code];
@@ -179,6 +182,40 @@ export const db = {
       persist();
     }
     return room ?? null;
+  },
+  evictMember(roomId: string, userId: string) {
+    const room = Object.values(data.rooms).find((r) => r.id === roomId);
+    if (!room) return null;
+    if (room.members.includes(userId)) {
+      room.members = room.members.filter((id) => id !== userId);
+      persist();
+    }
+    return room;
+  },
+  /** Frees seats held by members whose hearts stopped > ttlMs ago. */
+  evictStaleMembers(roomId: string, ttlMs: number, now = Date.now()): string[] {
+    const room = Object.values(data.rooms).find((r) => r.id === roomId);
+    if (!room) return [];
+    const evicted: string[] = [];
+    room.members = room.members.filter((id) => {
+      const user = data.users[id];
+      const stale = !user || (!user.online && now - user.lastSeen > ttlMs);
+      if (stale) evicted.push(id);
+      return !stale;
+    });
+    if (evicted.length) persist();
+    return evicted;
+  },
+  setQueue(roomId: string, items: Room['queue']) {
+    const room = Object.values(data.rooms).find((r) => r.id === roomId);
+    if (!room) return null;
+    room.queue = (items ?? []).slice(0, 40);
+    persist();
+    return room;
+  },
+  queue(roomId: string) {
+    const room = Object.values(data.rooms).find((r) => r.id === roomId);
+    return room?.queue ?? [];
   },
 
   // chat -------------------------------------------------------------------
@@ -432,6 +469,7 @@ export function roomSnapshot(room: Room) {
     world: db.world(room.id),
     waves: db.waves(room.id),
     game: db.game(room.id),
+    queue: db.queue(room.id),
     members: room.members
       .map((id) => db.getUser(id))
       .filter((user): user is StoredUser => Boolean(user))

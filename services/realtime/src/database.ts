@@ -27,6 +27,16 @@ const jsonDbAsync = {
     jsonDb.joinRoom(...args),
   setActivity: async (...args: Parameters<typeof jsonDb.setActivity>) =>
     jsonDb.setActivity(...args),
+  evictMember: async (...args: Parameters<typeof jsonDb.evictMember>) =>
+    jsonDb.evictMember(...args),
+  evictStaleMembers: async (...args: Parameters<typeof jsonDb.evictStaleMembers>) =>
+    jsonDb.evictStaleMembers(...args),
+  allRooms: async (...args: Parameters<typeof jsonDb.allRooms>) =>
+    jsonDb.allRooms(...args),
+  setQueue: async (...args: Parameters<typeof jsonDb.setQueue>) =>
+    jsonDb.setQueue(...args),
+  queue: async (...args: Parameters<typeof jsonDb.queue>) =>
+    jsonDb.queue(...args),
   addMessage: async (...args: Parameters<typeof jsonDb.addMessage>) =>
     jsonDb.addMessage(...args),
   reactToMessage: async (...args: Parameters<typeof jsonDb.reactToMessage>) =>

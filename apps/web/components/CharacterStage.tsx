@@ -42,6 +42,10 @@ const EMOTES: { id: EmoteType; label: string; emoji: string }[] = [
   { id: 'flirt', label: 'Flirt', emoji: '😘' },
   { id: 'smug', label: 'Smug', emoji: '😏' },
   { id: 'excited', label: 'Excited', emoji: '🤩' },
+  { id: 'dab', label: 'Dab', emoji: '😎' },
+  { id: 'shy', label: 'Shy', emoji: '🙈' },
+  { id: 'pout', label: 'Pout', emoji: '😖' },
+  { id: 'cheer', label: 'Cheer', emoji: '🙌' },
 ];
 
 function getAnimationState(slot: CharacterSlot, now = Date.now()): AnimationState {

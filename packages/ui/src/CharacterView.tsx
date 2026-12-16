@@ -57,6 +57,10 @@ function lookFor(animation: AnimationType, emote?: EmoteType): ExpressionLook {
   if (emote === 'flirt') return { eyes: 'wink', mouth: 'smirk', blush: 0.9, brows: 0 };
   if (emote === 'smug') return { eyes: 'open', mouth: 'smirk', blush: 0.3, brows: -0.5 };
   if (emote === 'excited') return { eyes: 'wide', mouth: 'grin', blush: 0.7, brows: 1 };
+  if (emote === 'dab') return { eyes: 'open', mouth: 'smirk', blush: 0.45, brows: -0.6 };
+  if (emote === 'shy') return { eyes: 'happy', mouth: 'pout', blush: 1, brows: -1 };
+  if (emote === 'pout') return { eyes: 'open', mouth: 'pout', blush: 0.8, brows: -1 };
+  if (emote === 'cheer') return { eyes: 'happy', mouth: 'o', blush: 0.75, brows: 1 };
 
   switch (animation) {
     case 'heart_pop':
@@ -178,16 +182,27 @@ function eyeGeometry(look: EyeShape, x: number, y: number, side: 1 | -1) {
     );
   }
   if (look === 'big') {
-    // Boss Baby style: large sparkling eyes
+    // Boss Baby style: large sparkling eyes with a soft limbal ring.
     return (
       <g>
         <ellipse cx={x} cy={y} rx={13.5} ry={15.5} fill="#FFF8FB" />
-        <circle cx={x} cy={y + 1} r={8} fill="url(#irisGrad)" />
+        <circle cx={x} cy={y + 1} r={8.4} fill="url(#irisGrad)" stroke="#3A2230" strokeWidth={0.9} strokeOpacity={0.45} />
         <circle cx={x} cy={y + 2} r={4.5} fill="#2A1622" />
-        <circle cx={x - 3} cy={y - 2} r={2.5} fill="#FFFFFF" opacity={0.95} />
-        <circle cx={x + 3.5} cy={y + 3.5} r={1.5} fill="#FFFFFF" opacity={0.7} />
-        {/* Sparkle */}
+        <circle cx={x + 2.4} cy={y + 1.4} r={5.4} fill="url(#irisGrad)" opacity={0.35} />
+        <circle cx={x - 3} cy={y - 2} r={2.6} fill="#FFFFFF" opacity={0.95} />
+        <circle cx={x + 3.5} cy={y + 3.5} r={1.6} fill="#FFFFFF" opacity={0.75} />
+        {/* Sparkles */}
         <circle cx={x - 5} cy={y - 4} r={1.2} fill="#FFFFFF" opacity={0.6} />
+        <circle cx={x + 4.5} cy={y - 5.5} r={0.9} fill="#FFFFFF" opacity={0.5} />
+        {/* Upper lash line */}
+        <path
+          d={`M ${x - 12.5} ${y - 6} Q ${x} ${y - 17} ${x + 12.5} ${y - 6}`}
+          fill="none"
+          stroke="#2A1622"
+          strokeWidth={1.6}
+          strokeLinecap="round"
+          opacity={0.75}
+        />
       </g>
     );
   }
@@ -639,6 +654,30 @@ function motionFor(animation: AnimationType, intensity: number, personality: str
   }
   if (emote === 'excited') {
     return { y: [0, -16 * i, 0, -10 * i, 0], scale: [1, 1.06, 1], transition: { duration: 0.7, repeat: 0 } };
+  }
+  if (emote === 'dab') {
+    return {
+      rotate: [0, 13, 13, 0], y: [0, -7, -3, 0], scale: [1, 1.05, 1.02, 1],
+      transition: { duration: 1.35, repeat: 0 },
+    };
+  }
+  if (emote === 'shy') {
+    return {
+      scale: [1, 0.95, 0.97, 1], rotate: [0, -9, -7, 0], y: [0, 6, 4, 0],
+      transition: { duration: 1.5, repeat: 0 },
+    };
+  }
+  if (emote === 'pout') {
+    return {
+      x: [0, -3, 3, -2, 0], y: [0, 4, 4, 2, 0], scale: [1, 0.97, 0.98, 1],
+      transition: { duration: 1.3, repeat: 0 },
+    };
+  }
+  if (emote === 'cheer') {
+    return {
+      y: [0, -26 * i, 0, -18 * i, 0], scale: [1, 1.11, 1, 1.07, 1], rotate: [0, 6, 0, -6, 0],
+      transition: { duration: 0.95, repeat: 0 },
+    };
   }
 
   switch (animation) {

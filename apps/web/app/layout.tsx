@@ -1,15 +1,34 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import './globals.css';
+import { ServiceWorker } from '@/components/ServiceWorker';
 
 export const metadata: Metadata = {
-  title: 'Luminova Love — closer, together',
+  title: 'Luminova Love - closer, together',
   description: 'A shared world for long-distance couples: watch, chat, play and feel present together.',
+  applicationName: 'Luminova Love',
+  manifest: '/manifest.webmanifest',
+  appleWebApp: {
+    capable: true,
+    title: 'Luminova',
+    statusBarStyle: 'black-translucent',
+  },
+  formatDetection: { telephone: false },
+};
+
+export const viewport: Viewport = {
+  themeColor: '#FF4D67',
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body>
+        {children}
+        <ServiceWorker />
+      </body>
     </html>
   );
 }

@@ -27,6 +27,8 @@ export const Events = {
   MOVIE_SYNC: 'movie:sync',
   MOVIE_STATE: 'movie:state',
   MOVIE_REQUEST: 'movie:state:request',
+  QUEUE_UPDATE: 'queue:update',
+  QUEUE_STATE: 'queue:state',
 
   // character mirroring
   INTERACTION: 'interaction:trigger',

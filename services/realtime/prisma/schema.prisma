@@ -90,6 +90,7 @@ model Room {
   activity    ActivityType @default(movie)
   season      SeasonId     @default(spring)
   mediaUrl    String?
+  queue       Json         @default("[]")
 
   members     RoomMember[]
   messages    ChatMessage[]

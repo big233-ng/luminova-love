@@ -19,6 +19,7 @@ import type {
   InteractionAction,
   MediaCategory,
   MediaType,
+  MovieQueueItem,
   MusicState,
   StylePackId,
   WaveId,
@@ -38,6 +39,9 @@ import { BillingProviderError, createStripeCheckout } from './billing';
 
 const PORT = Number(process.env.PORT ?? 4000);
 const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN ?? 'http://localhost:3000';
+/** How long a silent member keeps their seat (2 min ≈ 6 missed heartbeats). */
+const PRESENCE_TTL_MS = Number(process.env.PRESENCE_TTL_MS ?? 120_000);
+const SWEEP_INTERVAL_MS = Math.min(60_000, Math.max(10_000, PRESENCE_TTL_MS / 4));
 
 // Passive interactions are mirrored onto the characters, but they are too
 // frequent to record in the shared timeline.
@@ -293,7 +297,7 @@ function validateInteraction(value: unknown): InteractionAction {
 }
 
 function validateEmote(value: unknown): EmoteType | null {
-  const emotes: EmoteType[] = ['laugh', 'cry', 'kiss', 'blush', 'sleep', 'wave', 'dance', 'surprise', 'hug', 'wink', 'love', 'angry', 'think', 'celebrate', 'flirt', 'smug', 'excited'];
+  const emotes: EmoteType[] = ['laugh', 'cry', 'kiss', 'blush', 'sleep', 'wave', 'dance', 'surprise', 'hug', 'wink', 'love', 'angry', 'think', 'celebrate', 'flirt', 'smug', 'excited', 'dab', 'shy', 'pout', 'cheer'];
   return emotes.includes(value as EmoteType) ? (value as EmoteType) : null;
 }
 
@@ -406,8 +410,17 @@ io.on('connection', (socket) => {
         const token = validateString(payload?.token, 64, '');
         const existingRoom = await db.findRoom(code);
         if (existingRoom && !existingRoom.members.includes(user.id) && existingRoom.members.length >= 2) {
-          ack?.({ ok: false, error: 'This room already has two members.' });
-          return;
+          // A hard disconnect can leave a ghost holding a seat. Free seats whose
+          // heartbeat stopped long ago before turning the partner away.
+          const evicted = await db.evictStaleMembers(existingRoom.id, PRESENCE_TTL_MS);
+          evicted.forEach((evictedId) => {
+            socket.to(existingRoom.id).emit(Events.ROOM_MEMBER_LEFT, { userId: evictedId });
+            socket.to(existingRoom.id).emit(Events.PRESENCE_UPDATE, { userId: evictedId, online: false });
+          });
+          if (existingRoom.members.length >= 2) {
+            ack?.({ ok: false, error: 'This room already has two members. Ask them to close the room on their other device.' });
+            return;
+          }
         }
         const room = await db.joinRoom(code, token, user.id);
         if (!room) {
@@ -435,7 +448,8 @@ io.on('connection', (socket) => {
         const roomId = validateString(payload?.roomId, 64, '');
         const room = await resolveRoom(socket, roomId, ack);
         if (!room) return;
-        const text = validateString(payload?.text, 2000, '');
+        // 8000 so an E2EE ciphertext of a long sweet message still fits.
+        const text = validateString(payload?.text, 8000, '');
         if (!text) {
           ack?.({ ok: false, error: 'Message cannot be empty.' });
           return;
@@ -455,7 +469,8 @@ io.on('connection', (socket) => {
         io.to(room.id).emit(Events.CHAT_NEW, message);
         void notifyAll({
           title: `${user.name} sent you something 💗`,
-          body: text.slice(0, 140),
+          // Ciphertext must never leak into a lock-screen notification.
+          body: text.startsWith('e2ee1.') ? 'A new private message — open your room to read it.' : text.slice(0, 140),
           url: `/room/${room.code}?token=${room.inviteToken}`,
           tag: 'chat',
         });
@@ -529,6 +544,42 @@ io.on('connection', (socket) => {
       } catch (error) {
         ack?.({ ok: false, error: 'Failed to load media.' });
         console.error('[media:load] Error:', error);
+      }
+    },
+  );
+
+  socket.on(
+    Events.QUEUE_UPDATE,
+    async (payload: { roomId?: string; queue?: unknown }, ack) => {
+      try {
+        const user = await requireUser(socket, ack);
+        if (!user) return;
+        const roomId = validateString(payload?.roomId, 64, '');
+        const room = await resolveRoom(socket, roomId, ack);
+        if (!room) return;
+        const items: MovieQueueItem[] = (Array.isArray(payload?.queue) ? payload.queue : [])
+          .slice(0, 40)
+          .map((raw) => {
+            const item = raw as Partial<MovieQueueItem>;
+            const source = parseMediaUrl(validateString(item.url, 2000, ''));
+            if (!source) return null;
+            return {
+              id: validateString(item.id, 64, randomUUID()),
+              url: source.embedUrl ?? validateString(item.url, 2000, ''),
+              title: validateString(item.title, 160, source.title),
+              mediaType: validateMediaType(item.mediaType),
+              category: validateMediaCategory(item.category),
+              addedBy: validateString(item.addedBy, 64, user.id),
+              addedAt: validateNumber(item.addedAt, 0, Number.MAX_SAFE_INTEGER, Date.now()),
+            };
+          })
+          .filter((item): item is MovieQueueItem => Boolean(item));
+        await db.setQueue(room.id, items);
+        ack?.({ ok: true, queue: items });
+        io.to(room.id).emit(Events.QUEUE_STATE, { queue: items, updatedBy: user.id });
+      } catch (error) {
+        ack?.({ ok: false, error: 'Failed to update the watch queue.' });
+        console.error('[queue:update] Error:', error);
       }
     },
   );
@@ -684,6 +735,16 @@ io.on('connection', (socket) => {
         }
         ack?.({ ok: true });
         io.to(room.id).emit(Events.CALL_SIGNAL, { fromUserId: user.id, toUserId, signal });
+        // Ring the partner's phone even if the tab is closed.
+        const type = (signal as { type?: string }).type;
+        if (type === 'offer') {
+          void notifyAll({
+            title: `${user.name} is calling you 💞`,
+            body: 'Tap to join the call.',
+            url: `/room/${room.code}?token=${room.inviteToken}`,
+            tag: 'call',
+          });
+        }
       } catch (error) {
         ack?.({ ok: false, error: 'Failed to relay call signal.' });
         console.error('[call:signal] Error:', error);
@@ -1213,6 +1274,21 @@ io.on('connection', (socket) => {
       .catch((error) => console.error('[disconnecting] Error:', error));
   });
 });
+
+// Hard disconnects (closed laptop, lost signal) never fire "disconnecting".
+// Sweeping stale hearts frees the seat so a returning partner can rejoin.
+const presenceSweep = setInterval(async () => {
+  const now = Date.now();
+  for (const room of await db.allRooms()) {
+    const evicted = await db.evictStaleMembers(room.id, PRESENCE_TTL_MS, now);
+    for (const userId of evicted) {
+      io.to(room.id).emit(Events.ROOM_MEMBER_LEFT, { userId });
+      io.to(room.id).emit(Events.PRESENCE_UPDATE, { userId, online: false });
+    }
+    if (evicted.length) console.log(`[presence] reclaimed ${evicted.length} seat(s) in ${room.code}`);
+  }
+}, SWEEP_INTERVAL_MS);
+presenceSweep.unref?.();
 
 httpServer.listen(PORT, () => {
   console.log(`[luminova] realtime API ready at http://localhost:${PORT}`);

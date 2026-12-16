@@ -28,6 +28,7 @@ import type {
   MusicState,
   MediaCategory,
   MediaType,
+  MovieQueueItem,
   MovieSyncState,
   PushSubscriptionRecord,
   Room,
@@ -77,6 +78,11 @@ function toRoom(row: RoomWithMembers): Room {
     activity: row.activity as ActivityType,
     season: row.season as SeasonId,
     mediaUrl: row.mediaUrl ?? undefined,
+    // `queue` is added to the schema; the cast keeps older generated clients
+    // compiling until `prisma generate` runs against the new schema.
+    queue: Array.isArray((row as unknown as { queue?: unknown }).queue)
+      ? ((row as unknown as { queue: MovieQueueItem[] }).queue)
+      : [],
   };
 }
 
@@ -360,6 +366,47 @@ export const prismaDb = {
       include: { members: true },
     });
     return toRoom(row);
+  },
+
+  async evictMember(roomId: string, userId: string): Promise<Room | null> {
+    await prisma.roomMember.deleteMany({ where: { roomId, userId } });
+    return this.findRoom(roomId);
+  },
+
+  async evictStaleMembers(roomId: string, ttlMs: number, now = Date.now()): Promise<string[]> {
+    const members = await prisma.roomMember.findMany({
+      where: { roomId },
+      include: { user: true },
+    });
+    const stale = members.filter(
+      (member) => !member.user.online && now - member.user.lastSeen.getTime() > ttlMs,
+    );
+    if (stale.length) {
+      await prisma.roomMember.deleteMany({
+        where: { roomId, userId: { in: stale.map((member) => member.userId) } },
+      });
+    }
+    return stale.map((member) => member.userId);
+  },
+
+  async allRooms(): Promise<Room[]> {
+    const rows = await prisma.room.findMany({ include: { members: true } });
+    return rows.map(toRoom);
+  },
+
+  async setQueue(roomId: string, items: MovieQueueItem[]): Promise<Room | null> {
+    const row = await prisma.room.update({
+      where: { id: roomId },
+      data: { queue: (items ?? []) as unknown as Prisma.InputJsonValue } as unknown as Prisma.RoomUpdateInput,
+      include: { members: true },
+    });
+    return toRoom(row);
+  },
+
+  async queue(roomId: string): Promise<MovieQueueItem[]> {
+    const row = await prisma.room.findUnique({ where: { id: roomId } });
+    const value = (row as unknown as { queue?: unknown } | null)?.queue;
+    return Array.isArray(value) ? (value as MovieQueueItem[]) : [];
   },
 
   async addMessage(message: ChatMessage): Promise<ChatMessage> {
@@ -808,6 +855,7 @@ export async function prismaRoomSnapshot(room: Room) {
     world,
     waves,
     game,
+    queue,
   ] = await Promise.all([
     prismaDb.messages(room.id),
     prismaDb.timeline(room.id),
@@ -817,6 +865,7 @@ export async function prismaRoomSnapshot(room: Room) {
     prismaDb.world(room.id),
     prismaDb.waves(room.id),
     prismaDb.game(room.id),
+    prismaDb.queue(room.id),
   ]);
   const members = await Promise.all(
     room.members.map((id) => prismaDb.getUser(id)),
@@ -831,6 +880,7 @@ export async function prismaRoomSnapshot(room: Room) {
     world,
     waves,
     game,
+    queue,
     members: members
       .filter((member): member is StoredUser => Boolean(member))
       .map(({ id, name, character, online, lastSeen }) => ({ id, name, character, online, lastSeen })),

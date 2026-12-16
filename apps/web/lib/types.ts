@@ -9,6 +9,7 @@ import type {
   User,
   Character,
   Presence,
+  MovieQueueItem,
   WaveState,
   AnimationType,
   EmoteType,
@@ -26,8 +27,10 @@ export interface RoomState {
     members: string[];
     activity: string;
     season: string;
+    queue?: MovieQueueItem[];
   } | null;
   messages: ChatMessage[];
+  queue: MovieQueueItem[];
   timeline: TimelineEntry[];
   movie: MovieSyncState | null;
   music: MusicState | null;

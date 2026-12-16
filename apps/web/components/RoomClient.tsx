@@ -17,12 +17,33 @@ import type {
   MediaCategory,
   MediaType,
   GameState,
+  MovieQueueItem,
   User,
   WaveId,
   WaveState,
 } from '@luminova/types';
-import { getSocket, loadSession, request, saveSession, type SessionUser } from '@/lib/socket';
+import {
+  getSocket,
+  loadSession,
+  rememberRoom,
+  request,
+  saveSession,
+  type SessionUser,
+} from '@/lib/socket';
 import { Events } from '@/lib/events';
+import {
+  cryptoAvailable,
+  decryptText,
+  encryptText,
+  importRoomKey,
+  isEncryptedText,
+  keyFingerprint,
+  keyFromHash,
+  recallKey,
+  rememberKey,
+  stripHash,
+  withKey,
+} from '@/lib/e2ee';
 import type { CharacterUpdate, RoomState } from '@/lib/types';
 import { GlassPanel, CharacterView } from '@luminova/ui';
 import { playSfx } from '@luminova/engines';
@@ -32,6 +53,7 @@ import { CharacterStudio } from './CharacterStudio';
 import { keywordEmote } from '@/lib/chat-mood';
 import { CallPanel } from './CallPanel';
 import { ChatPanel } from './ChatPanel';
+import { PushSetup } from './PushSetup';
 import { DrawingPanel } from './DrawingPanel';
 import { GamesPanel, PICTIONARY_PROMPTS } from './GamesPanel';
 import { MovieStage } from './MovieStage';
@@ -57,6 +79,7 @@ const emptyRoom: RoomState = {
   timeline: [],
   movie: null,
   music: null,
+  queue: [],
   drawing: [],
   world: null,
   game: null,
@@ -84,6 +107,8 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
   const [promptOffset, setPromptOffset] = useState(0);
   const [emotePop, setEmotePop] = useState<{ emote: EmoteType; name: string; isMe: boolean; key: number } | null>(null);
   const [partnerLive, setPartnerLive] = useState<import('@luminova/ui').LiveWeights | null>(null);
+  const [secure, setSecure] = useState<{ fingerprint: string; b64: string } | null>(null);
+  const secureRef = useRef<{ key: CryptoKey; b64: string } | null>(null);
   const lastLiveSentRef = useRef(0);
 
   useEffect(() => {
@@ -119,6 +144,28 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
     setSession(stored);
 
     const socket = getSocket();
+    let joinedOnce = false;
+
+    // Socket.IO reconnects with a brand-new socket id, which drops the room
+    // membership on the server. Without this, a one-second transport blip
+    // leaves the tab "present" in the UI while the server sees it offline.
+    const rejoin = async () => {
+      if (!joinedOnce || disposed || !roomIdRef.current) return;
+      try {
+        await request(Events.RESUME, { userId: stored.id });
+        const again = await request<SocketResponse & RoomState>(Events.ROOM_JOIN, {
+          code: roomCode,
+          token,
+        });
+        if (again.ok && again.room) {
+          roomIdRef.current = again.room.id;
+          socket.emit(Events.PRESENCE_HEARTBEAT, { roomId: again.room.id });
+        }
+      } catch {
+        // The next reconnect (or heartbeat) will retry.
+      }
+    };
+    socket.on('connect', rejoin);
     
     const connectAndJoin = async () => {
       try {
@@ -132,6 +179,26 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
           });
         }
         if (disposed) return;
+
+        // The room key arrives in the invite link's fragment or from storage.
+        // Import it before history loads so every bubble decrypts on arrival.
+        const fragmentKey = keyFromHash();
+        if (fragmentKey) {
+          rememberKey(roomCode, fragmentKey);
+          stripHash();
+        }
+        const keyB64 = fragmentKey ?? recallKey(roomCode);
+        if (keyB64 && cryptoAvailable()) {
+          try {
+            const key = await importRoomKey(keyB64);
+            secureRef.current = { key, b64: keyB64 };
+            const fingerprint = await keyFingerprint(keyB64);
+            if (!disposed) setSecure({ fingerprint, b64: keyB64 });
+          } catch {
+            // A corrupted key just degrades to plaintext; never blocks joining.
+            secureRef.current = null;
+          }
+        }
 
         const resumed = await request<{ ok: boolean; user?: SessionUser; error?: string }>(Events.RESUME, {
           userId: stored.id,
@@ -165,12 +232,31 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
         }
         
         roomIdRef.current = joined.room.id;
+        joinedOnce = true;
+        rememberRoom({
+          code: joined.room.code,
+          token: joined.room.inviteToken,
+          name: joined.room.name,
+          key: secureRef.current?.b64,
+        });
+        const history = await Promise.all(
+          (joined.messages ?? []).map(async (message) => {
+            const roomKey = secureRef.current?.key;
+            if (!roomKey || !isEncryptedText(message.text)) return message;
+            const plain = await decryptText(roomKey, message.text);
+            return {
+              ...message,
+              text: plain ?? 'Locked message — open the original invite link on this device to read it.',
+            };
+          }),
+        );
         setState({
           room: joined.room,
-          messages: joined.messages ?? [],
+          messages: history,
           timeline: joined.timeline ?? [],
           movie: joined.movie ?? null,
           music: joined.music ?? null,
+          queue: joined.queue ?? [],
           drawing: joined.drawing ?? [],
           world: joined.world ?? null,
           game: joined.game ?? null,
@@ -201,11 +287,22 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
     void connectAndJoin();
 
     const onChat = (message: ChatMessage) => {
-      setState((prev) => ({ ...prev, messages: [...prev.messages, message] }));
-      const popEmote = keywordEmote(message.text);
-      if (popEmote) {
-        setEmotePop({ emote: popEmote, name: message.senderName, isMe: message.senderId === stored.id, key: Date.now() });
-      }
+      void (async () => {
+        const roomKey = secureRef.current?.key;
+        let decoded = message;
+        if (roomKey && isEncryptedText(message.text)) {
+          const plain = await decryptText(roomKey, message.text);
+          decoded = {
+            ...message,
+            text: plain ?? 'Locked message — open the original invite link on this device to read it.',
+          };
+        }
+        setState((prev) => ({ ...prev, messages: [...prev.messages, decoded] }));
+        const popEmote = keywordEmote(decoded.text);
+        if (popEmote) {
+          setEmotePop({ emote: popEmote, name: message.senderName, isMe: message.senderId === stored.id, key: Date.now() });
+        }
+      })();
     };
 
     const onChatReaction = (payload: { messageId: string; reactions: Record<string, number> }) =>
@@ -236,6 +333,9 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
       setOnline((prev) => ({ ...prev, [payload.userId]: payload.online }));
       
     const onMovie = (movie: MovieSyncState) => setState((prev) => ({ ...prev, movie }));
+
+    const onQueue = (payload: { queue?: MovieQueueItem[] }) =>
+      setState((prev) => ({ ...prev, queue: payload.queue ?? [] }));
 
     const onMusic = (music: MusicState) => setState((prev) => ({ ...prev, music }));
     
@@ -317,6 +417,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
     socket.on(Events.CHARACTER_UPDATE, onCharacter);
     socket.on(Events.PRESENCE_UPDATE, onPresence);
     socket.on(Events.MOVIE_STATE, onMovie);
+    socket.on(Events.QUEUE_STATE, onQueue);
     socket.on(Events.MUSIC_STATE, onMusic);
     socket.on(Events.MEDIA_LOADED, onMediaLoaded);
     socket.on(Events.REACTION_NEW, onReaction);
@@ -335,6 +436,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
     return () => {
       disposed = true;
       clearInterval(heartbeat);
+      socket.off('connect', rejoin);
       socket.off(Events.ROOM_MEMBER_JOINED, onMemberJoined);
       socket.off(Events.ROOM_MEMBER_LEFT, onMemberLeft);
       socket.off(Events.CHARACTER_CHANGED, onCharacterChanged);
@@ -345,6 +447,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
       socket.off(Events.CHARACTER_UPDATE, onCharacter);
       socket.off(Events.PRESENCE_UPDATE, onPresence);
       socket.off(Events.MOVIE_STATE, onMovie);
+      socket.off(Events.QUEUE_STATE, onQueue);
       socket.off(Events.MUSIC_STATE, onMusic);
       socket.off(Events.MEDIA_LOADED, onMediaLoaded);
       socket.off(Events.REACTION_NEW, onReaction);
@@ -398,6 +501,10 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
       flirt: 'HEART_EMOJI',
       smug: 'FAST_TAP',
       excited: 'MUSIC_PLAY',
+      dab: 'MUSIC_PLAY',
+      shy: 'SHY_EMOJI',
+      pout: 'SHY_EMOJI',
+      cheer: 'MUSIC_PLAY',
     };
     emitAction(actionMap[emote], emote);
   }, [emitAction]);
@@ -450,8 +557,16 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
   };
 
   const sendMessage = useCallback((text: string, kind: 'text' | 'sticker') => {
-    if (!roomIdRef.current) return;
-    getSocket().emit(Events.CHAT_SEND, { roomId: roomIdRef.current, text, kind });
+    const roomId = roomIdRef.current;
+    if (!roomId) return;
+    const key = secureRef.current?.key;
+    const send = (payload: string) =>
+      getSocket().emit(Events.CHAT_SEND, { roomId, text: payload, kind });
+    if (key && !isEncryptedText(text)) {
+      void encryptText(key, text).then(send).catch(() => send(text));
+    } else {
+      send(text);
+    }
     emitAction(text.includes('❤️') ? 'HEART_EMOJI' : 'TAP');
   }, [emitAction]);
 
@@ -493,9 +608,19 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
     getSocket().emit(Events.MUSIC_SYNC, { roomId: roomIdRef.current, playing, time });
   }, []);
 
+  const updateQueue = useCallback((queue: MovieQueueItem[]) => {
+    if (!roomIdRef.current) return;
+    setState((prev) => ({ ...prev, queue }));
+    getSocket().emit(Events.QUEUE_UPDATE, { roomId: roomIdRef.current, queue });
+  }, []);
+
   const copyInvite = useCallback(async () => {
     if (!state.room) return;
-    const link = `${window.location.origin}/room/${state.room.code}?token=${state.room.inviteToken}`;
+    const key = secureRef.current?.b64 ?? recallKey(state.room.code);
+    const link = withKey(
+      `${window.location.origin}/room/${state.room.code}?token=${state.room.inviteToken}`,
+      key,
+    );
     try {
       if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(link);
@@ -660,12 +785,21 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
             partnerName={partner?.name ?? null}
             partnerOnline={Boolean(partner && online[partner.id])}
           />
+          <PushSetup />
           <button className="btn-ghost text-sm" onClick={copyInvite}>
             {copied ? '✓ copied' : 'Copy invite link'}
           </button>
           <span className="rounded-full border border-white/15 bg-white/10 px-3 py-1.5 font-mono text-xs tracking-widest">
             {state.room?.code}
           </span>
+          {secure && (
+            <span
+              className="rounded-full border border-emerald-300/30 bg-emerald-300/10 px-3 py-1.5 text-xs text-emerald-100"
+              title={`End-to-end encrypted · key fingerprint ${secure.fingerprint}`}
+            >
+              🔒 e2ee
+            </span>
+          )}
           <span className="text-xs text-white/50">{partner && online[partner.id] ? '● together' : '○ waiting'}</span>
         </div>
         {copyError && <p className="basis-full text-right text-xs text-[#FF8FAB]" role="alert">{copyError}</p>}
@@ -705,6 +839,8 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
               <MovieStage
                 mode={activity}
                 state={state.movie}
+                queue={state.queue}
+                onQueue={updateQueue}
                 onSync={syncMovie}
                 onLoad={loadMedia}
                 onReaction={(emoji) => {

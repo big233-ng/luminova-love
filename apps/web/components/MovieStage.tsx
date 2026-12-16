@@ -6,6 +6,7 @@ import Hls from 'hls.js';
 import type {
   MediaCategory,
   MediaType,
+  MovieQueueItem,
   MovieSyncState,
   InteractionAction,
 } from '@luminova/types';
@@ -144,6 +145,8 @@ function ControlButton({
 
 export function MovieStage({
   state,
+  queue = [],
+  onQueue,
   onSync,
   onLoad,
   onReaction,
@@ -151,6 +154,8 @@ export function MovieStage({
   mode,
 }: {
   state: MovieSyncState | null;
+  queue?: MovieQueueItem[];
+  onQueue?: (queue: MovieQueueItem[]) => void;
   onSync: (playing: boolean, time: number) => void;
   onLoad: (url: string, mediaType: MediaType, category: MediaCategory, title?: string) => void;
   onReaction: (emoji: string) => void;
@@ -348,6 +353,7 @@ export function MovieStage({
                 setPlaying(false);
                 setLocalTime(0);
                 onSyncRef.current(false, 0);
+                playNextRef.current();
               }
             }
           },
@@ -511,6 +517,62 @@ export function MovieStage({
     },
     [onAction, onLoad],
   );
+
+  // --------------------------------------------------------- watch queue ----
+  const playNextRef = useRef<() => boolean>(() => false);
+
+  const playNext = useCallback(() => {
+    const [next, ...rest] = queue;
+    if (!next) return false;
+    onQueue?.(rest);
+    setSelected(null);
+    onLoad(next.url, next.mediaType, next.category, next.title);
+    onAction('TAP');
+    return true;
+  }, [queue, onQueue, onLoad, onAction]);
+
+  useEffect(() => {
+    playNextRef.current = playNext;
+  }, [playNext]);
+
+  const enqueue = useCallback(async (item: CatalogItem) => {
+    if (!onQueue) return;
+    let target = item.playUrl;
+    if (!target && item.archiveId) {
+      setResolvingId(item.id);
+      try {
+        const data = (await fetchJsonTimeout(`/api/catalog?resolve=${encodeURIComponent(item.archiveId)}`)) as { ok: boolean; url?: string; error?: string };
+        if (data.ok && data.url) target = data.url;
+      } catch {
+        setCatalogError('Could not prepare that title for the queue.');
+      } finally {
+        setResolvingId(null);
+      }
+    }
+    if (!target) {
+      setCatalogError('That title has no playable copy to queue — try one with a trailer or an open film.');
+      return;
+    }
+    if (queue.some((entry) => entry.url === target)) {
+      setCatalogError('Already waiting in your queue.');
+      return;
+    }
+    const label = `${item.title}${item.year ? ` (${item.year})` : ''}`;
+    onQueue([
+      ...queue,
+      {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        url: target,
+        title: label,
+        mediaType: item.kind === 'anime' ? 'anime' : 'movie',
+        category: guidFor(item),
+        addedBy: '',
+        addedAt: Date.now(),
+      },
+    ]);
+    setCatalogError('');
+    onAction('TAP');
+  }, [queue, onQueue, onAction]);
 
   // ------------------------------------------------------------- playback --
   useEffect(() => {
@@ -977,6 +1039,7 @@ export function MovieStage({
               if (loop) return;
               setPlaying(false);
               onSync(false, 0);
+              playNextRef.current();
             }}
           >
             {subTrackUrl && (
@@ -1252,6 +1315,61 @@ export function MovieStage({
         </AnimatePresence>
       </div>
 
+      {/* ---------------------------------------------------- watch queue -- */}
+      {onQueue && (
+        <div className="rounded-2xl border border-white/10 bg-white/[0.04] px-3 py-2">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[11px] uppercase tracking-wider text-white/40">
+              Watch queue{queue.length ? ` · ${queue.length}` : ''}
+            </p>
+            {queue.length > 0 && (
+              <button
+                type="button"
+                onClick={() => playNext()}
+                className="rounded-full border border-white/20 bg-white/10 px-2.5 py-1 text-[11px] text-white/80 transition hover:bg-white/20"
+              >
+                ▶ Play next
+              </button>
+            )}
+          </div>
+          {queue.length === 0 ? (
+            <p className="mt-1 text-[11px] text-white/35">
+              Nothing queued yet — open a title and press “Queue” to line up the next one.
+            </p>
+          ) : (
+            <ul className="mt-2 flex gap-2 overflow-x-auto pb-1">
+              {queue.map((item) => (
+                <li
+                  key={item.id}
+                  className="flex-none rounded-xl border border-white/10 bg-black/20 px-3 py-2"
+                >
+                  <p className="max-w-[190px] truncate text-[11px] font-medium text-white/85">{item.title}</p>
+                  <div className="mt-1 flex gap-2 text-[10px]">
+                    <button
+                      type="button"
+                      className="text-white/60 hover:text-white"
+                      onClick={() => {
+                        onQueue(queue.filter((entry) => entry.id !== item.id));
+                        onLoad(item.url, item.mediaType, item.category, item.title);
+                      }}
+                    >
+                      Play now
+                    </button>
+                    <button
+                      type="button"
+                      className="text-white/35 hover:text-white/70"
+                      onClick={() => onQueue(queue.filter((entry) => entry.id !== item.id))}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
       {/* ------------------------------------------------------ reactions -- */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/10 bg-white/[0.04] px-3 py-2">
         <div className="flex items-center gap-1">
@@ -1389,11 +1507,23 @@ export function MovieStage({
                     {[selected.genre.join(' · '), selected.country, selected.language, selected.status].filter(Boolean).join(' · ')}
                     {selected.trailerOnly ? ' · Trailer plays in the shared player' : ''}
                   </p>
-                  {['tvmaze', 'anilist', 'kitsu', 'tmdb'].includes(selected.source) && (
-                    <button type="button" onClick={() => void toggleEpisodes()} className="mt-2 rounded-full border border-white/15 bg-white/10 px-2.5 py-1 text-[11px] text-white/80 transition hover:bg-white/20">
-                      📺 {episodesOpen ? 'Hide episodes' : 'Seasons & episodes'}
-                    </button>
-                  )}
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {['tvmaze', 'anilist', 'kitsu', 'tmdb'].includes(selected.source) && (
+                      <button type="button" onClick={() => void toggleEpisodes()} className="rounded-full border border-white/15 bg-white/10 px-2.5 py-1 text-[11px] text-white/80 transition hover:bg-white/20">
+                        📺 {episodesOpen ? 'Hide episodes' : 'Seasons & episodes'}
+                      </button>
+                    )}
+                    {onQueue && resolvingId !== selected.id && (
+                      <button
+                        type="button"
+                        onClick={() => void enqueue(selected)}
+                        className="rounded-full border border-white/15 bg-white/10 px-2.5 py-1 text-[11px] text-white/80 transition hover:bg-white/20"
+                        aria-label={`Queue ${selected.title}`}
+                      >
+                        ＋ Queue
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             )}

@@ -6,10 +6,27 @@
 
 ## Environment
 Copy `.env.example` and fill in:
-- `DATABASE_URL` — Postgres connection string (rotate any credential that was ever committed).
-- `CLIENT_ORIGIN` — public web origin allowed by CORS (e.g. `https://yourdomain.com`).
-- `NEXT_PUBLIC_SERVER_URL` — public realtime URL the browser should connect to.
-- Optional: `TMDB_API_KEY`, `YOUTUBE_API_KEY` (richer Latest lanes), `AI_API_KEY`, `STRIPE_SECRET_KEY`, VAPID keys for push.
+- `DATABASE_URL` - Postgres connection string (rotate any credential that was ever committed).
+- `CLIENT_ORIGIN` - public web origin allowed by CORS (e.g. `https://yourdomain.com`).
+- `NEXT_PUBLIC_SERVER_URL` - public realtime URL the browser should connect to.
+- Optional: `TMDB_API_KEY`, `YOUTUBE_API_KEY` (richer Latest lanes), `AI_API_KEY`, `STRIPE_SECRET_KEY`.
+- Push: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`. Generate a pair once with
+  `node services/realtime/node_modules/web-push/src/cli.js generate-vapid-keys` (or `npx web-push generate-vapid-keys`)
+  and put the **public** key in both `VAPID_PUBLIC_KEY` and `NEXT_PUBLIC_VAPID_PUBLIC_KEY` if your host splits web/realtime env.
+- `PRESENCE_TTL_MS` - how long a silent member keeps a room seat (default `120000`). Raise for flaky mobile
+  networks, lower if ghost seats annoy you.
+
+## Database migration (required for the co-watch queue)
+The shared watch queue adds `Room.queue Json @default("[]")`:
+```bash
+cd services/realtime
+npx prisma migrate deploy      # production, with DATABASE_URL set
+# or during development:
+npx prisma db push
+npx prisma generate
+```
+Deploy the migration **before** rolling out the new realtime build, otherwise `setQueue` fails on the missing column.
+
 
 ## Commands
 ```bash
@@ -21,6 +38,12 @@ node apps/web/node_modules/next/dist/bin/next start -p 3000   # web (from apps/w
 ```
 
 ## Notes
+- **Chat encryption is end-to-end.** The AES-GCM room key is created in the browser and travels only in the
+  invite link fragment (`/room/CODE?token=...\#k=...`). Servers store ciphertext (`e2ee1.…`) and cannot read it.
+  If both partners lose the invite link/key, and the browser storage is cleared, old history is unrecoverable by design.
+- Room seats are reclaimed after `PRESENCE_TTL_MS`; a closed laptop no longer blocks a partner from rejoining.
+- PWA: the web app registers `public/sw.js`, serves `/manifest.webmanifest`, and supports Web Push (messages + calls).
+  Push requires HTTPS (or localhost) and the VAPID keys above.
 - WebRTC calls use public STUN servers; add a TURN server in `CallPanel.tsx` (`ICE_SERVERS`) if your users sit behind strict corporate NATs.
-- MediaPipe live face tracking and the Deezer/iTunes music search load from public CDNs at runtime — ensure your content-security policy allows `cdn.jsdelivr.net` and `storage.googleapis.com` if you set one.
+- MediaPipe live face tracking and the Deezer/iTunes music search load from public CDNs at runtime - ensure your content-security policy allows `cdn.jsdelivr.net` and `storage.googleapis.com` if you set one.
 - Rotate the Supabase password that previously appeared in `.env.example` history before going public.

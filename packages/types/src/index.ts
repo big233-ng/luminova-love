@@ -96,7 +96,8 @@ export type AnimationType =
 
 export type EmoteType =
   | 'laugh' | 'cry' | 'kiss' | 'blush' | 'sleep' | 'wave' | 'dance' | 'surprise'
-  | 'hug' | 'wink' | 'love' | 'angry' | 'think' | 'celebrate' | 'flirt' | 'smug' | 'excited';
+  | 'hug' | 'wink' | 'love' | 'angry' | 'think' | 'celebrate' | 'flirt' | 'smug' | 'excited'
+  | 'dab' | 'shy' | 'pout' | 'cheer';
 
 export type BodyShape = 'chibi' | 'classic' | 'tall';
 
@@ -151,6 +152,17 @@ export interface User {
   loveLanguage?: LoveLanguage;
 }
 
+/** A title waiting in the couple's shared watch queue. */
+export interface MovieQueueItem {
+  id: string;
+  url: string;
+  title: string;
+  mediaType: MediaType;
+  category: MediaCategory;
+  addedBy: string;
+  addedAt: number;
+}
+
 export interface Room {
   id: string;
   code: string;
@@ -161,6 +173,8 @@ export interface Room {
   activity: ActivityType;
   mediaUrl?: string;
   season: SeasonId;
+  /** Shared "watch next" list, newest last. */
+  queue?: MovieQueueItem[];
 }
 
 export interface ChatMessage {

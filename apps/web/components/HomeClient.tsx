@@ -6,10 +6,49 @@ import { useRouter } from 'next/navigation';
 import { GlassPanel, NeonButton } from '@luminova/ui';
 import { colors, gradients } from '@luminova/tokens';
 import type { Character } from '@luminova/types';
-import { getSocket, request, saveSession, type SessionUser } from '@/lib/socket';
+import {
+  forgetRoom,
+  getSocket,
+  listRooms,
+  rememberRoom,
+  request,
+  saveSession,
+  type SavedRoom,
+  type SessionUser,
+} from '@/lib/socket';
 import { Events } from '@/lib/events';
+import { cryptoAvailable, generateRoomKey, keyFromHash, rememberKey, withKey } from '@/lib/e2ee';
 import { CharacterStudio } from './CharacterStudio';
 import { makeDefaultLook } from '@/lib/avatar-options';
+
+interface ParsedInvite {
+  code: string;
+  token: string;
+  key: string | null;
+}
+
+/** Accepts a full invite link, `CODE token [key]`, or the two separate fields. */
+export function parseInvite(raw: string): ParsedInvite | null {
+  const value = raw.trim();
+  if (!value) return null;
+  if (/^https?:\/\//i.test(value)) {
+    try {
+      const url = new URL(value);
+      const match = url.pathname.match(/\/room\/([A-Za-z0-9]+)/i);
+      const token = url.searchParams.get('token') ?? '';
+      const hash = new URLSearchParams(url.hash.replace(/^#/, ''));
+      if (!match || !token) return null;
+      return { code: match[1].toUpperCase(), token, key: hash.get('k') };
+    } catch {
+      return null;
+    }
+  }
+  const parts = value.split(/[\s,|]+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return { code: parts[0].toUpperCase(), token: parts[1], key: parts[2] ?? null };
+  }
+  return null;
+}
 
 interface RoomResponse {
   ok: boolean;
@@ -28,10 +67,12 @@ export default function HomeClient() {
   const [look, setLook] = useState<Character>(() => makeDefaultLook('feminine'));
   const [code, setCode] = useState('');
   const [token, setToken] = useState('');
+  const [inviteLink, setInviteLink] = useState('');
   const [mode, setMode] = useState<'create' | 'join'>('create');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [connected, setConnected] = useState(false);
+  const [spaces, setSpaces] = useState<SavedRoom[]>([]);
   const androidDownloadUrl = process.env.NEXT_PUBLIC_ANDROID_DOWNLOAD_URL;
 
   useEffect(() => {
@@ -47,6 +88,11 @@ export default function HomeClient() {
       socket.off('connect', onConnect);
       socket.off('disconnect', onDisconnect);
     };
+  }, []);
+
+  useEffect(() => {
+    setSpaces(listRooms());
+    if (keyFromHash()) setMode('join');
   }, []);
 
   const character = useMemo<Character>(
@@ -101,7 +147,19 @@ export default function HomeClient() {
         throw new Error(result.error ?? 'Could not create room');
       }
 
-      router.push(`/room/${result.room.code}?token=${result.room.inviteToken}`);
+      const key = cryptoAvailable() ? generateRoomKey() : null;
+      if (key) rememberKey(result.room.code, key);
+      rememberRoom({
+        code: result.room.code,
+        token: result.room.inviteToken,
+        name: result.room.name,
+        key: key ?? undefined,
+      });
+      const link = withKey(
+        `/room/${result.room.code}?token=${result.room.inviteToken}`,
+        key,
+      );
+      router.push(link);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong');
     } finally {
@@ -114,24 +172,42 @@ export default function HomeClient() {
     setError('');
 
     try {
+      const parsed = parseInvite(inviteLink) ?? {
+        code: code.trim().toUpperCase(),
+        token: token.trim(),
+        key: keyFromHash(),
+      };
+      if (!parsed.code || !parsed.token) {
+        throw new Error('Paste the invite link, or the room code and invite token.');
+      }
+
       await identify();
 
       const result = await request<RoomResponse>(Events.ROOM_JOIN, {
-        code: code.trim().toUpperCase(),
-        token: token.trim(),
+        code: parsed.code,
+        token: parsed.token,
       });
 
       if (!result.ok) {
         throw new Error(result.error ?? 'Invite not valid');
       }
 
-      router.push(`/room/${code.trim().toUpperCase()}?token=${encodeURIComponent(token.trim())}`);
+      if (parsed.key) rememberKey(parsed.code, parsed.key);
+      rememberRoom({
+        code: parsed.code,
+        token: parsed.token,
+        name: result.room?.name ?? 'Our room',
+        key: parsed.key ?? undefined,
+      });
+      router.push(
+        withKey(`/room/${parsed.code}?token=${encodeURIComponent(parsed.token)}`, parsed.key),
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong');
     } finally {
       setBusy(false);
     }
-  }, [identify, code, token, router]);
+  }, [identify, inviteLink, code, token, router]);
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !busy) {
@@ -220,23 +296,35 @@ export default function HomeClient() {
                   initial={{ opacity: 0, height: 0 }}
                   animate={{ opacity: 1, height: 'auto' }}
                   exit={{ opacity: 0, height: 0 }}
-                  className="mt-4 grid gap-3 sm:grid-cols-2"
+                  className="mt-4 space-y-3"
                 >
                   <input
-                    className="input uppercase"
-                    value={code}
-                    onChange={(e) => setCode(e.target.value)}
-                    onKeyDown={handleKeyDown}
-                    placeholder="Room code"
-                    maxLength={12}
-                  />
-                  <input
                     className="input"
-                    value={token}
-                    onChange={(e) => setToken(e.target.value)}
+                    value={inviteLink}
+                    onChange={(e) => setInviteLink(e.target.value)}
                     onKeyDown={handleKeyDown}
-                    placeholder="Invite token"
+                    placeholder="Paste the invite link they sent you"
+                    aria-label="Invite link"
                   />
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <input
+                      className="input uppercase"
+                      value={code}
+                      onChange={(e) => setCode(e.target.value)}
+                      onKeyDown={handleKeyDown}
+                      placeholder="or room code"
+                      maxLength={12}
+                      aria-label="Room code"
+                    />
+                    <input
+                      className="input"
+                      value={token}
+                      onChange={(e) => setToken(e.target.value)}
+                      onKeyDown={handleKeyDown}
+                      placeholder="or invite token"
+                      aria-label="Invite token"
+                    />
+                  </div>
                 </motion.div>
               )}
             </AnimatePresence>
@@ -254,6 +342,51 @@ export default function HomeClient() {
               <span className="text-xs text-white/45">No signup. Just the two of you.</span>
             </div>
           </GlassPanel>
+
+          {spaces.length > 0 && (
+            <div className="mt-5 rounded-2xl border border-white/10 bg-white/[0.04] p-4">
+              <div className="flex items-center justify-between">
+                <h2 className="font-heading text-sm font-semibold">Your spaces</h2>
+                <span className="text-[10px] uppercase tracking-wider text-white/35">saved on this device</span>
+              </div>
+              <ul className="mt-3 space-y-2">
+                {spaces.map((room) => (
+                  <li key={room.code} className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium">{room.name || 'Our room'}</p>
+                      <p className="font-mono text-[11px] tracking-widest text-white/40">
+                        {room.code} · {room.key ? 'encrypted' : 'not encrypted'}
+                      </p>
+                    </div>
+                    <div className="flex gap-2">
+                      <button
+                        className="btn-ghost text-xs"
+                        onClick={() => {
+                          if (room.key) rememberKey(room.code, room.key);
+                          rememberRoom({ ...room });
+                          router.push(
+                            withKey(`/room/${room.code}?token=${encodeURIComponent(room.token)}`, room.key ?? null),
+                          );
+                        }}
+                      >
+                        Open
+                      </button>
+                      <button
+                        className="btn-ghost text-xs text-white/40"
+                        aria-label={`Forget ${room.name || room.code}`}
+                        onClick={() => {
+                          forgetRoom(room.code);
+                          setSpaces(listRooms());
+                        }}
+                      >
+                        Forget
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           <div className="mt-5">
             {androidDownloadUrl ? (
