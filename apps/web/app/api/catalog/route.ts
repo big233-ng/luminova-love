@@ -1,4 +1,4 @@
-import { NextResponse, type NextRequest } from 'next/server';
+﻿import { NextResponse, type NextRequest } from 'next/server';
 import type { CatalogItem, CatalogKind, CatalogResponse } from '@/lib/catalog';
 
 /**
@@ -29,6 +29,13 @@ function cacheGet<T>(key: string): T | null {
     return null;
   }
   return hit.value as T;
+}
+
+/** Reads a cached value without expiring it, so it can be served stale. */
+function cachePeek<T>(key: string): { value: T; age: number } | null {
+  const hit = cache.get(key);
+  if (!hit) return null;
+  return { value: hit.value as T, age: Date.now() - hit.at };
 }
 
 function cacheSet(key: string, value: unknown) {
@@ -123,10 +130,14 @@ function archiveQuery(term: string, lane = ''): string {
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 80);
+  // Latest / Hollywood describe *recent* cinema. Without a year bound the
+  // open catalogue (mostly public-domain classics) floods those lanes, so ask
+  // the archive for modern uploads only.
+  const yearBound = lane === 'latest' ? ' AND year:[2020 TO 2026]' : lane === 'hollywood' ? ' AND year:[2000 TO 2026]' : '';
   if (!clean) {
-    return `${base} AND (${laneTerms[lane] ?? laneTerms.latest})`;
+    return `${base}${yearBound} AND (${laneTerms[lane] ?? laneTerms.latest})`;
   }
-  return `${base} AND (${clean})`;
+  return `${base}${yearBound} AND (${clean})`;
 }
 
 /** Keep the shared screen date-night safe. */
@@ -659,18 +670,39 @@ async function searchWikidata(term: string, lane: string): Promise<CatalogItem[]
   const genrePattern = genreRegex
     ? `?film wdt:P136 ?matchGenre. ?matchGenre rdfs:label ?matchLabel. FILTER(LANG(?matchLabel) = "en" && REGEX(LCASE(STR(?matchLabel)), "${genreRegex}"))`
     : '';
-  const sparql = `SELECT ?film ?filmLabel ?date ?vid ?img ?desc ?sitelinks (GROUP_CONCAT(DISTINCT ?genreLabel; separator="|") AS ?genres) WHERE {
+  // Descriptions and genre lists are the expensive part of this query. The
+  // Latest lane skips them (cards show title/year/poster), the genre lanes pay
+  // a little more for richer chips and overviews.
+  const withGenres = Boolean(genreRegex);
+  const genresProj = withGenres
+    ? '(GROUP_CONCAT(DISTINCT ?genreLabel; separator="|") AS ?genres)'
+    : '("" AS ?genres)';
+  const selectParts = ['?film', '?filmLabel', '?date', '?vid', '?img', '?sitelinks'];
+  if (lane !== 'latest') selectParts.push('?desc');
+  selectParts.push(genresProj);
+  const select = `${withGenres ? 'SELECT' : 'SELECT DISTINCT'} ${selectParts.join(' ')}`;
+  const genreJoin = withGenres
+    ? 'OPTIONAL { ?film wdt:P136 ?genre. ?genre rdfs:label ?genreLabel. FILTER(LANG(?genreLabel) = "en") }'
+    : '';
+  const descJoin = lane === 'latest' ? '' : 'OPTIONAL { ?film schema:description ?desc. FILTER(LANG(?desc) = "en") }';
+  const groupBy = withGenres
+    ? `GROUP BY ?film ?filmLabel ?date ?vid ?img ?sitelinks${lane === 'latest' ? '' : ' ?desc'}`
+    : '';
+  const rowLimit = lane === 'latest' ? 300 : 120;
+  const sparql = `${select} WHERE {
     ?film wdt:P31 wd:Q11424;
           wdt:P577 ?date;
           wdt:P1651 ?vid;
           wikibase:sitelinks ?sitelinks.
     FILTER(?date >= "2024-01-01T00:00:00Z"^^xsd:dateTime && ?date < "2027-01-01T00:00:00Z"^^xsd:dateTime)
+    # A 2025 re-release is not a 2025 film: skip anything already published earlier.
+    FILTER NOT EXISTS { ?film wdt:P577 ?firstDate. FILTER(?firstDate < "2024-01-01T00:00:00Z"^^xsd:dateTime) }
     ${genrePattern}
-    OPTIONAL { ?film wdt:P136 ?genre. ?genre rdfs:label ?genreLabel. FILTER(LANG(?genreLabel) = "en") }
+    ${genreJoin}
+    ${descJoin}
     OPTIONAL { ?film wdt:P18 ?img }
-    OPTIONAL { ?film schema:description ?desc. FILTER(LANG(?desc) = "en") }
     SERVICE wikibase:label { bd:serviceParam wikibase:language "en" }
-  } GROUP BY ?film ?filmLabel ?date ?vid ?img ?desc ?sitelinks ORDER BY DESC(?sitelinks) LIMIT 250`;
+  } ${groupBy} ORDER BY DESC(?sitelinks) LIMIT ${rowLimit}`;
   const payload = await fetchJson<{ results?: { bindings?: WikidataBinding[] } }>(
     `https://query.wikidata.org/sparql?format=json&query=${encodeURIComponent(sparql)}`,
     { headers: { accept: 'application/sparql-results+json' }, timeoutMs: 30000 },
@@ -702,7 +734,9 @@ async function searchWikidata(term: string, lane: string): Promise<CatalogItem[]
       kind: 'movie',
       title: label,
       year: Number.isFinite(year) ? year : null,
-      poster: fileName ? `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(fileName)}?width=480` : null,
+      poster: fileName
+        ? `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(fileName)}?width=480`
+        : `https://i.ytimg.com/vi/${trailerId}/hqdefault.jpg`,
       backdrop: null,
       overview: summarise(binding.desc?.value ?? '', 320),
       rating: null,
@@ -929,7 +963,14 @@ async function loadCatalogItems(kind: CatalogKind, lane: string, query: string):
     ]);
     const commons = settled[0].status === 'fulfilled' ? settled[0].value : [];
     const archive = settled[1].status === 'fulfilled' ? settled[1].value : [];
-    const items = dedupeItems([...commons, ...archive]).slice(0, PAGE_SIZE);
+    // The open catalogues are rich in public-domain classics. They belong in the
+    // classics lane, never in Latest - a 1955 B-movie under "Latest 2024-26"
+    // reads as a broken product.
+    const minYear = lane === 'latest' ? 2020 : 2000;
+    const items = dedupeItems([...commons, ...archive])
+      .filter((item) => item.year != null && item.year >= minYear)
+      .sort((a, b) => Number(Boolean(b.playUrl)) - Number(Boolean(a.playUrl)))
+      .slice(0, PAGE_SIZE);
     return { items, source: items.some((item) => item.source === 'commons') && items.some((item) => item.source === 'archive') ? 'mixed' : (items[0]?.source ?? 'archive') };
   }
 
@@ -1007,8 +1048,29 @@ export async function GET(request: NextRequest) {
   }
 
   const cacheKey = `list:${kind}:${lane}:${query.toLowerCase()}`;
-  const cached = cacheGet<CatalogResponse>(cacheKey);
-  if (cached) return NextResponse.json(cached);
+  // Peek first: cacheGet() deletes expired entries, which would make the stale
+  // branch below unreachable.
+  const peeked = cachePeek<CatalogResponse>(cacheKey);
+  if (peeked && peeked.age <= CACHE_TTL_MS) return NextResponse.json(peeked.value);
+
+  // Stale-while-revalidate. Live catalogues (especially Wikidata's Latest
+  // query) can take a while on a cold cache; serve the previous list
+  // instantly and refresh it in the background instead of showing a spinner.
+  if (peeked && peeked.age < 24 * 60 * 60 * 1000) {
+    void loadCatalogItems(kind, lane, query)
+      .then(({ items, source }) => {
+        cacheSet(cacheKey, {
+          ok: true,
+          source,
+          kind,
+          lane,
+          items,
+          browsing: query.length === 0,
+        } satisfies CatalogResponse);
+      })
+      .catch(() => undefined);
+    return NextResponse.json(peeked.value);
+  }
 
   try {
     const { items, source } = await loadCatalogItems(kind, lane, query);
@@ -1038,3 +1100,4 @@ export async function GET(request: NextRequest) {
     );
   }
 }
+
