@@ -503,7 +503,7 @@ export function MovieStage({
           } finally {
             setEpisodesLoading(false);
           }
-          setCatalogError('No direct trailer for this one — pick an episode below, or share your screen from the official page.');
+          setCatalogError(item.externalUrl ? 'No in-app stream for this title yet — choose an episode below or open the official page to watch together.' : 'No playable stream found for this title yet.');
         } else {
           setCatalogError(item.externalUrl
             ? 'This title is catalogued here but plays on its official page. Use “details ↗” below to open it together.'

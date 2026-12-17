@@ -305,6 +305,8 @@ function mapKitsu(rows: KitsuRow[]): CatalogItem[] {
       const a = row.attributes;
       const year = a.startDate ? Number.parseInt(a.startDate.slice(0, 4), 10) : NaN;
       const score = a.averageRating ? Number.parseFloat(a.averageRating) / 10 : NaN;
+      // An anime with a known episode count is a full series, not a trailer-only card.
+      const hasEpisodes = (a.episodeCount ?? 0) > 0;
       return {
         id: `kitsu:${row.id}`,
         source: 'kitsu',
@@ -326,7 +328,7 @@ function mapKitsu(rows: KitsuRow[]): CatalogItem[] {
         status: null,
         runtime: null,
         container: null,
-        trailerOnly: Boolean(a.youtubeVideoId),
+        trailerOnly: !hasEpisodes,
       };
     });
 }
@@ -395,6 +397,8 @@ async function searchAniList(term: string, lane: string): Promise<CatalogItem[]>
     .map<CatalogItem>((media) => {
       const trailerId = media.trailer?.site === 'youtube' ? media.trailer.id : null;
       const playUrl = trailerId ? `https://www.youtube.com/watch?v=${trailerId}` : null;
+      // An anime with a known episode count is a full series, not a trailer-only card.
+      const hasEpisodes = (media.episodes ?? 0) > 0;
       return {
         id: `anilist:${media.id}`,
         source: 'anilist',
@@ -416,7 +420,7 @@ async function searchAniList(term: string, lane: string): Promise<CatalogItem[]>
         status: media.status ?? null,
         runtime: media.duration ?? null,
         container: null,
-        trailerOnly: Boolean(playUrl),
+        trailerOnly: !hasEpisodes,
       };
     })
     .filter((item) => familyFriendly(item.title, item.overview));
@@ -911,16 +915,19 @@ function dedupeItems(items: CatalogItem[]): CatalogItem[] {
 }
 
 async function loadCatalogItems(kind: CatalogKind, lane: string, query: string): Promise<{ items: CatalogItem[]; source: CatalogResponse['source'] }> {
+  // Browse feeds show items that can actually be used: a real trailer link or
+  // an anime/movie that is not trailer-only.
+  const isWatchable = (item: CatalogItem) => Boolean(item.playUrl) || !item.trailerOnly;
   if (kind === 'anime') {
     try {
       const items = await searchAniList(query, lane);
-      const playable = query.trim() ? items : items.filter((item) => item.playUrl);
+      const playable = query.trim() ? items : items.filter(isWatchable);
       if (playable.length) return { items: playable, source: 'anilist' };
     } catch (error) {
       console.error('[catalog] AniList unavailable, falling back to Kitsu', error);
     }
     const kitsu = await searchKitsu(query);
-    return { items: query.trim() ? kitsu : kitsu.filter((item) => item.playUrl), source: 'kitsu' };
+    return { items: query.trim() ? kitsu : kitsu.filter(isWatchable), source: 'kitsu' };
   }
 
   if (lane === 'kdrama' || lane === 'cdrama') {
@@ -939,6 +946,31 @@ async function loadCatalogItems(kind: CatalogKind, lane: string, query: string):
   }
 
   if (lane === 'latest' || lane === 'hollywood') {
+    // Prefer real, playable catalogue entries (public-domain films from the
+    // Internet Archive) over trailer-only metadata cards (Wikidata/TMDB only
+    // expose the official trailer video).
+    const settled = await Promise.allSettled([
+      searchCommons(query, lane),
+      searchArchive(query, lane === 'latest' ? 'romance' : lane),
+    ]);
+    const commons = settled[0].status === 'fulfilled' ? settled[0].value : [];
+    const archive = settled[1].status === 'fulfilled' ? settled[1].value : [];
+    // The open catalogues are rich in public-domain classics. They belong in the
+    // classics lane, never in Latest - a 1955 B-movie under "Latest 2024-26"
+    // reads as a broken product.
+    const minYear = lane === 'latest' ? 2020 : 2000;
+    const openItems = dedupeItems([...commons, ...archive])
+      .filter((item) => item.year != null && item.year >= minYear)
+      .sort((a, b) => Number(Boolean(b.playUrl)) - Number(Boolean(a.playUrl)))
+      .slice(0, PAGE_SIZE);
+    if (openItems.length) {
+      return {
+        items: openItems,
+        source: openItems.some((item) => item.source === 'commons') && openItems.some((item) => item.source === 'archive')
+          ? 'mixed'
+          : (openItems[0]?.source ?? 'archive'),
+      };
+    }
     const tmdbKey = process.env.TMDB_API_KEY;
     if (tmdbKey) {
       try {
@@ -957,21 +989,7 @@ async function loadCatalogItems(kind: CatalogKind, lane: string, query: string):
         if (yt.length) return { items: yt, source: 'youtube' };
       } catch { /* fall through */ }
     }
-    const settled = await Promise.allSettled([
-      searchCommons(query, lane),
-      searchArchive(query, lane === 'latest' ? 'romance' : lane),
-    ]);
-    const commons = settled[0].status === 'fulfilled' ? settled[0].value : [];
-    const archive = settled[1].status === 'fulfilled' ? settled[1].value : [];
-    // The open catalogues are rich in public-domain classics. They belong in the
-    // classics lane, never in Latest - a 1955 B-movie under "Latest 2024-26"
-    // reads as a broken product.
-    const minYear = lane === 'latest' ? 2020 : 2000;
-    const items = dedupeItems([...commons, ...archive])
-      .filter((item) => item.year != null && item.year >= minYear)
-      .sort((a, b) => Number(Boolean(b.playUrl)) - Number(Boolean(a.playUrl)))
-      .slice(0, PAGE_SIZE);
-    return { items, source: items.some((item) => item.source === 'commons') && items.some((item) => item.source === 'archive') ? 'mixed' : (items[0]?.source ?? 'archive') };
+    return { items: [], source: 'archive' };
   }
 
   if (lane === 'open') {
@@ -981,11 +999,15 @@ async function loadCatalogItems(kind: CatalogKind, lane: string, query: string):
     return { items: dedupeItems([...commons, ...archive]).slice(0, PAGE_SIZE), source: 'mixed' };
   }
 
+  // For movies, prefer playable entries (the open archive) over trailer-only
+  // metadata cards (Wikidata only exposes official trailers).
+  const archiveItems = await searchArchive(query, lane);
+  if (archiveItems.length) return { items: archiveItems, source: 'archive' };
   try {
     const wiki = await searchWikidata(query, lane);
     if (wiki.length) return { items: wiki, source: 'wikidata' };
-  } catch { /* fall through to the classics archive */ }
-  return { items: await searchArchive(query, lane), source: 'archive' };
+  } catch { /* fall through */ }
+  return { items: [], source: 'archive' };
 }
 
 // ---------------------------------------------------------------- route -----
