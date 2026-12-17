@@ -23,7 +23,7 @@ services:
     name: luminova-love-web
     runtime: node
     plan: starter
-    buildCommand: npm ci --include=dev && npm run build -w @luminova/web
+    buildCommand: npm ci --include=dev && npm run build
     startCommand: npm run start -w @luminova/web
     healthCheckPath: /
     envVars:

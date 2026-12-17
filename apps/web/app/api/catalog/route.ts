@@ -971,6 +971,13 @@ async function loadCatalogItems(kind: CatalogKind, lane: string, query: string):
           : (openItems[0]?.source ?? 'archive'),
       };
     }
+    // The fresh window can be thin (or the archive can hiccup). A full,
+    // playable film is still a better date night than a trailer card, so fall
+    // back to the open catalogue without the year bound before trailers.
+    try {
+      const fullFilms = await searchArchive(query, 'classics');
+      if (fullFilms.length) return { items: fullFilms, source: 'archive' };
+    } catch { /* fall through to metadata sources */ }
     const tmdbKey = process.env.TMDB_API_KEY;
     if (tmdbKey) {
       try {

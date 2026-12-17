@@ -28,6 +28,24 @@ if (TURN_URL) {
   });
 }
 
+/** Friendly, actionable copy for the browser's permission/device errors. */
+function mediaErrorMessage(error: unknown): string {
+  const name = error instanceof DOMException ? error.name : '';
+  if (name === 'NotAllowedError' || name === 'SecurityError') {
+    return 'Camera and microphone need your approval. Tap the lock / camera icon in the address bar, allow both, then press Call again. Nothing is rejected automatically.';
+  }
+  if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+    return 'No camera or microphone was found on this device. You can still join with screen share.';
+  }
+  if (name === 'NotReadableError' || name === 'TrackStartError') {
+    return 'Another app is using your camera or microphone. Close it (or the other call) and try again.';
+  }
+  if (name === 'OverconstrainedError') {
+    return 'This camera does not support the requested mode. Try again — we will use a simpler setting.';
+  }
+  return 'Could not start the call. Allow camera/microphone access when your browser asks, then try again.';
+}
+
 export function CallPanel({
   roomId,
   myId,
@@ -53,6 +71,7 @@ export function CallPanel({
   const localStreamRef = useRef<MediaStream | null>(null);
   const remoteStreamRef = useRef<MediaStream | null>(null);
   const screenStreamRef = useRef<MediaStream | null>(null);
+  const pendingScreenRef = useRef<MediaStream | null>(null);
   const pendingOfferRef = useRef<RTCSessionDescriptionInit | null>(null);
   const iceQueueRef = useRef<RTCIceCandidateInit[]>([]);
   const localVideoRef = useRef<HTMLVideoElement>(null);
@@ -77,12 +96,14 @@ export function CallPanel({
   const cleanup = useCallback(() => {
     localStreamRef.current?.getTracks().forEach((track) => track.stop());
     screenStreamRef.current?.getTracks().forEach((track) => track.stop());
+    pendingScreenRef.current?.getTracks().forEach((track) => track.stop());
     remoteStreamRef.current?.getTracks().forEach((track) => track.stop());
     pcRef.current?.close();
     pcRef.current = null;
     localStreamRef.current = null;
     remoteStreamRef.current = null;
     screenStreamRef.current = null;
+    pendingScreenRef.current = null;
     pendingOfferRef.current = null;
     iceQueueRef.current = [];
     if (localVideoRef.current) localVideoRef.current.srcObject = null;
@@ -111,11 +132,67 @@ export function CallPanel({
   }, [sendSignal]);
 
   const startLocalMedia = useCallback(async (pc: RTCPeerConnection) => {
-    const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+    if (!navigator.mediaDevices?.getUserMedia) {
+      throw new DOMException('Media devices are unavailable in this browser.', 'NotFoundError');
+    }
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+    } catch (error) {
+      const name = error instanceof DOMException ? error.name : '';
+      // Only downgrade when the camera itself is missing/busy — permission
+      // prompts always reach the user first and are never auto-rejected.
+      if (name === 'NotFoundError' || name === 'NotReadableError' || name === 'OverconstrainedError') {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        setError('Camera unavailable — you are joining with microphone only. You can still share your screen.');
+      } else {
+        throw error;
+      }
+    }
     localStreamRef.current = stream;
     if (localVideoRef.current) localVideoRef.current.srcObject = stream;
     stream.getTracks().forEach((track) => pc.addTrack(track, stream));
     return stream;
+  }, []);
+
+  /** Swap the outgoing camera track for the screen the couple is watching. */
+  const applyScreen = useCallback(async (pc: RTCPeerConnection, screen: MediaStream) => {
+    const screenTrack = screen.getVideoTracks()[0];
+    if (!screenTrack) return;
+    screenStreamRef.current = screen;
+    pendingScreenRef.current = null;
+    const sender = pc.getSenders().find((candidate) => candidate.track?.kind === 'video');
+    await sender?.replaceTrack(screenTrack).catch(() => undefined);
+    if (localVideoRef.current) localVideoRef.current.srcObject = screen;
+    if (propsRef.current.partnerId) sendSignal(propsRef.current.partnerId, { type: 'share', sharing: true });
+    setSharing(true);
+    screenTrack.onended = () => {
+      screenStreamRef.current = null;
+      if (propsRef.current.partnerId) sendSignal(propsRef.current.partnerId, { type: 'share', sharing: false });
+      setSharing(false);
+      if (localVideoRef.current && localStreamRef.current) localVideoRef.current.srcObject = localStreamRef.current;
+      const cameraTrack = localStreamRef.current?.getVideoTracks()[0];
+      void sender?.replaceTrack(cameraTrack ?? null).catch(() => undefined);
+    };
+  }, [sendSignal]);
+
+  /** Capture the screen while the click is still a user gesture (watch party). */
+  const captureScreen = useCallback(async (): Promise<MediaStream | null> => {
+    try {
+      if (!navigator.mediaDevices?.getDisplayMedia) return null;
+      const screen = await navigator.mediaDevices.getDisplayMedia({
+        video: { frameRate: { ideal: 30 } },
+        audio: true,
+      });
+      pendingScreenRef.current = screen;
+      return screen;
+    } catch {
+      setError('Screen sharing was skipped. Allow screen share when asked, or use “Share screen” in the call to host the watch party.');
+      return null;
+    }
   }, []);
 
   const flushIce = useCallback(async (pc: RTCPeerConnection) => {
@@ -136,9 +213,9 @@ export function CallPanel({
       await pc.setLocalDescription(offer);
       sendSignal(target, { type: 'offer', sdp: offer });
       setStatus('calling');
-    } catch {
-      setError('Camera/mic permission was denied, or no device is available.');
+    } catch (error) {
       cleanup();
+      setError(mediaErrorMessage(error));
     }
   }, [cleanup, ensurePeerConnection, sendSignal, startLocalMedia]);
 
@@ -157,11 +234,13 @@ export function CallPanel({
       sendSignal(target, { type: 'answer', sdp: answer });
       pendingOfferRef.current = null;
       setStatus('connected');
-    } catch {
-      setError('Could not start the call. Check camera/mic permissions.');
+      const pending = pendingScreenRef.current;
+      if (pending) await applyScreen(pc, pending);
+    } catch (error) {
       cleanup();
+      setError(mediaErrorMessage(error));
     }
-  }, [cleanup, ensurePeerConnection, flushIce, sendSignal, startLocalMedia]);
+  }, [applyScreen, cleanup, ensurePeerConnection, flushIce, sendSignal, startLocalMedia]);
 
   const hangUp = useCallback(() => {
     sendHangup(propsRef.current.partnerId);
@@ -184,7 +263,7 @@ export function CallPanel({
     setCamOff(next);
   }, [camOff]);
 
-  const toggleShare = useCallback(async () => {
+  const toggleShare = useCallback(async (prefetched?: MediaStream | null) => {
     const pc = pcRef.current;
     if (!pc) return;
     if (sharing) {
@@ -198,27 +277,20 @@ export function CallPanel({
       setSharing(false);
       return;
     }
-    try {
-      const screen = await navigator.mediaDevices.getDisplayMedia({ video: true });
-      screenStreamRef.current = screen;
-      const screenTrack = screen.getVideoTracks()[0];
-      const sender = pc.getSenders().find((s) => s.track?.kind === 'video');
-      await sender?.replaceTrack(screenTrack);
-      if (localVideoRef.current) localVideoRef.current.srcObject = screen;
-      if (propsRef.current.partnerId) sendSignal(propsRef.current.partnerId, { type: 'share', sharing: true });
-      screenTrack.onended = () => {
-        screenStreamRef.current = null;
-        if (propsRef.current.partnerId) sendSignal(propsRef.current.partnerId, { type: 'share', sharing: false });
-        setSharing(false);
-        if (localVideoRef.current && localStreamRef.current) localVideoRef.current.srcObject = localStreamRef.current;
-        const cameraTrack = localStreamRef.current?.getVideoTracks()[0];
-        void sender?.replaceTrack(cameraTrack ?? null).catch(() => undefined);
-      };
-      setSharing(true);
-    } catch {
-      setError('Screen sharing was cancelled or is unavailable.');
+    let screen = prefetched ?? pendingScreenRef.current;
+    if (!screen) {
+      try {
+        if (!navigator.mediaDevices?.getDisplayMedia) {
+          throw new Error('Screen share unavailable');
+        }
+        screen = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+      } catch {
+        setError('Screen sharing was cancelled or is unavailable. Choose a tab/window to share, or keep the call on camera.');
+        return;
+      }
     }
-  }, [sharing]);
+    await applyScreen(pc, screen);
+  }, [applyScreen, sharing, sendSignal]);
 
   useEffect(() => {
     const socket = getSocket();
@@ -231,8 +303,17 @@ export function CallPanel({
       } else if (signal.type === 'answer') {
         const pc = pcRef.current;
         if (pc) {
-          void pc.setRemoteDescription(signal.sdp).then(() => flushIce(pc)).catch(() => undefined);
-          setStatus('connected');
+          void (async () => {
+            try {
+              await pc.setRemoteDescription(signal.sdp);
+              await flushIce(pc);
+              setStatus('connected');
+              const pending = pendingScreenRef.current;
+              if (pending) await applyScreen(pc, pending);
+            } catch {
+              /* peer may have hung up */
+            }
+          })();
         }
       } else if (signal.type === 'share') {
         setPartnerSharing(signal.sharing);
@@ -251,23 +332,67 @@ export function CallPanel({
       socket.off(Events.CALL_SIGNAL, onSignal);
       socket.off(Events.CALL_HANGUP, onHangup);
     };
-  }, [cleanup, flushIce]);
+  }, [applyScreen, cleanup, flushIce]);
 
   useEffect(() => () => cleanup(), [cleanup]);
 
-  // "Watch together" shortcut from the movie player: share this screen in the call.
+  // "Watch together" shortcuts from the movie player: start/join the call and
+  // host the screen so both partners stay in the Luminova room together.
   useEffect(() => {
-    const onShareRequest = () => {
+    const onShareRequest = async () => {
       const { status: currentStatus, sharing: isSharing } = callStateRef.current;
-      if (currentStatus !== 'connected') {
-        setError('Start a call first (📞 above), then share your screen — your partner watches along here while you keep chat and games around it.');
+      if (currentStatus === 'connected') {
+        // toggleShare() asks for the screen before its first await, so the
+        // click still counts as a user gesture.
+        if (!isSharing) await toggleShare();
         return;
       }
-      if (!isSharing) void toggleShare();
+      if (currentStatus === 'calling') {
+        // Already ringing: pre-capture the screen; it is attached as soon as
+        // the partner answers (see the 'answer' signal handler).
+        setError('');
+        await captureScreen();
+        return;
+      }
+      if (currentStatus === 'incoming' && pendingOfferRef.current) {
+        setError('');
+        await captureScreen();
+        await answerCall();
+        return;
+      }
+      if (currentStatus === 'idle') {
+        setError('');
+        const screen = await captureScreen();
+        if (!screen) return;
+        await callPartner();
+        return;
+      }
+      setError('Connecting the call — press “Share screen” once you are both connected.');
+    };
+    const onWatchParty = async () => {
+      setError('');
+      const { status: currentStatus } = callStateRef.current;
+      // Capture the screen now, while this click still counts as a user gesture.
+      const screen = await captureScreen();
+      if (currentStatus === 'connected') {
+        if (screen) await toggleShare(screen);
+        return;
+      }
+      if (currentStatus === 'incoming' && pendingOfferRef.current) {
+        await answerCall();
+        return;
+      }
+      if (currentStatus === 'idle') {
+        await callPartner();
+      }
     };
     window.addEventListener('luminova:share-screen', onShareRequest);
-    return () => window.removeEventListener('luminova:share-screen', onShareRequest);
-  }, [toggleShare]);
+    window.addEventListener('luminova:start-watch-party', onWatchParty);
+    return () => {
+      window.removeEventListener('luminova:share-screen', onShareRequest);
+      window.removeEventListener('luminova:start-watch-party', onWatchParty);
+    };
+  }, [answerCall, callPartner, captureScreen, toggleShare]);
 
   const inCall = status !== 'idle';
 

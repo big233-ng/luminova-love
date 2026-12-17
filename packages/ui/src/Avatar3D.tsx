@@ -209,6 +209,9 @@ function noteTexture(): THREE.Texture {
   return new THREE.CanvasTexture(canvas);
 }
 
+const BROW_ARC = Math.PI * 0.68;
+const BROW_BASE = Math.PI / 2 - BROW_ARC / 2;
+
 function buildRig(character: Character): Rig {
   const skin = character.skinTone ?? '#FFD9BE';
   const skinDark = shade(skin, -18);
@@ -276,21 +279,114 @@ function buildRig(character: Character): Rig {
     const skirtGeo = new THREE.LatheGeometry([
       [0.28, 0.5], [0.4, 0.72], [0.46, 0.98],
     ].map(([r, y]) => new THREE.Vector2(r, y)), 24);
-    const skirt = new THREE.Mesh(skirtGeo, outfitMat);
+    const skirt = new THREE.Mesh(skirtGeo, mat(shade(outfitColor, 6), 0.72));
     body.add(skirt);
+    // Flared hem + waist ribbon so the dress reads as a dress, not a cone.
+    const hem = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.032, 8, 32), mat(shade(outfitColor, 24), 0.6));
+    hem.rotation.x = Math.PI / 2;
+    hem.position.y = 0.57;
+    body.add(hem);
+    const belt = new THREE.Mesh(new THREE.TorusGeometry(0.3 * widthScale, 0.03, 8, 28), mat(accent, 0.45));
+    belt.rotation.x = Math.PI / 2;
+    belt.position.y = 0.9;
+    body.add(belt);
+    const necklace = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.026, 8, 24), mat(shade(outfitColor, 28), 0.55));
+    necklace.rotation.x = Math.PI / 2;
+    necklace.position.y = 1.06;
+    necklace.scale.set(1, 1, 0.84);
+    body.add(necklace);
   } else {
+    const shirtWhite = mat('#FFF8FB', 0.65);
     if (outfit === 'boss-suit' || outfit === 'shirt' || character.accessory === 'tie') {
-      const shirt = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.3, 0.03), mat('#FFF8FB', 0.7));
-      shirt.position.set(0, 0.95, 0.25);
-      shirt.rotation.x = -0.12;
+      const shirt = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.32, 0.03), shirtWhite);
+      shirt.position.set(0, 0.94, 0.255);
+      shirt.rotation.x = -0.1;
       body.add(shirt);
     }
+    if (outfit === 'boss-suit') {
+      // Tailored lapels framing the white shirt + satin tie.
+      for (const side of [-1, 1]) {
+        const lapel = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.36, 0.035), mat(shade(outfitColor, -22), 0.58));
+        lapel.position.set(side * 0.115 * widthScale, 0.93, 0.272);
+        lapel.rotation.z = side * 0.3;
+        lapel.rotation.x = -0.08;
+        body.add(lapel);
+      }
+      for (let i = 0; i < 2; i++) {
+        const button = new THREE.Mesh(new THREE.SphereGeometry(0.022, 10, 8), mat(shade(accent, -10), 0.3));
+        button.position.set(0.045, 0.77 - i * 0.1, 0.305);
+        button.scale.z = 0.4;
+        body.add(button);
+      }
+    }
+    if (outfit === 'shirt') {
+      // Crisp collar wings + button placket.
+      for (const side of [-1, 1]) {
+        const collar = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.16, 4), shirtWhite);
+        collar.position.set(side * 0.085 * widthScale, 1.04, 0.26);
+        collar.rotation.z = side * -0.45;
+        collar.rotation.x = Math.PI / 2 + 0.2;
+        collar.scale.z = 0.35;
+        body.add(collar);
+      }
+      for (let i = 0; i < 4; i++) {
+        const button = new THREE.Mesh(new THREE.SphereGeometry(0.019, 10, 8), mat(shade(accent, -18), 0.35));
+        button.position.set(0, 0.94 - i * 0.105, 0.312 - i * 0.012);
+        button.scale.z = 0.4;
+        body.add(button);
+      }
+    }
+    if (outfit === 'cozy-hoodie') {
+      // Hood behind the neck, front pocket and dangling drawstrings.
+      const hood = new THREE.Mesh(new THREE.SphereGeometry(0.25, 18, 14), mat(shade(outfitColor, -10), 0.85));
+      hood.scale.set(1.25 * widthScale, 0.7, 0.72);
+      hood.position.set(0, 1.05, -0.14);
+      body.add(hood);
+      const hoodRim = new THREE.Mesh(new THREE.TorusGeometry(0.205 * widthScale, 0.06, 10, 26), mat(shade(outfitColor, 8), 0.86));
+      hoodRim.rotation.x = Math.PI / 2;
+      hoodRim.position.set(0, 1.075, -0.01);
+      hoodRim.scale.set(1, 0.9, 1);
+      body.add(hoodRim);
+      const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.3 * widthScale, 0.15, 0.07), mat(shade(outfitColor, -8), 0.86));
+      pocket.position.set(0, 0.74, 0.285);
+      pocket.rotation.x = 0.12;
+      body.add(pocket);
+      const cords = mat('#FFF4F8', 0.75);
+      for (const side of [-1, 1]) {
+        const cord = new THREE.Mesh(new THREE.CapsuleGeometry(0.012, 0.15, 4, 8), cords);
+        cord.position.set(side * 0.065 * widthScale, 0.96, 0.3);
+        cord.rotation.z = side * 0.14;
+        cord.rotation.x = 0.1;
+        body.add(cord);
+        const tip = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 6), mat(accent, 0.5));
+        tip.position.set(side * 0.078 * widthScale, 0.88, 0.312);
+        body.add(tip);
+      }
+    }
+    if (outfit === 'sweater') {
+      const rollNeck = new THREE.Mesh(new THREE.TorusGeometry(0.195 * widthScale, 0.062, 10, 28), mat(shade(outfitColor, 12), 0.9));
+      rollNeck.rotation.x = Math.PI / 2;
+      rollNeck.position.y = 1.07;
+      rollNeck.scale.set(1, 0.9, 1);
+      body.add(rollNeck);
+      const ribHem = new THREE.Mesh(new THREE.TorusGeometry(0.305 * widthScale, 0.038, 8, 30), mat(shade(outfitColor, -14), 0.9));
+      ribHem.rotation.x = Math.PI / 2;
+      ribHem.position.y = 0.5;
+      body.add(ribHem);
+      for (const side of [-1, 1]) {
+        const cable = new THREE.Mesh(new THREE.CapsuleGeometry(0.018, 0.4, 4, 8), mat(shade(outfitColor, 10), 0.9));
+        cable.position.set(side * 0.09 * widthScale, 0.78, 0.292);
+        body.add(cable);
+      }
+    }
     if (outfit === 'boss-suit' || character.accessory === 'tie') {
-      const tie = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.012, 0.24, 10), mat('#FF4D67', 0.5));
-      tie.position.set(0, 0.92, 0.28);
-      tie.scale.z = 0.45;
-      const knot = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), mat('#FF4D67', 0.5));
-      knot.position.set(0, 1.06, 0.27);
+      const tieMat = mat(character.accessory === 'tie' ? accent : '#FF4D67', 0.42);
+      const tie = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.012, 0.24, 10), tieMat);
+      tie.position.set(0, 0.9, 0.292);
+      tie.scale.z = 0.42;
+      const knot = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), tieMat);
+      knot.position.set(0, 1.04, 0.285);
+      knot.scale.z = 0.55;
       body.add(tie, knot);
     }
   }
@@ -339,17 +435,35 @@ function buildRig(character: Character): Rig {
   body.add(headGroup);
   const hy = headR * 0.85;
 
-  // Pear-shaped cranium: wide chubby cheeks low, narrower dome, soft chin.
-  const profile: Array<[number, number]> = [
-    [0.03, -0.92], [0.42, -0.8], [0.68, -0.52], [0.86, -0.18], [0.9, 0.08],
-    [0.82, 0.34], [0.62, 0.58], [0.34, 0.76], [0.03, 0.84],
-  ];
+  // Face shape-aware cranium: chubby cheeks, soft chin, distinct silhouettes
+  // matching the four 2D face-shape options.
+  const faceShape = character.faceShape ?? 'round';
+  const profileByShape: Record<string, Array<[number, number]>> = {
+    round: [
+      [0.03, -0.86], [0.48, -0.78], [0.76, -0.48], [0.92, -0.12], [0.94, 0.12],
+      [0.86, 0.36], [0.64, 0.58], [0.34, 0.76], [0.03, 0.84],
+    ],
+    oval: [
+      [0.03, -0.92], [0.4, -0.82], [0.66, -0.52], [0.85, -0.16], [0.89, 0.1],
+      [0.82, 0.36], [0.62, 0.6], [0.34, 0.78], [0.03, 0.86],
+    ],
+    heart: [
+      [0.03, -0.98], [0.32, -0.86], [0.58, -0.58], [0.84, -0.2], [0.94, 0.12],
+      [0.88, 0.38], [0.66, 0.6], [0.36, 0.76], [0.03, 0.84],
+    ],
+    square: [
+      [0.03, -0.88], [0.55, -0.8], [0.79, -0.5], [0.92, -0.14], [0.92, 0.14],
+      [0.84, 0.38], [0.63, 0.6], [0.34, 0.76], [0.03, 0.84],
+    ],
+  };
+  const profile = profileByShape[faceShape] ?? profileByShape.round;
   const headGeo = new THREE.LatheGeometry(
     profile.map(([r, y]) => new THREE.Vector2(Math.max(0.001, r * headR), y * headR)),
-    40,
+    44,
   );
   const head = new THREE.Mesh(headGeo, skinMat);
-  head.scale.set(1, 1, 0.94);
+  const shapeYScale = faceShape === 'oval' ? 1.07 : faceShape === 'heart' ? 1.02 : faceShape === 'round' ? 0.98 : 1.0;
+  head.scale.set(1, shapeYScale, 0.94);
   head.position.y = hy;
   headGroup.add(head);
 
@@ -417,10 +531,12 @@ function buildRig(character: Character): Rig {
 
   const browMat = mat(shade(hairColor, -14), 0.55);
   const makeBrow = (side: 1 | -1) => {
-    // Soft vertical brow arcs sitting just above each eye.
-    const brow = new THREE.Mesh(new THREE.CapsuleGeometry(headR * 0.03, headR * 0.2, 4, 10), browMat);
-    brow.rotation.z = 0;
-    brow.position.set(side * headR * 0.37, hy + headR * 0.5, headR * 0.82);
+    // Soft horizontal eyebrow arcs (dome shaped) hugging the forehead.
+    const brow = new THREE.Mesh(new THREE.TorusGeometry(headR * 0.17, headR * 0.03, 8, 18, BROW_ARC), browMat);
+    brow.position.set(side * headR * 0.37, hy + headR * 0.5, headR * 0.87);
+    brow.rotation.x = -0.16;
+    brow.rotation.z = BROW_BASE + side * 0.1;
+    brow.scale.y = 0.75;
     headGroup.add(brow);
     return brow;
   };
@@ -468,86 +584,194 @@ function buildRig(character: Character): Rig {
   mouthTeeth.visible = false;
   mouthTongue.visible = false;
 
-  // Hair: soft dome + groomed bangs + side locks (no hard cap rim, no blob fringe).
+  // Hair: style-specific silhouettes matching the 2D CharacterView options.
   const hairGroup = new THREE.Group();
   headGroup.add(hairGroup);
+  const addBlob = (
+    geo: 'sphere' | 'capsule',
+    x: number,
+    y: number,
+    z: number,
+    sx: number,
+    sy: number,
+    sz: number,
+    rx = 0,
+    ry = 0,
+    rz = 0,
+    radius = 0.25,
+    length = 0.3,
+  ) => {
+    const geometry = geo === 'sphere'
+      ? new THREE.SphereGeometry(headR * radius, 18, 14)
+      : new THREE.CapsuleGeometry(headR * radius, headR * length, 6, 12);
+    const mesh = new THREE.Mesh(geometry, hairMat);
+    mesh.position.set(x, y, z);
+    mesh.scale.set(sx, sy, sz);
+    mesh.rotation.set(rx, ry, rz);
+    hairGroup.add(mesh);
+    return mesh;
+  };
   const cap = (thetaLength: number, tilt = -0.35, yOff = 0.04) => {
     const capMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(headR * 1.05, 36, 22, 0, Math.PI * 2, 0, thetaLength),
+      new THREE.SphereGeometry(headR * 1.055, 40, 24, 0, Math.PI * 2, 0, thetaLength),
       hairMat,
     );
-    capMesh.position.y = hy + yOff;
+    capMesh.position.y = hy + yOff + headR * 0.02;
     capMesh.rotation.x = tilt;
-    capMesh.scale.set(1, 0.98, 0.98);
+    capMesh.scale.set(1.02, 1.0, 0.99);
     hairGroup.add(capMesh);
     return capMesh;
   };
+  const fringe = (sweep = 0) => {
+    for (let i = -2; i <= 2; i++) {
+      const x = i * headR * 0.255 + sweep * headR;
+      const bang = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.3, 16, 12), hairMat);
+      bang.scale.set(0.95, 0.66 - Math.abs(i) * 0.04, 0.46);
+      bang.position.set(x, hy + headR * (0.23 + (sweep ? i * 0.025 : 0)), headR * 0.76);
+      bang.rotation.z = sweep * 0.4;
+      hairGroup.add(bang);
+    }
+  };
   switch (hairStyle) {
-    case 'bun': {
-      cap(1.5);
-      const bun = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.3, 18, 14), hairMat);
-      bun.position.set(0, hy + headR * 1.0, -headR * 0.2);
-      hairGroup.add(bun);
+    case 'long-wave': {
+      // Flowing back hair + long wavy side locks.
+      addBlob('sphere', 0, hy - headR * 0.38, -headR * 0.32, 1.08, 1.32, 0.62, 0, 0, 0, 0.95);
+      for (const side of [-1, 1]) {
+        addBlob('capsule', side * headR * 0.92, hy - headR * 0.38, headR * 0.14, 1, 1, 0.9, 0, 0, side * -0.09, 0.2, 1.15);
+        addBlob('capsule', side * headR * 0.86, hy - headR * 1.04, -headR * 0.12, 1, 1, 0.95, 0.12, 0, side * 0.16, 0.17, 0.85);
+        addBlob('sphere', side * headR * 0.76, hy - headR * 1.42, -headR * 0.2, 1, 1.1, 0.9, 0, 0, side * 0.2, 0.16);
+      }
+      cap(1.68, -0.24, 0.03);
+      fringe(0.06);
+      break;
+    }
+    case 'bob': {
+      addBlob('sphere', 0, hy - headR * 0.08, -headR * 0.16, 1.1, 1.02, 0.98, 0, 0, 0, 0.98);
+      cap(1.86, -0.16, 0.02);
+      for (const side of [-1, 1]) {
+        // Chin-length inward-curled flaps.
+        addBlob('capsule', side * headR * 0.9, hy - headR * 0.28, headR * 0.18, 1, 1, 0.9, 0, 0, side * -0.06, 0.24, 0.62);
+        addBlob('sphere', side * headR * 0.78, hy - headR * 0.72, headR * 0.26, 1.05, 0.7, 0.8, 0, 0, side * 0.3, 0.2);
+      }
+      fringe(0.02);
       break;
     }
     case 'ponytail': {
-      cap(1.55);
-      const tail = new THREE.Mesh(new THREE.CapsuleGeometry(headR * 0.13, headR * 0.65, 6, 12), hairMat);
-      tail.position.set(0, hy + headR * 0.3, -headR * 0.95);
-      tail.rotation.x = 0.5;
-      hairGroup.add(tail);
+      cap(1.56, -0.28, 0.04);
+      fringe(0.12);
+      for (const side of [-1, 1]) {
+        addBlob('capsule', side * headR * 0.86, hy - headR * 0.16, headR * 0.22, 1, 1, 0.85, 0, 0, side * -0.08, 0.14, 0.34);
+      }
+      // High side ponytail with a scrunchie and tapered ends.
+      addBlob('sphere', headR * 0.5, hy + headR * 0.72, -headR * 0.72, 1, 1, 1, 0, 0, 0, 0.26);
+      addBlob('capsule', headR * 0.7, hy + headR * 0.25, -headR * 0.96, 1, 1, 1, 0.35, 0, -0.25, 0.2, 0.75);
+      addBlob('capsule', headR * 0.86, hy - headR * 0.42, -headR * 0.9, 1, 1, 0.95, 0.2, 0, -0.12, 0.15, 0.55);
+      const tie = new THREE.Mesh(new THREE.TorusGeometry(headR * 0.2, headR * 0.055, 8, 18), mat(accent, 0.45));
+      tie.position.set(headR * 0.56, hy + headR * 0.5, -headR * 0.88);
+      tie.rotation.x = 0.4;
+      tie.rotation.z = -0.4;
+      hairGroup.add(tie);
       break;
     }
     case 'braids': {
-      cap(1.6);
+      cap(1.62, -0.26, 0.03);
+      fringe(0.03);
       for (const side of [-1, 1]) {
-        const braid = new THREE.Mesh(new THREE.CapsuleGeometry(headR * 0.11, headR * 0.6, 6, 12), hairMat);
-        braid.position.set(side * headR * 0.8, hy - headR * 0.1, headR * 0.25);
-        braid.rotation.z = side * -0.14;
-        hairGroup.add(braid);
+        // Twin plaits made of interlocking beads, tied with accent bands.
+        for (let i = 0; i < 5; i++) {
+          addBlob(
+            'sphere',
+            side * headR * (0.86 + i * 0.015),
+            hy - headR * (0.08 + i * 0.27),
+            headR * (0.2 - i * 0.02),
+            1 + (i % 2) * 0.16,
+            1.25,
+            0.9,
+            0.1,
+            0,
+            side * (i % 2 === 0 ? 0.12 : -0.12),
+            0.17,
+          );
+        }
+        const band = new THREE.Mesh(new THREE.TorusGeometry(headR * 0.13, headR * 0.04, 8, 16), mat(accent, 0.45));
+        band.position.set(side * headR * 0.92, hy - headR * 1.32, headR * 0.12);
+        band.rotation.x = Math.PI / 2;
+        hairGroup.add(band);
+        addBlob('sphere', side * headR * 0.92, hy - headR * 1.46, headR * 0.12, 0.9, 1.2, 0.9, 0, 0, 0, 0.1);
+      }
+      break;
+    }
+    case 'bun': {
+      cap(1.5, -0.3, 0.04);
+      addBlob('sphere', 0, hy + headR * 0.98, -headR * 0.18, 1, 1, 1, 0, 0, 0, 0.32);
+      const wrap = new THREE.Mesh(new THREE.TorusGeometry(headR * 0.25, headR * 0.045, 8, 20), mat(shade(hairColor, 10), 0.7));
+      wrap.position.set(0, hy + headR * 0.9, -headR * 0.18);
+      wrap.rotation.x = Math.PI / 2;
+      hairGroup.add(wrap);
+      fringe(0.04);
+      for (const side of [-1, 1]) {
+        addBlob('capsule', side * headR * 0.86, hy - headR * 0.12, headR * 0.2, 0.85, 1, 0.8, 0, 0, side * -0.06, 0.11, 0.3);
       }
       break;
     }
     case 'curly': {
-      cap(1.7, -0.2, 0.06);
-      for (let i = 0; i < 9; i++) {
-        const angle = (i / 9) * Math.PI * 2;
-        const puff = new THREE.Mesh(new THREE.SphereGeometry(headR * (0.2 + (i % 3) * 0.03), 14, 10), hairMat);
-        puff.position.set(Math.cos(angle) * headR * 0.72, hy + headR * (0.62 + (i % 2) * 0.22), Math.sin(angle) * headR * 0.72 - headR * 0.1);
-        hairGroup.add(puff);
+      cap(1.66, -0.22, 0.06);
+      // Voluminous curl halo (kept behind/above the face line).
+      for (let i = 0; i < 16; i++) {
+        const angle = (i / 16) * Math.PI * 2;
+        const front = Math.cos(angle) > 0.55;
+        const r = headR * (front ? 1.0 : 0.92);
+        addBlob(
+          'sphere',
+          Math.cos(angle) * r,
+          hy + headR * (0.5 + (i % 3) * 0.22 - (front ? 0.24 : 0)),
+          Math.sin(angle) * headR * 0.82 - headR * 0.08,
+          1, 1, 1, 0, 0, 0,
+          0.24 + (i % 3) * 0.025,
+        );
+      }
+      for (const side of [-1, 1]) {
+        for (let j = 0; j < 3; j++) {
+          addBlob('sphere', side * headR * (0.88 + (j % 2) * 0.06), hy - headR * (0.05 + j * 0.28), headR * (0.18 - j * 0.08), 1, 1, 1, 0, 0, 0, 0.2);
+        }
       }
       break;
     }
-    case 'bob': {
-      const bob = cap(1.9, -0.18, -0.02);
-      bob.scale.set(1.04, 1.12, 1.04);
+    case 'pixie': {
+      cap(1.38, -0.34, 0.05);
+      // Swept pixie fringe with a couple of flicked ends.
+      addBlob('sphere', -headR * 0.16, hy + headR * 0.56, headR * 0.62, 1.5, 0.62, 0.62, -0.1, 0, 0.28, 0.32);
+      addBlob('capsule', headR * 0.68, hy + headR * 0.18, headR * 0.42, 1, 1, 0.8, 0.1, 0, -0.7, 0.15, 0.24);
+      for (const side of [-1, 1]) {
+        addBlob('capsule', side * headR * 0.86, hy - headR * 0.04, headR * 0.12, 0.85, 1, 0.8, 0, 0, side * -0.05, 0.12, 0.2);
+      }
       break;
     }
-    case 'pixie': case 'short': case 'side-part': {
-      const m = cap(hairStyle === 'side-part' ? 1.4 : 1.3, -0.42, 0.04);
-      if (hairStyle === 'side-part') m.rotation.z = 0.16;
+    case 'short': {
+      cap(1.42, -0.34, 0.05);
+      addBlob('sphere', 0, hy + headR * 0.56, headR * 0.5, 1.55, 0.55, 0.72, -0.12, 0, 0, 0.32);
+      for (const side of [-1, 1]) {
+        addBlob('capsule', side * headR * 0.86, hy - headR * 0.03, headR * 0.12, 0.8, 1, 0.8, 0, 0, side * -0.04, 0.1, 0.16);
+      }
+      break;
+    }
+    case 'side-part': {
+      cap(1.4, -0.38, 0.05);
+      addBlob('sphere', headR * 0.18, hy + headR * 0.56, headR * 0.58, 1.65, 0.6, 0.66, -0.1, 0, -0.24, 0.32);
+      addBlob('sphere', -headR * 0.34, hy + headR * 0.5, headR * 0.52, 1.05, 0.55, 0.6, -0.1, 0, 0.2, 0.28);
+      for (const side of [-1, 1]) {
+        addBlob('capsule', side * headR * 0.86, hy - headR * 0.04, headR * 0.1, 0.8, 1, 0.8, 0, 0, side * -0.04, 0.1, 0.18);
+      }
       break;
     }
     default: {
       cap(1.7, -0.25, 0.02);
+      fringe(0.02);
+      for (const side of [-1, 1]) {
+        addBlob('capsule', side * headR * 0.88, hy - headR * 0.16, headR * 0.2, 0.9, 1, 0.85, 0, 0, side * -0.08, 0.14, 0.45);
+      }
     }
   }
-  // Bangs: soft fringe across the forehead.
-  for (let i = -2; i <= 2; i++) {
-    const x = i * headR * 0.26;
-    const bang = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.3, 16, 12), hairMat);
-    bang.scale.set(1, 0.72, 0.45);
-    bang.position.set(x, hy + headR * 0.18, headR * 0.78);
-    hairGroup.add(bang);
-  }
-  // Side locks framing the face.
-  for (const side of [-1, 1]) {
-    const lock = new THREE.Mesh(new THREE.CapsuleGeometry(headR * 0.13, headR * 0.5, 6, 12), hairMat);
-    lock.position.set(side * headR * 0.85, hy - headR * 0.1, headR * 0.3);
-    lock.rotation.z = side * -0.12;
-    hairGroup.add(lock);
-  }
-  // (Strand tubes and the scallop ring were replaced by groomed bangs + side locks above.)
 
   const accessory = character.accessory ?? 'none';
   if (accessory === 'glasses') {
@@ -879,8 +1103,8 @@ export function Avatar3D({
         rig.irisMatL.color.lerp(irisColor, s);
         rig.irisMatR.color.lerp(irisColor, s);
 
-        rig.browL.rotation.z = -0.08 + weights.browL * 0.55;
-        rig.browR.rotation.z = 0.08 - weights.browR * 0.55;
+        rig.browL.rotation.z = BROW_BASE + 0.1 + weights.browL * 0.42;
+        rig.browR.rotation.z = BROW_BASE - 0.1 - weights.browR * 0.42;
 
         rig.mouthSmile.visible = mouthMode === 'smile';
         rig.mouthO.visible = mouthMode === 'o';

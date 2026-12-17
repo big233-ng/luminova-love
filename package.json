@@ -12,8 +12,9 @@
     "dev": "concurrently -n server,web -c magenta,cyan \"npm:dev:server\" \"npm:dev:web\"",
     "dev:server": "npm run dev -w @luminova/realtime",
     "dev:web": "npm run dev -w @luminova/web",
-    "build": "tsc --noEmit -p tsconfig.json && npm run build -w @luminova/web",
-    "start": "npm run start -w @luminova/realtime",
+    "build": "npm run prisma:generate -w @luminova/realtime && tsc --noEmit -p tsconfig.json && npm run build -w @luminova/web",
+    "postinstall": "node scripts/postinstall.mjs",
+    "start": "npm run start -w @luminova/web",
     "smoke:realtime": "node scripts/realtime-smoke.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test:server": "npm run test:types -w @luminova/realtime && npm run prisma:validate -w @luminova/realtime",
@@ -60,7 +61,7 @@
     "which": "^2.0.2"
   },
   "engines": {
-    "node": ">=18.17.0"
+    "node": "20.x"
   },
   "allowScripts": {}
 }

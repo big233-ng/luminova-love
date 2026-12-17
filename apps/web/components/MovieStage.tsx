@@ -187,8 +187,15 @@ export function MovieStage({
   const [error, setError] = useState('');
   const [mediaType, setMediaType] = useState<MediaType>(mode === 'anime' ? 'anime' : 'movie');
   const [category, setCategory] = useState<MediaCategory>('romance');
-  const [tab, setTab] = useState<'catalog' | 'link'>('catalog');
+  const [tab, setTab] = useState<'catalog' | 'link' | 'upload'>('catalog');
   const [query, setQuery] = useState('');
+  const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [uploadTitle, setUploadTitle] = useState('');
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState('');
+  const [uploadDragging, setUploadDragging] = useState(false);
+  const uploadXhrRef = useRef<XMLHttpRequest | null>(null);
   const [lane, setLane] = useState('latest');
   const [catalogSource, setCatalogSource] = useState<string | null>(null);
   const [items, setItems] = useState<CatalogItem[]>([]);
@@ -503,12 +510,19 @@ export function MovieStage({
           } finally {
             setEpisodesLoading(false);
           }
-          setCatalogError(item.externalUrl ? 'No in-app stream for this title yet — choose an episode below or open the official page to watch together.' : 'No playable stream found for this title yet.');
-        } else {
-          setCatalogError(item.externalUrl
-            ? 'This title is catalogued here but plays on its official page. Use “details ↗” below to open it together.'
-            : 'This title has no playable video yet.');
         }
+
+        // Official-page title: share the page itself with the room so both of
+        // you get the same watch-party card, then start the call + screen share
+        // from inside Luminova instead of losing each other off-site.
+        if (item.externalUrl) {
+          const label = `${item.title}${item.year ? ` (${item.year})` : ''}`;
+          onLoad(item.externalUrl, item.kind === 'anime' ? 'anime' : 'movie', guidFor(item), label);
+          setCatalogError('Loaded on both screens as an official-page watch party. Press “Start watch party” to call + share it together.');
+          return;
+        }
+
+        setCatalogError('No playable stream found for this title yet.');
         return;
       }
 
@@ -877,6 +891,100 @@ export function MovieStage({
     setUrl('');
   }, [url, onLoad, mediaType, category]);
 
+  // ------------------------------------------------- device uploads ------
+  const pickUpload = useCallback((file: File) => {
+    if (!file) return;
+    setUploadFile(file);
+    setUploadTitle(file.name.replace(/\.[^.]+$/, '').replace(/[._-]+/g, ' ').slice(0, 120));
+    setUploadProgress(0);
+    setUploadError('');
+  }, []);
+
+  const cancelUpload = useCallback(() => {
+    uploadXhrRef.current?.abort();
+    uploadXhrRef.current = null;
+    setUploading(false);
+    setUploadProgress(0);
+  }, []);
+
+  const startUpload = useCallback(() => {
+    const file = uploadFile;
+    if (!file) {
+      setUploadError('Choose a movie, episode or song from your device first.');
+      return;
+    }
+    if (!file.size) {
+      setUploadError('That file is empty.');
+      return;
+    }
+    const isAudio = file.type.startsWith('audio/') || /\.(mp3|m4a|wav|flac|ogg|aac|opus)$/i.test(file.name);
+    const xhr = new XMLHttpRequest();
+    uploadXhrRef.current = xhr;
+    setUploading(true);
+    setUploadProgress(0);
+    setUploadError('');
+    xhr.open('POST', '/api/uploads');
+    xhr.setRequestHeader('x-file-name', encodeURIComponent(file.name));
+    xhr.setRequestHeader('content-type', file.type || 'application/octet-stream');
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0) {
+        setUploadProgress(Math.max(1, Math.min(99, Math.round((event.loaded / event.total) * 100))));
+      }
+    };
+    xhr.onload = () => {
+      uploadXhrRef.current = null;
+      setUploading(false);
+      try {
+        const data = JSON.parse(xhr.responseText || '{}') as { ok?: boolean; url?: string; error?: string };
+        if (xhr.status < 200 || xhr.status >= 300 || !data.ok || !data.url) {
+          setUploadError(data.error ?? 'The server could not save that file.');
+          setUploadProgress(0);
+          return;
+        }
+        const absolute = new URL(data.url, window.location.origin).toString();
+        const title = (uploadTitle.trim() || file.name.replace(/\.[^.]+$/, '')).slice(0, 140);
+        setUploadProgress(100);
+        setUploadFile(null);
+        setUploadTitle('');
+        setCatalogError('');
+        onLoad(absolute, isAudio ? 'movie' : kind, category, title);
+        onAction('TAP');
+      } catch {
+        setUploadError('The server response was not readable. Try again.');
+        setUploadProgress(0);
+      }
+    };
+    xhr.onerror = () => {
+      uploadXhrRef.current = null;
+      setUploading(false);
+      setUploadProgress(0);
+      setUploadError('Upload failed — check your connection and try again.');
+    };
+    xhr.onabort = () => {
+      uploadXhrRef.current = null;
+      setUploading(false);
+      setUploadProgress(0);
+    };
+    xhr.send(file);
+  }, [category, kind, onAction, onLoad, uploadFile, uploadTitle]);
+
+  useEffect(() => () => uploadXhrRef.current?.abort(), []);
+
+  // --------------------------------------------------- watch party -------
+  const startWatchParty = useCallback(() => {
+    const target = state?.url;
+    if (!target) return;
+    // Open the official page synchronously so pop-up blockers allow it, then
+    // let the call panel start (or join) the call and host the screen share.
+    try {
+      window.open(target, '_blank', 'noopener,noreferrer');
+    } catch {
+      /* the visible link below still opens it */
+    }
+    window.dispatchEvent(new CustomEvent('luminova:start-watch-party', { detail: { url: target } }));
+    onAction('TAP');
+  }, [state?.url, onAction]);
+
   const handleReaction = useCallback(
     (emoji: string) => {
       onReaction(emoji);
@@ -1058,26 +1166,44 @@ export function MovieStage({
             title="Shared player"
           />
         ) : state ? (
-          <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
+          <div className="flex h-full flex-col items-center justify-center gap-3 overflow-y-auto p-6 text-center">
             <span className="text-5xl">{mode === 'anime' ? '🎌' : '🎬'}</span>
-            <p className="max-w-md text-sm text-white/80">{source?.note ?? 'No media loaded yet.'}</p>
-            <a
-              href={state.url}
-              target="_blank"
-              rel="noreferrer"
-              className="btn-ghost text-sm"
-              onClick={() => onAction('TAP')}
-            >
-              Open together ↗
-            </a>
+            <div>
+              <p className="text-sm font-semibold text-white/90">{state.title || source?.title || 'Official page'}</p>
+              <p className="mt-1 max-w-md text-xs leading-relaxed text-white/65">
+                {source?.note ?? 'This title plays on its official page. Keep the watch party inside Luminova: call, share the page, and keep chat, reactions and games around you both.'}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                className="btn-primary px-4 py-2 text-sm"
+                onClick={startWatchParty}
+              >
+                🎬 Start watch party · call + share
+              </button>
+              <a
+                href={state.url}
+                target="_blank"
+                rel="noreferrer"
+                className="btn-ghost text-sm"
+                onClick={() => onAction('TAP')}
+              >
+                Open official page ↗
+              </a>
+            </div>
+            <p className="max-w-md text-[11px] leading-relaxed text-white/45">
+              Both of you stay in this room. Whoever presses first starts the call and hosts the screen; the other presses
+              “Answer”, then “Join watch party” on their own card. Works for Netflix, Disney+, Prime, iQIYI, WeTV or any
+              site — the Luminova room, chat and reactions never close.
+            </p>
             <button
               type="button"
-              className="btn-primary px-4 py-2 text-sm"
+              className="btn-ghost px-3 py-1.5 text-xs"
               onClick={() => { window.dispatchEvent(new Event('luminova:share-screen')); onAction('TAP'); }}
             >
-              📺 Watch together via screen share
+              📺 Share this screen without opening a page
             </button>
-            <p className="max-w-md text-xs text-white/50">Start a call (📞 top of the room), share this screen, and your partner watches along in the call window — with Luminova chat, reactions and games still around you both.</p>
           </div>
         ) : (
           <div className="flex h-full flex-col items-center justify-center gap-2 bg-[radial-gradient(circle_at_50%_20%,rgba(255,92,240,0.18),transparent_65%)] text-center">
@@ -1411,7 +1537,7 @@ export function MovieStage({
       <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-3">
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <div className="flex gap-1 rounded-xl bg-black/25 p-1">
-            {(['catalog', 'link'] as const).map((item) => (
+            {(['catalog', 'link', 'upload'] as const).map((item) => (
               <button
                 key={item}
                 type="button"
@@ -1420,7 +1546,7 @@ export function MovieStage({
                   tab === item ? 'bg-white/15 text-white' : 'text-white/50 hover:text-white/80'
                 }`}
               >
-                {item === 'catalog' ? (kind === 'anime' ? 'Anime catalog' : 'Movie catalog') : 'Paste a link'}
+                {item === 'catalog' ? (kind === 'anime' ? 'Anime catalog' : 'Movie catalog') : item === 'link' ? 'Paste a link' : '📁 Upload from device'}
               </button>
             ))}
           </div>
@@ -1565,7 +1691,7 @@ export function MovieStage({
                 : 'Latest lanes use official trailers and licensed/open catalogues; full films play in-app where rights allow. K/C-drama cards without an embed link to the official page.'}
             </p>
           </>
-        ) : (
+        ) : tab === 'link' ? (
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-2">
               <select
@@ -1622,6 +1748,103 @@ export function MovieStage({
                 ))}
               </div>
             </div>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <div
+              onDragOver={(event) => { event.preventDefault(); setUploadDragging(true); }}
+              onDragLeave={() => setUploadDragging(false)}
+              onDrop={(event) => {
+                event.preventDefault();
+                setUploadDragging(false);
+                const file = event.dataTransfer.files?.[0];
+                if (file) pickUpload(file);
+              }}
+              className={`rounded-2xl border-2 border-dashed p-5 text-center transition ${
+                uploadDragging ? 'border-[#FF5CF0]/70 bg-[#FF5CF0]/10' : 'border-white/20 bg-black/20'
+              }`}
+            >
+              <p className="text-3xl">📁</p>
+              <p className="mt-1 text-sm font-semibold">Upload a movie, episode or song from this device</p>
+              <p className="mx-auto mt-1 max-w-md text-[11px] leading-relaxed text-white/50">
+                Works on Android (Files, Downloads or camera roll), iPhone, tablet and laptop — any device. The file is
+                stored on your shared server, then opens on both of your screens at the same second.
+              </p>
+              <label className="btn-primary mt-3 inline-flex cursor-pointer items-center gap-2 px-4 py-2 text-sm">
+                Choose file
+                <input
+                  type="file"
+                  className="hidden"
+                  accept="video/*,audio/*,.mp4,.m4v,.webm,.mov,.mkv,.avi,.mpg,.mpeg,.3gp,.ts,.mp3,.m4a,.wav,.flac,.ogg,.aac"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    if (file) pickUpload(file);
+                    event.target.value = '';
+                  }}
+                />
+              </label>
+            </div>
+
+            {uploadFile && (
+              <div className="space-y-2 rounded-xl border border-white/10 bg-white/[0.04] p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-semibold text-white/85">{uploadFile.name}</p>
+                    <p className="text-[10px] text-white/40">
+                      {(uploadFile.size / 1024 / 1024).toFixed(1)} MB · {uploadFile.type || 'video'}
+                    </p>
+                  </div>
+                  {!uploading && (
+                    <button
+                      type="button"
+                      className="flex-none text-[10px] text-white/45 hover:text-white/80"
+                      onClick={() => { setUploadFile(null); setUploadError(''); setUploadProgress(0); }}
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+                <input
+                  className="input w-full py-1.5 text-xs"
+                  value={uploadTitle}
+                  onChange={(event) => setUploadTitle(event.target.value)}
+                  placeholder="Title both of you will see"
+                  aria-label="Upload title"
+                />
+                {uploading ? (
+                  <div>
+                    <div className="h-2 overflow-hidden rounded-full bg-white/10">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-[#FF4D67] to-[#FF5CF0] transition-all"
+                        style={{ width: `${uploadProgress}%` }}
+                      />
+                    </div>
+                    <div className="mt-1 flex items-center justify-between text-[10px] text-white/50">
+                      <span>Uploading… {uploadProgress}%</span>
+                      <button type="button" className="text-white/60 hover:text-white" onClick={cancelUpload}>
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <button type="button" className="btn-primary w-full py-2 text-sm" onClick={startUpload}>
+                    Upload & watch together
+                  </button>
+                )}
+              </div>
+            )}
+
+            {uploadError && (
+              <p className="rounded-xl bg-[#FF8FAB]/10 px-3 py-2 text-xs text-[#FFB3C2]" role="alert">
+                {uploadError}
+              </p>
+            )}
+
+            <p className="text-[11px] leading-relaxed text-white/35">
+              Tip: movies already downloaded in Android&apos;s “Downloads” or “Files” app are perfect here. MP4/WebM
+              decode smoothest in every browser; MKV/AVI may need a different player, so keep the original file as a
+              fallback. Large films are fine — the transfer is streamed, not held in memory.
+            </p>
           </div>
         )}
 

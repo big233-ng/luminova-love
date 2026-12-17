@@ -215,7 +215,7 @@ export function CharacterStudio({
             aria-pressed={photoOpen}
             className="mt-1 rounded-full bg-gradient-to-r from-[#FF4D67]/40 to-[#FF5CF0]/30 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-pink-100 transition hover:brightness-125"
           >
-            📸 Snap photo to style me
+            📸 Photo → 2D avatar
           </button>
 
           {onRecommendPair && (
@@ -451,6 +451,7 @@ export function CharacterStudio({
 
       {photoOpen && (
         <PhotoAvatar
+          character={value}
           onApply={(patch) => onChange(patch)}
           onClose={() => setPhotoOpen(false)}
         />

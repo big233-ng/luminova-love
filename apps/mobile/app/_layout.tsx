@@ -7,13 +7,12 @@ export default function RootLayout() {
       <StatusBar style="light" />
       <Stack
         screenOptions={{
-          headerStyle: { backgroundColor: '#1A0F2E' },
-          headerTintColor: '#FFF6FA',
-          contentStyle: { backgroundColor: '#120B22' },
+          headerShown: false,
+          contentStyle: { backgroundColor: '#150B26' },
         }}
       >
-        <Stack.Screen name="index" options={{ title: 'Luminova Love', headerBackVisible: false }} />
-        <Stack.Screen name="room/[id]" options={{ title: 'Our room' }} />
+        <Stack.Screen name="index" />
+        <Stack.Screen name="room/[id]" />
       </Stack>
     </>
   );

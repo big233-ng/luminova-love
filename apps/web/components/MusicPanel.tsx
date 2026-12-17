@@ -207,11 +207,24 @@ type DeezerTrack = {
 
 const MUSIC_SHELVES = [
   { id: 'howell', label: 'John Michael Howell', query: 'John Michael Howell love songs' },
+  { id: 'titiana', label: 'Titiana', query: 'Titiana' },
   { id: 'love', label: 'Love songs', query: 'love songs 2025' },
   { id: 'kdrama', label: 'K-Drama OST', query: 'kdrama ost romance' },
   { id: 'cdrama', label: 'C-Drama romance', query: 'Chinese drama romantic piano' },
   { id: 'anime', label: 'Anime romance', query: 'anime romance soundtrack' },
   { id: 'modern', label: '2024–26 hits', query: 'popular love songs 2024 2025' },
+  { id: 'afrobeats', label: 'Afrobeats & Amapiano', query: 'afrobeats amapiano hits' },
+  { id: 'kpop', label: 'K-Pop', query: 'kpop hits' },
+  { id: 'bollywood', label: 'Bollywood', query: 'bollywood romantic hits' },
+  { id: 'latin', label: 'Latin & Reggaeton', query: 'latin reggaeton romantic hits' },
+  { id: 'rnb', label: 'R&B & Soul', query: 'rnb love songs' },
+  { id: 'gospel', label: 'Gospel & Worship', query: 'gospel worship songs' },
+  { id: 'classical', label: 'Classical', query: 'classical romantic piano' },
+  { id: 'indie', label: 'Indie & Bedroom Pop', query: 'indie bedroom pop love' },
+  { id: 'country', label: 'Country', query: 'country love songs' },
+  { id: 'hiphop', label: 'Hip-Hop & Rap', query: 'hip hop rnb love songs' },
+  { id: 'edm', label: 'EDM & Dance', query: 'edm dance love songs' },
+  { id: 'throwbacks', label: 'Throwbacks', query: '2000s 90s throwback love songs' },
 ] as const;
 
 async function searchDeezer(query: string): Promise<DeezerTrack[]> {

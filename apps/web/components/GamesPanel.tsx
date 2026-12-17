@@ -65,6 +65,9 @@ const CATALOG: GameDef[] = [
   { id: 'glow-sync', emoji: '✨', name: 'Glow Sync', mood: 'cozy', hint: 'Tap together to fill the shared glow.' },
   { id: 'heart-link', emoji: '💞', name: 'Heart Link', mood: 'cozy', hint: 'Send hearts and watch the love meter bloom.' },
   { id: 'tap-race', emoji: '⚡', name: 'Tiny Tap Race', mood: 'playful', hint: 'A harmless little race — first to twenty wins.' },
+  { id: 'checkers', emoji: '⛀', name: 'Checkers Duel', mood: 'playful', hint: 'Jump, crown kings and take every piece — classic draughts for two.' },
+  { id: 'dots-boxes', emoji: '🔷', name: 'Dots & Boxes', mood: 'playful', hint: 'Draw lines to close boxes — complete one and you go again.' },
+  { id: 'mancala', emoji: '🪨', name: 'Mancala Harvest', mood: 'deep', hint: 'Sow stones around the board; land in your store for a free turn.' },
 ];
 const MOODS: { id: GameDef['mood'] | 'all'; label: string }[] = [
   { id: 'all', label: 'All' }, { id: 'cozy', label: 'Cozy' }, { id: 'flirty', label: 'Flirty' }, { id: 'deep', label: 'Deep' }, { id: 'playful', label: 'Playful' },
@@ -183,6 +186,9 @@ export function GamesPanel({ game, myId, partnerId, selected, onSelect, onAction
           {selected === 'chess-duel' && <ChessDuel state={state} myId={myId} partnerId={partnerId} patch={patch} bump={bump} onAction={onAction} />}
           {selected === 'duo-2048' && <Duo2048 state={state} myId={myId} patch={patch} bump={bump} onAction={onAction} />}
           {selected === 'minesweeper' && <MinesweeperDuo state={state} myId={myId} partnerId={partnerId} patch={patch} bump={bump} onAction={onAction} />}
+          {selected === 'checkers' && <CheckersDuel state={state} myId={myId} partnerId={partnerId} patch={patch} bump={bump} onAction={onAction} />}
+          {selected === 'dots-boxes' && <DotsBoxes state={state} myId={myId} partnerId={partnerId} patch={patch} bump={bump} onAction={onAction} />}
+          {selected === 'mancala' && <Mancala state={state} myId={myId} partnerId={partnerId} patch={patch} bump={bump} onAction={onAction} />}
           {(selected === 'glow-sync' || selected === 'heart-link' || selected === 'tap-race') && <TapGame selected={selected} state={state} myId={myId} partnerId={partnerId} onGameAction={onGameAction} onAction={onAction} />}
         </div>
       </div>
@@ -1324,6 +1330,399 @@ function MinesweeperDuo({ state, myId, partnerId, patch, bump, onAction }: any) 
       </div>
     )}
     <p className="text-xs text-white/45">Right-click (or long-press) a cell to plant a flag. Clicking a mine ends the run.</p>
+  </div>;
+}
+
+// ----------------------------------------------------------------- checkers --
+function checkersInitial(): (string | null)[] {
+  const board: (string | null)[] = Array(64).fill(null);
+  for (let y = 0; y < 8; y++) {
+    for (let x = 0; x < 8; x++) {
+      if ((x + y) % 2 !== 1) continue;
+      if (y < 3) board[y * 8 + x] = 'w';
+      if (y > 4) board[y * 8 + x] = 'r';
+    }
+  }
+  return board;
+}
+
+function CheckersDuel({ state, myId, partnerId, patch, bump, onAction }: any) {
+  const board = (state.board as (string | null)[]) ?? Array(64).fill(null);
+  const starter = (state.starter as string | null) ?? null;
+  const turn = (state.turn as string | null) ?? starter;
+  const winner = (state.winner as string | null) ?? null;
+  const chainFrom = (state.chainFrom as number | null) ?? null;
+  const [sel, setSel] = useState<number | null>(null);
+  const myColor = starter === myId ? 'r' : 'w';
+  const sideOf = (p: string) => p.toLowerCase();
+  const colorOfTurn = turn === starter ? 'r' : 'w';
+  const isMinePiece = (p: string | null) => Boolean(p && sideOf(p) === myColor);
+  const myTurn = Boolean(starter) && !winner && turn === myId;
+  const dirsFor = (p: string) => {
+    const king = p === p.toUpperCase();
+    const ys = king ? [-1, 1] : p === 'r' ? [-1] : [1];
+    const out: Array<[number, number]> = [];
+    for (const dy of ys) for (const dx of [-1, 1]) out.push([dx, dy]);
+    return out;
+  };
+  const inside = (x: number, y: number) => x >= 0 && x < 8 && y >= 0 && y < 8;
+  const capturesFrom = (b: (string | null)[], from: number) => {
+    const p = b[from];
+    const out: Array<{ to: number; over: number }> = [];
+    if (!p) return out;
+    const x = from % 8, y = Math.floor(from / 8);
+    for (const [dx, dy] of dirsFor(p)) {
+      const ox = x + dx, oy = y + dy, tx = x + 2 * dx, ty = y + 2 * dy;
+      if (!inside(tx, ty)) continue;
+      const over = b[oy * 8 + ox];
+      if (over && sideOf(over) !== sideOf(p) && !b[ty * 8 + tx]) out.push({ to: ty * 8 + tx, over: oy * 8 + ox });
+    }
+    return out;
+  };
+  const stepsFrom = (b: (string | null)[], from: number) => {
+    const p = b[from];
+    const out: number[] = [];
+    if (!p) return out;
+    const x = from % 8, y = Math.floor(from / 8);
+    for (const [dx, dy] of dirsFor(p)) {
+      const tx = x + dx, ty = y + dy;
+      if (inside(tx, ty) && !b[ty * 8 + tx]) out.push(ty * 8 + tx);
+    }
+    return out;
+  };
+  const capturesForColor = (b: (string | null)[], color: string) => {
+    const moves: Array<{ from: number; to: number; over: number }> = [];
+    for (let i = 0; i < 64; i++) {
+      const p = b[i];
+      if (!p || sideOf(p) !== color) continue;
+      for (const c of capturesFrom(b, i)) moves.push({ from: i, ...c });
+    }
+    return moves;
+  };
+  const hasAnyMove = (b: (string | null)[], color: string) => {
+    if (capturesForColor(b, color).length > 0) return true;
+    for (let i = 0; i < 64; i++) {
+      const p = b[i];
+      if (p && sideOf(p) === color && stepsFrom(b, i).length > 0) return true;
+    }
+    return false;
+  };
+  const allCaptures = myTurn ? capturesForColor(board, colorOfTurn) : [];
+  const mustCapture = allCaptures.length > 0;
+  const active = chainFrom ?? sel;
+  const myCaptures = active !== null ? capturesFrom(board, active).filter((c) => sideOf(board[active] ?? '') === myColor) : [];
+  const mySteps = active !== null && !mustCapture && sideOf(board[active] ?? '') === myColor ? stepsFrom(board, active) : [];
+  const destinations = new Set<number>([...myCaptures.map((c) => c.to), ...mySteps]);
+
+  const clickSquare = (idx: number) => {
+    if (!starter || winner || !myTurn) return;
+    if (chainFrom !== null) {
+      if (destinations.has(idx)) playMove(chainFrom, idx);
+      return;
+    }
+    const piece = board[idx];
+    if (isMinePiece(piece)) {
+      if (mustCapture && !allCaptures.some((c) => c.from === idx)) {
+        setSel(idx);
+        return;
+      }
+      setSel(sel === idx ? null : idx);
+      return;
+    }
+    if (sel !== null && destinations.has(idx)) playMove(sel, idx);
+  };
+
+  const playMove = (from: number, to: number) => {
+    const p = board[from];
+    if (!p) return;
+    const cap = capturesFrom(board, from).find((c) => c.to === to);
+    const next = [...board];
+    next[from] = null;
+    let moved = p;
+    const ty = Math.floor(to / 8);
+    if (moved === 'r' && ty === 0) moved = 'R';
+    if (moved === 'w' && ty === 7) moved = 'W';
+    next[to] = moved;
+    if (cap) next[cap.over] = null;
+    const further = cap ? capturesFrom(next, to) : [];
+    const oppColor = myColor === 'r' ? 'w' : 'r';
+    if (further.length > 0) {
+      setSel(to);
+      patch({ board: next, chainFrom: to, turn: myId });
+      onAction('TAP');
+      return;
+    }
+    setSel(null);
+    let nextWinner: string | null = null;
+    if (!hasAnyMove(next, oppColor)) nextWinner = myId;
+    else if (!hasAnyMove(next, myColor)) nextWinner = partnerId ?? null;
+    patch({ board: next, chainFrom: null, turn: partnerId ?? myId, winner: nextWinner, scored: false });
+    if (nextWinner === myId) onAction('CUDDLE');
+    else onAction(cap ? 'LAUGH_EMOJI' : 'TAP');
+  };
+
+  const iWon = winner !== null && winner === myId;
+  const theyWon = winner !== null && winner !== myId;
+  const pieceCount = (color: string) => board.filter((p) => p && sideOf(p) === color).length;
+  return <div className="space-y-3">
+    <Prompt label="Checkers Duel" text={!starter ? 'Press New game — you play first (red, moving up). Captures are compulsory; reach the far row to crown a king.' : iWon ? 'You win! Claim the point below.' : theyWon ? 'They win this round — rematch?' : chainFrom !== null ? 'Double jump! Keep jumping with the same piece.' : mustCapture ? 'Capture available — you must take it.' : myTurn ? 'Your move — pick a piece, then a highlighted square.' : 'Their move…'} />
+    <div className="flex flex-wrap items-center gap-2">
+      <SmallBtn tone="primary" onClick={() => { setSel(null); patch({ board: checkersInitial(), starter: myId, turn: myId, winner: null, chainFrom: null, scored: false }); }}>New game</SmallBtn>
+      <span className="rounded-full bg-white/10 px-3 py-1 text-xs text-white/65">🔴 you {pieceCount(myColor)} · ⚪ them {pieceCount(myColor === 'r' ? 'w' : 'r')}</span>
+    </div>
+    <div className="mx-auto grid max-w-[420px] grid-cols-8 overflow-hidden rounded-2xl border border-white/15">
+      {board.map((cell, i) => {
+        const x = i % 8, y = Math.floor(i / 8);
+        const dark = (x + y) % 2 === 1;
+        const selected = active === i && myTurn;
+        const isDest = myTurn && destinations.has(i);
+        return (
+          <button
+            key={i}
+            type="button"
+            onClick={() => clickSquare(i)}
+            disabled={!starter}
+            aria-label={`Square ${String.fromCharCode(97 + x)}${8 - y}`}
+            className={`relative grid aspect-square place-items-center transition ${dark ? 'bg-[#3b1f4a]' : 'bg-[#f3e4ec]/85'} ${selected ? 'ring-2 ring-inset ring-[#FFD93D]' : ''} ${isDest ? 'cursor-pointer' : ''}`}
+          >
+            {isDest && !cell && <span className="absolute h-3.5 w-3.5 rounded-full bg-[#FFD93D]/85 shadow-[0_0_10px_rgba(255,217,61,0.8)]" />}
+            {isDest && cell && <span className="absolute inset-1 rounded-full ring-2 ring-[#FFD93D]" />}
+            {cell && (
+              <span className={`grid h-[72%] w-[72%] place-items-center rounded-full text-[11px] font-black shadow-md ${sideOf(cell) === 'r' ? 'bg-gradient-to-br from-[#ff6b81] to-[#a8123a] text-white/90' : 'bg-gradient-to-br from-[#fff7fb] to-[#d9c3d1] text-[#6b3550]'}`}>
+                {cell === cell.toUpperCase() ? '♛' : ''}
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+    {winner && !state.scored && <SmallBtn tone="primary" onClick={() => { patch({ scored: true }); bump(iWon ? 1 : 0, theyWon ? 1 : 0); }}>Claim the point</SmallBtn>}
+  </div>;
+}
+
+// ------------------------------------------------------------- dots & boxes --
+function DotsBoxes({ state, myId, partnerId, patch, bump, onAction }: any) {
+  const N = 5; // 5 x 5 dots -> 4 x 4 boxes
+  const B = N - 1;
+  const h = (state.h as boolean[]) ?? Array(N * B).fill(false);
+  const v = (state.v as boolean[]) ?? Array(B * N).fill(false);
+  const owner = (state.owner as (string | null)[]) ?? Array(B * B).fill(null);
+  const starter = (state.starter as string | null) ?? null;
+  const turn = (state.turn as string | null) ?? starter;
+  const winner = (state.winner as string | null) ?? null;
+  const myTurn = Boolean(starter) && !winner && turn === myId;
+
+  const completedBoxes = (nh: boolean[], nv: boolean[], no: (string | null)[]) => {
+    const found: number[] = [];
+    for (let by = 0; by < B; by++) {
+      for (let bx = 0; bx < B; bx++) {
+        const bi = by * B + bx;
+        if (no[bi]) continue;
+        const sides = { top: nh[by * B + bx], bottom: nh[(by + 1) * B + bx], left: nv[by * N + bx], right: nv[by * N + bx + 1] };
+        if (sides.top && sides.bottom && sides.left && sides.right) found.push(bi);
+      }
+    }
+    return found;
+  };
+  const play = (kind: 'h' | 'v', idx: number) => {
+    if (!myTurn) return;
+    if (kind === 'h' ? h[idx] : v[idx]) return;
+    const nh = kind === 'h' ? h.map((val, i) => (i === idx ? true : val)) : h;
+    const nv = kind === 'v' ? v.map((val, i) => (i === idx ? true : val)) : v;
+    const done = completedBoxes(nh, nv, owner);
+    const no = [...owner];
+    for (const bi of done) no[bi] = myId;
+    const filled = no.filter(Boolean).length;
+    if (filled === B * B) {
+      const myCount = no.filter((o) => o === myId).length;
+      const theirCount = no.filter((o) => o && o !== myId).length;
+      const w = myCount === theirCount ? null : myCount > theirCount ? myId : partnerId ?? null;
+      patch({ h: nh, v: nv, owner: no, turn: myId, winner: w ?? 'draw', scored: false });
+      onAction(myCount >= theirCount ? 'CUDDLE' : 'TAP');
+      return;
+    }
+    patch({ h: nh, v: nv, owner: no, turn: done.length > 0 ? myId : partnerId ?? myId });
+    if (done.length >= 2) onAction('CUDDLE');
+    else if (done.length === 1) onAction('HEART_EMOJI');
+    else onAction('TAP');
+  };
+
+  const myBoxes = owner.filter((o) => o === myId).length;
+  const theirBoxes = owner.filter((o) => o && o !== myId).length;
+  const drawn = winner === 'draw';
+  const iWon = winner === myId;
+  const theyWon = Boolean(winner) && !drawn && !iWon;
+
+  const cells: React.ReactNode[] = [];
+  for (let gy = 0; gy < N * 2 - 1; gy++) {
+    for (let gx = 0; gx < N * 2 - 1; gx++) {
+      const y = gy / 2, x = gx / 2;
+      if (gy % 2 === 0 && gx % 2 === 0) {
+        cells.push(<span key={`${gx}-${gy}`} className="m-auto h-2 w-2 rounded-full bg-white/55" />);
+      } else if (gy % 2 === 0 && gx % 2 === 1) {
+        const hy = gy / 2, hx = (gx - 1) / 2;
+        const hi = hy * B + hx;
+        const on = h[hi];
+        cells.push(
+          <button key={`h${hi}`} type="button" disabled={!starter || on} onClick={() => play('h', hi)} aria-label={`Horizontal line row ${hy + 1} col ${hx + 1}`}
+            className="group grid h-full w-full place-items-center disabled:cursor-default">
+            <span className={`h-1.5 w-full rounded-full transition ${on ? 'bg-gradient-to-r from-[#FF4D67] to-[#FF5CF0] shadow-[0_0_8px_rgba(255,92,240,0.6)]' : 'bg-white/12 group-hover:bg-white/35'}`} />
+          </button>,
+        );
+      } else if (gy % 2 === 1 && gx % 2 === 0) {
+        const vy = (gy - 1) / 2, vx = gx / 2;
+        const vi = vy * N + vx;
+        const on = v[vi];
+        cells.push(
+          <button key={`v${vi}`} type="button" disabled={!starter || on} onClick={() => play('v', vi)} aria-label={`Vertical line row ${vy + 1} col ${vx + 1}`}
+            className="group grid h-full w-full place-items-center disabled:cursor-default">
+            <span className={`h-full w-1.5 rounded-full transition ${on ? 'bg-gradient-to-b from-[#FF4D67] to-[#FF5CF0] shadow-[0_0_8px_rgba(255,92,240,0.6)]' : 'bg-white/12 group-hover:bg-white/35'}`} />
+          </button>,
+        );
+      } else {
+        const by = (gy - 1) / 2, bx = (gx - 1) / 2;
+        const bi = by * B + bx;
+        const who = owner[bi];
+        const mine = who === myId;
+        cells.push(
+          <div key={`b${bi}`} className={`grid place-items-center rounded-md text-lg transition ${who ? (mine ? 'bg-[#FF4D67]/35 text-pink-50' : 'bg-[#4DA6FF]/30 text-sky-50') : 'bg-white/[0.03]'}`}>
+            {who ? (mine ? '💗' : '💙') : ''}
+          </div>,
+        );
+      }
+    }
+  }
+
+  return <div className="space-y-3">
+    <Prompt label="Dots & Boxes" text={!starter ? 'Press New game — take turns drawing lines between dots. Close the fourth side of a box to claim it and earn another turn.' : drawn ? 'Perfectly even — a draw made in heaven.' : iWon ? 'Most boxes — you win! Claim your point.' : theyWon ? 'They claimed the most boxes. Run it back?' : myTurn ? 'Your turn — draw a line. Complete a box to go again!' : 'Their turn…'} />
+    <div className="flex flex-wrap items-center gap-2">
+      <SmallBtn tone="primary" onClick={() => patch({ h: Array(N * B).fill(false), v: Array(B * N).fill(false), owner: Array(B * B).fill(null), starter: myId, turn: myId, winner: null, scored: false })}>New game</SmallBtn>
+      <span className="rounded-full bg-white/10 px-3 py-1 text-xs text-white/65">💗 you {myBoxes} · 💙 them {theirBoxes}</span>
+    </div>
+    <div className="mx-auto grid aspect-square w-full max-w-[420px] grid-cols-9 grid-rows-9 gap-0.5 rounded-2xl border border-white/10 bg-black/25 p-3">
+      {cells}
+    </div>
+    {winner && !drawn && !state.scored && <SmallBtn tone="primary" onClick={() => { patch({ scored: true }); bump(iWon ? 1 : 0, theyWon ? 1 : 0); }}>Claim the point</SmallBtn>}
+  </div>;
+}
+
+// ----------------------------------------------------------------- mancala --
+const MANCALA_CYCLE = [0, 1, 2, 3, 4, 5, 6, 12, 11, 10, 9, 8, 7, 13];
+function mancalaInitial(): number[] {
+  // 0-5: south pits · 6: south store · 7-12: north pits · 13: north store
+  return [4, 4, 4, 4, 4, 4, 0, 4, 4, 4, 4, 4, 4, 0];
+}
+
+function Mancala({ state, myId, partnerId, patch, bump, onAction }: any) {
+  const board = (state.board as number[]) ?? Array(14).fill(0);
+  const starter = (state.starter as string | null) ?? null;
+  const turn = (state.turn as string | null) ?? starter;
+  const winner = (state.winner as string | null) ?? null;
+  const amSouth = starter === myId;
+  const myPits = amSouth ? [0, 1, 2, 3, 4, 5] : [7, 8, 9, 10, 11, 12];
+  const myStore = amSouth ? 6 : 13;
+  const theirStore = amSouth ? 13 : 6;
+  const myTurn = Boolean(starter) && !winner && turn === myId;
+  const myCount = board[myStore] ?? 0;
+  const theirCount = board[theirStore] ?? 0;
+
+  const sow = (pit: number) => {
+    if (!myTurn || !myPits.includes(pit) || board[pit] <= 0) return;
+    const next = [...board];
+    const southTurn = turn === starter;
+    const oppStore = southTurn ? 13 : 6;
+    const ownStore = southTurn ? 6 : 13;
+    let stones = next[pit];
+    next[pit] = 0;
+    let cycleIdx = MANCALA_CYCLE.indexOf(pit);
+    let last = pit;
+    while (stones > 0) {
+      cycleIdx = (cycleIdx + 1) % MANCALA_CYCLE.length;
+      const slot = MANCALA_CYCLE[cycleIdx];
+      if (slot === oppStore) continue;
+      next[slot] += 1;
+      last = slot;
+      stones -= 1;
+    }
+    // Capture: last stone lands in an own pit that was empty before the drop
+    // (so it now holds exactly one stone) and the opposite pit is non-empty.
+    let captured = false;
+    const ownsLastPit = southTurn ? last >= 0 && last <= 5 : last >= 7 && last <= 12;
+    if (ownsLastPit && board[last] === 0 && last !== pit) {
+      const opposite = 12 - last;
+      if (next[opposite] > 0) {
+        next[ownStore] += next[last] + next[opposite];
+        next[last] = 0;
+        next[opposite] = 0;
+        captured = true;
+      }
+    }
+    const southEmpty = next.slice(0, 6).every((n) => n === 0);
+    const northEmpty = next.slice(7, 13).every((n) => n === 0);
+    if (southEmpty || northEmpty) {
+      // Sweep remaining stones into their own stores.
+      for (let i = 0; i < 6; i++) { next[6] += next[i]; next[i] = 0; }
+      for (let i = 7; i < 13; i++) { next[13] += next[i]; next[i] = 0; }
+      const southTotal = next[6], northTotal = next[13];
+      const w = southTotal === northTotal ? 'draw' : southTotal > northTotal ? starter : partnerId ?? null;
+      patch({ board: next, winner: w ?? 'draw', turn: myId, scored: false });
+      onAction(w === myId ? 'CUDDLE' : 'TAP');
+      return;
+    }
+    const extraTurn = last === ownStore;
+    patch({ board: next, turn: extraTurn ? myId : partnerId ?? myId });
+    if (captured) onAction('HEART_EMOJI');
+    else if (extraTurn) onAction('TAP');
+    else onAction('TAP');
+  };
+
+  const drawn = winner === 'draw';
+  const iWon = winner === myId;
+  const theyWon = Boolean(winner) && !drawn && !iWon;
+  const renderPit = (idx: number, mine: boolean) => {
+    const stones = board[idx] ?? 0;
+    const clickable = mine && myTurn && stones > 0;
+    return (
+      <button
+        key={idx}
+        type="button"
+        disabled={!clickable}
+        onClick={() => sow(idx)}
+        aria-label={`${mine ? 'Your' : 'Their'} pit ${idx}`}
+        className={`flex min-h-[58px] flex-col items-center justify-center gap-0.5 rounded-full border px-1 py-1.5 transition ${clickable ? 'border-[#FF8FAB]/50 bg-[#FF4D67]/10 hover:bg-[#FF4D67]/20' : 'border-white/10 bg-white/[0.04]'} ${mine ? '' : 'opacity-90'}`}
+      >
+        <span className="text-base font-extrabold leading-none text-white/90">{stones}</span>
+        <span className="flex max-w-full flex-wrap justify-center gap-[2px]" aria-hidden="true">
+          {Array.from({ length: Math.min(stones, 8) }, (_, i) => (
+            <span key={i} className={`h-1.5 w-1.5 rounded-full ${mine ? 'bg-[#FF8FAB]' : 'bg-[#9FC7FF]'}`} />
+          ))}
+        </span>
+      </button>
+    );
+  };
+
+  return <div className="space-y-3">
+    <Prompt label="Mancala Harvest" text={!starter ? 'Press New game — you play the bottom row. Pick one of your pits and sow its stones counter-clockwise. Last stone in your store = free turn; land in an empty pit to capture the opposite stones.' : drawn ? 'Dead even — a draw!' : iWon ? 'Biggest harvest — you win! Claim the point.' : theyWon ? 'They harvested more. Rematch?' : myTurn ? 'Your turn — tap one of your pits (bottom row).' : 'Their turn…'} />
+    <div className="flex flex-wrap items-center gap-2">
+      <SmallBtn tone="primary" onClick={() => patch({ board: mancalaInitial(), starter: myId, turn: myId, winner: null, scored: false })}>New game</SmallBtn>
+      <span className="rounded-full bg-white/10 px-3 py-1 text-xs text-white/65">🏺 you {myCount} · them {theirCount}</span>
+    </div>
+    <div className="mx-auto max-w-[520px] rounded-2xl border border-white/10 bg-black/25 p-2.5">
+      <div className="flex items-stretch gap-2">
+        <div className="grid w-12 flex-none place-items-center rounded-full border border-[#9FC7FF]/30 bg-[#4DA6FF]/10">
+          <div className="text-center"><p className="text-lg font-extrabold text-sky-100">{board[13] ?? 0}</p><p className="text-[9px] uppercase tracking-wider text-sky-200/60">{amSouth ? 'them' : 'you'}</p></div>
+        </div>
+        <div className="flex-1 space-y-2">
+          <div className="grid grid-cols-6 gap-1.5">{[7, 8, 9, 10, 11, 12].map((idx) => renderPit(idx, myPits.includes(idx)))}</div>
+          <div className="h-1" />
+          <div className="grid grid-cols-6 gap-1.5">{[0, 1, 2, 3, 4, 5].map((idx) => renderPit(idx, myPits.includes(idx)))}</div>
+        </div>
+        <div className="grid w-12 flex-none place-items-center rounded-full border border-[#FF8FAB]/35 bg-[#FF4D67]/10">
+          <div className="text-center"><p className="text-lg font-extrabold text-pink-100">{board[6] ?? 0}</p><p className="text-[9px] uppercase tracking-wider text-pink-200/60">{amSouth ? 'you' : 'them'}</p></div>
+        </div>
+      </div>
+    </div>
+    {winner && !drawn && !state.scored && <SmallBtn tone="primary" onClick={() => { patch({ scored: true }); bump(iWon ? 1 : 0, theyWon ? 1 : 0); }}>Claim the point</SmallBtn>}
   </div>;
 }
 

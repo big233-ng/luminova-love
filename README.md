@@ -84,16 +84,16 @@ deploying, configure the secrets on the realtime service:
 
 The blueprint runs Prisma generation during the realtime build and applies checked-in migrations
 as its pre-deploy command. It deliberately refuses to start the realtime server in production
-without `DATABASE_URL`; the local JSON fallback is not production persistence. Set the web
-service's `NEXT_PUBLIC_ANDROID_DOWNLOAD_URL` only after a real signed APK has been published.
-Do not commit either Supabase URL or any provider credentials.
+without `DATABASE_URL`; the local JSON fallback is not production persistence. The web build
+also generates the Prisma client, typechecks the workspace and builds Next.js; the start command
+is `npm run start` (web). Do not commit either Supabase URL or any provider credentials.
 
-The web app and Android client connect to the same realtime service; the server alone connects
-to Supabase. For a first production rollout, deploy with the two Supabase URLs configured, check
-the realtime `/health` endpoint and web homepage, then build and test an Android APK separately.
-`npm run test:mobile` creates an Expo Android bundle, not an installable APK.
-For a production Android build, set `EXPO_PUBLIC_SERVER_URL` to the Render realtime service URL
-before running the Expo build; the APK and web app then connect to the same realtime backend.
+The web app and the Android APK share the same backend: the APK at `/download`
+(`apps/web/public/luminova-love.apk`) is a full-screen WebView shell around the deployed web app, so
+rooms, chats, device movie uploads, calls/watch parties, games, music and avatars behave identically on
+phone and desktop. For development on a physical phone, point the in-app ⚙ Server setting at your LAN
+URL, or build with `EXPO_PUBLIC_WEB_URL` / `EXPO_PUBLIC_SERVER_URL` set. See `DEPLOY.md` for the local
+`assembleRelease` steps and for upload storage (`UPLOAD_DIR`).
 
 ### Validation
 
@@ -116,7 +116,10 @@ and Android typecheck/export. It does not apply a live database migration or pro
 | `EXPO_PUBLIC_SERVER_URL` | `http://localhost:4000` | Mobile app's socket server |
 | `DATABASE_URL` | unset | Supabase transaction pooler URL; enables Prisma/Postgres |
 | `DIRECT_URL` | unset | Supabase direct/session URL for Prisma migrations |
-| `NEXT_PUBLIC_ANDROID_DOWNLOAD_URL` | unset | Published Android APK URL shown by the web app |
+| `NEXT_PUBLIC_ANDROID_DOWNLOAD_URL` | `/luminova-love.apk` | Alternate APK URL shown on `/download` |
+| `UPLOAD_DIR` | `<cwd>/data/uploads` | Writable folder for device movie/song uploads (fallback: OS temp dir) |
+| `EXPO_PUBLIC_WEB_URL` | `https://luminova-love-web.onrender.com` | Default site loaded by the Android WebView shell |
+| `NEXT_PUBLIC_TURN_URL` / `_USERNAME` / `_CREDENTIAL` | unset | Optional TURN relay for WebRTC calls behind strict NATs |
 
 ---
 

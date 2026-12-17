@@ -54,6 +54,7 @@ import { keywordEmote } from '@/lib/chat-mood';
 import { CallPanel } from './CallPanel';
 import { ChatPanel } from './ChatPanel';
 import { PushSetup } from './PushSetup';
+import { PermissionsPanel } from './PermissionsPanel';
 import { DrawingPanel } from './DrawingPanel';
 import { GamesPanel, PICTIONARY_PROMPTS } from './GamesPanel';
 import { MovieStage } from './MovieStage';
@@ -786,6 +787,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
             partnerOnline={Boolean(partner && online[partner.id])}
           />
           <PushSetup />
+          <PermissionsPanel />
           <button className="btn-ghost text-sm" onClick={copyInvite}>
             {copied ? '✓ copied' : 'Copy invite link'}
           </button>

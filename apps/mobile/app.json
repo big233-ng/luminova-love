@@ -3,7 +3,7 @@
     "name": "Luminova Love",
     "slug": "luminova-love",
     "version": "1.0.0",
-    "orientation": "portrait",
+    "orientation": "default",
     "scheme": "luminova",
     "userInterfaceStyle": "dark",
     "splash": {
@@ -12,6 +12,25 @@
     },
     "assetBundlePattern": "**/*",
     "plugins": ["expo-router"],
+    "android": {
+      "package": "com.luminovalove.app",
+      "versionCode": 1,
+      "permissions": [
+        "INTERNET",
+        "ACCESS_NETWORK_STATE",
+        "CAMERA",
+        "RECORD_AUDIO",
+        "MODIFY_AUDIO_SETTINGS",
+        "POST_NOTIFICATIONS",
+        "READ_MEDIA_VIDEO",
+        "READ_MEDIA_IMAGES",
+        "READ_EXTERNAL_STORAGE",
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION",
+        "VIBRATE"
+      ],
+      "softwareKeyboardLayoutMode": "resize"
+    },
     "experiments": {
       "typedRoutes": false
     }

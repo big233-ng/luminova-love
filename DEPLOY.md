@@ -30,12 +30,54 @@ Deploy the migration **before** rolling out the new realtime build, otherwise `s
 
 ## Commands
 ```bash
-npm install
-npm run build          # typecheck + web production build
+npm install            # also runs prisma generate via scripts/postinstall.mjs
+npm run build          # prisma generate + typecheck + web production build
 npm run prisma:validate -w @luminova/realtime   # optional, with DATABASE_URL set
-npm run start          # realtime server (:4000)
-node apps/web/node_modules/next/dist/bin/next start -p 3000   # web (from apps/web)
+
+# Web only (Render "luminova-love-web" service)
+npm run start          # = npm run start -w @luminova/web (listens on $PORT, default 3000)
+
+# Realtime only (Render "luminova-realtime" service)
+npm run start -w @luminova/realtime             # Socket.IO server (:4000)
 ```
+On Render, the root-level build command is `npm run build` and the start command is `npm run start`
+(web). The realtime service uses `npm run start -w @luminova/realtime` and
+`npm run db:migrate -w @luminova/realtime` as its pre-deploy step. Node 20.x is required.
+
+### Device movie uploads
+- `POST /api/uploads` streams a file from the browser/phone (Android Files/Downloads picker, desktop drag &
+  drop, iPhone Files) to disk. `GET/HEAD /api/uploads/<id>` serves it with HTTP Range support so the shared
+  `<video>` player can seek and sync.
+- Storage location: `UPLOAD_DIR` if set, otherwise `<cwd>/data/uploads` (writable local disk), falling back
+  to `os.tmpdir()/luminova-uploads` on read-only hosts.
+- On Render's ephemeral filesystem, uploaded files survive until the next deploy/restart. For permanent
+  storage point `UPLOAD_DIR` at a persistent disk (Render Disk) or mount a network volume.
+- Uploads are not authenticated at the file endpoint — anyone with the random 24-hex id URL can stream the
+  file, and the URL is shared with both partners in the room. Do not upload content you don't have the right
+  to share.
+
+### Watch parties across external sites
+- When a catalog title has no legal in-app stream, pressing Play shares its official page with the room as
+  a watch-party card on both screens.
+- "🎬 Start watch party · call + share" opens the official page in a new browser tab (on Android in the
+  system browser, keeping the APK in the room), starts the call and asks the browser to share that tab.
+  The other partner answers, presses "Share screen"/"Join watch party" on their own card, and both keep
+  Luminova chat, reactions, queue and games around them. Whoever is on the page shares their screen; the
+  partner watches it inside the call card. This works for any site and any device/browser, because
+  Luminova never embeds or bypasses the third-party service.
+- Screen capture is requested synchronously inside the click gesture so pop-up/screen pickers appear
+  reliably. Camera/mic/screen requests are always shown to the user by the browser; the app never
+  self-rejects a permission prompt.
+
+### Permissions
+- The "🔐 Permissions" button in the room header requests camera+microphone, notifications and location on
+  explicit taps and reports the browser's real permission state. Screen share is asked each time you host.
+
+### Music catalogue
+- `GET /api/music?q=...` searches Deezer previews and automatically falls back to iTunes previews when
+  Deezer errors or returns no results. Shelves cover Titiana, John Michael Howell, K-drama/C-drama/anime
+  OSTs, Afrobeats & Amapiano, K-pop, Bollywood, Latin, R&B, gospel, classical, indie, country, hip-hop, EDM
+  and throwbacks.
 
 ## Notes
 - **Chat encryption is end-to-end.** The AES-GCM room key is created in the browser and travels only in the
@@ -59,13 +101,31 @@ node apps/web/node_modules/next/dist/bin/next start -p 3000   # web (from apps/w
   records complete (`db.completeBillingCheckout`); Prisma deployments use a batched `updateMany`.
 
 ## Android app + download page
-- CI: `.github/workflows/android.yml` builds the Expo app for Android with EAS (`npx eas-cli build --platform android --profile preview --non-interactive`), requires the `EXPO_TOKEN` repo secret, and the run attaches the APK to GitHub Releases.
-- Web: `/download` always exists. It links the APK at `NEXT_PUBLIC_ANDROID_DOWNLOAD_URL` when that env is
-  set, otherwise it links the project's latest GitHub release, and documents PWA installation meanwhile.
-- The homepage also links the releases page, and a `beforeinstallprompt` banner offers the native install on
-  Android Chrome. iOS needs "Add to Home screen" instructions (see `/download`).
-- Mobile parity note: building and testing the React Native app locally needs the Android SDK/Java;
-  the workspace typecheck runs everywhere, the APK build runs in CI.
+- A prebuilt, installable APK ships with the site at `apps/web/public/luminova-love.apk`, served at
+  `/luminova-love.apk` and linked from `/download`.
+- The APK (`apps/mobile`) is a full-screen WebView shell around the deployed Luminova web app
+  (`https://luminova-love-web.onrender.com` by default). It forwards Android camera/microphone/location
+  runtime permission dialogs and the Android file picker (for movie uploads from Files/Downloads), and opens
+  external watch-party sites in the system browser so the room and call stay alive in the app. The ⚙ Server
+  button inside the app can point it at any self-hosted Luminova URL (persisted on the device).
+- Rebuild the APK locally (Windows, Android SDK + JDK 17/21, Node 20+):
+  ```bash
+  cd apps/mobile
+  npx expo prebuild --platform android --no-install
+  cd android
+  gradlew.bat assembleRelease       # Windows; use ./gradlew on macOS/Linux
+  # -> app/build/outputs/apk/release/app-release.apk
+  ```
+  Copy that file to `apps/web/public/luminova-love.apk`. To bake in another default server at build time,
+  set `EXPO_PUBLIC_WEB_URL` before `assembleRelease`.
+- The checked-in Android project builds `arm64-v8a` only (`reactNativeArchitectures` in
+  `apps/mobile/android/gradle.properties`) to keep build time and disk use down; every modern phone is
+  arm64. Add `armeabi-v7a` back (or pass `-PreactNativeArchitectures=armeabi-v7a,arm64-v8a`) for very old
+  32-bit devices.
+- `/download` links `/luminova-love.apk` unless `NEXT_PUBLIC_ANDROID_DOWNLOAD_URL` is set, and also
+  offers the GitHub releases page and PWA "Add to Home screen" instructions.
+- PWA: `beforeinstallprompt` offers home-screen installation on Android Chrome; iOS uses the instructions
+  on `/download`.
 
 ## Publishing the repository
 - Data files (`services/realtime/data/*.json`, root `data/*.json`) and every `.env*` except the example

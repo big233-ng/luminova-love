@@ -1,317 +1,334 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
+  BackHandler,
+  Linking,
   Platform,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
-import { useRouter } from 'expo-router';
-import type { Character } from '@luminova/types';
-import { getSocket, loadSession, request, saveSession, Events, type MobileSession } from '../src/socket';
-import { CharacterViewRN } from '../src/components/CharacterViewRN';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { WebView, type WebViewNavigation } from 'react-native-webview';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
-const DEFAULT_CHARACTER: Omit<Character, 'id' | 'userId' | 'name'> = {
-  skinTone: '#FFD9BE',
-  hairStyle: 'wave',
-  outfit: 'cozy-hoodie',
-  stylePack: 'cute',
-  accent: '#FF4D67',
-};
+declare const process: { env: { EXPO_PUBLIC_WEB_URL?: string } };
 
-export default function HomeScreen() {
-  const router = useRouter();
-  const [name, setName] = useState('');
-  const [code, setCode] = useState('');
-  const [token, setToken] = useState('');
-  const [mode, setMode] = useState<'create' | 'join'>('create');
-  const [busy, setBusy] = useState(false);
+const DEFAULT_SERVER =
+  process.env.EXPO_PUBLIC_WEB_URL?.replace(/\/+$/, '') || 'https://luminova-love-web.onrender.com';
+const SERVER_KEY = 'luminova.webUrl';
+const ALLOWED_SCHEMES = ['http:', 'https:', 'about:', 'blob:', 'data:'];
+
+function normalizeServer(raw: string): string {
+  const trimmed = raw.trim().replace(/\/+$/, '');
+  if (!trimmed) return DEFAULT_SERVER;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return Platform.OS === 'android' && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|localhost|127\.)/.test(trimmed)
+    ? `http://${trimmed}`
+    : `https://${trimmed}`;
+}
+
+function sameOrigin(a: string, b: string): boolean {
+  try {
+    return new URL(a).origin === new URL(b).origin;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Luminova Love for Android — a full-screen shell around the shared Luminova
+ * web app so the phone gets the exact same rooms, chats, calls, watch parties,
+ * device movie uploads, games, music and 2D/3D avatar studio as the web build.
+ *
+ * Camera / microphone / notifications are requested explicitly through the
+ * system prompts (react-native-webview forwards getUserMedia requests to the
+ * Android runtime permission dialog), and file inputs open the Android
+ * document picker so movie files in Downloads/Files can be uploaded.
+ */
+export default function LuminovaApp() {
+  const insets = useSafeAreaInsets();
+  const webRef = useRef<WebView>(null);
+  const [url, setUrl] = useState(DEFAULT_SERVER);
+  const [draft, setDraft] = useState(DEFAULT_SERVER);
+  const [ready, setReady] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [progress, setProgress] = useState(0);
   const [error, setError] = useState('');
-  const [connected, setConnected] = useState(false);
+  const [canGoBack, setCanGoBack] = useState(false);
 
   useEffect(() => {
-    const initSession = async () => {
+    let cancelled = false;
+    void (async () => {
       try {
-        const session = await loadSession();
-        if (session) {
-          setName(session.name);
-          const socket = getSocket();
-          if (!socket.connected) {
-            await new Promise<void>((resolve) => socket.once('connect', () => resolve()));
-          }
-          await request(Events.RESUME, { userId: session.id }).catch(() => null);
+        const saved = await AsyncStorage.getItem(SERVER_KEY);
+        if (saved && !cancelled) {
+          const normalized = normalizeServer(saved);
+          setUrl(normalized);
+          setDraft(normalized);
         }
-      } catch (err) {
-        console.error('[HomeScreen] Session init error:', err);
+      } catch {
+        // First launch — use the deployed server.
+      } finally {
+        if (!cancelled) setReady(true);
       }
-    };
-    
-    void initSession();
-    
-    const socket = getSocket();
-    setConnected(socket.connected);
-    
-    const onConnect = () => setConnected(true);
-    const onDisconnect = () => setConnected(false);
-    
-    socket.on('connect', onConnect);
-    socket.on('disconnect', onDisconnect);
-    
+    })();
     return () => {
-      socket.off('connect', onConnect);
-      socket.off('disconnect', onDisconnect);
+      cancelled = true;
     };
   }, []);
 
-  const identify = useCallback(async (): Promise<MobileSession> => {
-    const socket = getSocket();
-    
-    if (!socket.connected) {
-      await new Promise<void>((resolve, reject) => {
-        const timeout = setTimeout(() => reject(new Error('Connection timeout')), 10000);
-        socket.once('connect', () => {
-          clearTimeout(timeout);
-          resolve();
-        });
-      });
-    }
-    
-    const existing = await loadSession();
-    if (existing) {
-      const resumed = await request<{ ok: boolean; user?: MobileSession; error?: string }>(
-        Events.RESUME,
-        { userId: existing.id },
-      );
-      if (resumed.ok && resumed.user) {
-        await saveSession(resumed.user);
-        return resumed.user;
+  // Android hardware back: navigate WebView history first, then leave the app.
+  useEffect(() => {
+    const onBack = () => {
+      if (editing) {
+        setEditing(false);
+        return true;
       }
-    }
-
-    const character: Character = {
-      id: 'mobile-character',
-      userId: 'mobile',
-      name: name.trim() || 'Guest',
-      ...DEFAULT_CHARACTER,
+      if (canGoBack && webRef.current) {
+        webRef.current.goBack();
+        return true;
+      }
+      return false;
     };
-    
-    const response = await request<{ ok: boolean; user?: MobileSession; error?: string }>(
-      Events.IDENTIFY,
-      { name: name.trim() || 'Guest', character },
-    );
-    
-    if (!response.ok || !response.user) {
-      throw new Error(response.error ?? 'Could not start session');
-    }
-    
-    await saveSession(response.user);
-    return response.user;
-  }, [name]);
+    const sub = BackHandler.addEventListener('hardwareBackPress', onBack);
+    return () => sub.remove();
+  }, [canGoBack, editing]);
 
-  const create = useCallback(async () => {
-    if (!connected) {
-      setError('Waiting for connection...');
-      return;
-    }
-    
-    setBusy(true);
+  const applyServer = useCallback(async (raw: string) => {
+    const next = normalizeServer(raw);
+    setDraft(next);
+    setUrl(next);
+    setEditing(false);
     setError('');
-    
+    setLoading(true);
+    setProgress(0);
     try {
-      await identify();
-      
-      const result = await request<{ ok: boolean; room?: { code: string; inviteToken: string }; error?: string }>(
-        Events.ROOM_CREATE,
-        { name: `${name || 'Our'}'s room`, activity: 'movie', season: 'spring' },
-      );
-      
-      if (!result.ok || !result.room) {
-        throw new Error(result.error ?? 'Could not create room');
-      }
-      
-      router.push(`/room/${result.room.code}?token=${result.room.inviteToken}`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Something went wrong');
-    } finally {
-      setBusy(false);
+      await AsyncStorage.setItem(SERVER_KEY, next);
+    } catch {
+      // Non-fatal: the server still loads for this session.
     }
-  }, [connected, identify, name, router]);
+  }, []);
 
-  const join = useCallback(async () => {
-    if (!connected) {
-      setError('Waiting for connection...');
-      return;
-    }
-    
-    if (!code.trim() || !token.trim()) {
-      setError('Please enter room code and invite token');
-      return;
-    }
-    
-    setBusy(true);
+  const onShouldStartLoadWithRequest = useCallback(
+    (request: WebViewNavigation) => {
+      const target = request.url;
+      if (!target || target === 'about:blank') return true;
+      let scheme = '';
+      try {
+        scheme = new URL(target).protocol;
+      } catch {
+        return false;
+      }
+      if (!ALLOWED_SCHEMES.includes(scheme)) {
+        void Linking.openURL(target).catch(() => undefined);
+        return false;
+      }
+      if (scheme === 'about:' || scheme === 'blob:' || scheme === 'data:') return true;
+      // Official sites opened by a watch party must leave the Luminova shell so
+      // the room, call and chat stay alive inside the app while the partner
+      // watches in the browser / their own app.
+      if (!sameOrigin(target, url)) {
+        void Linking.openURL(target).catch(() => undefined);
+        return false;
+      }
+      return true;
+    },
+    [url],
+  );
+
+  const reload = useCallback(() => {
     setError('');
-    
-    try {
-      await identify();
-      
-      const result = await request<{ ok: boolean; error?: string }>(Events.ROOM_JOIN, {
-        code: code.trim().toUpperCase(),
-        token: token.trim(),
-      });
-      
-      if (!result.ok) {
-        throw new Error(result.error ?? 'Invite not valid');
-      }
-      
-      router.push(`/room/${code.trim().toUpperCase()}?token=${encodeURIComponent(token.trim())}`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Something went wrong');
-    } finally {
-      setBusy(false);
-    }
-  }, [connected, identify, code, token, router]);
-
-  const handleSubmit = useCallback(() => {
-    if (busy) return;
-    if (mode === 'create') {
-      void create();
-    } else {
-      void join();
-    }
-  }, [busy, mode, create, join]);
+    setLoading(true);
+    webRef.current?.reload();
+  }, []);
 
   return (
-    <KeyboardAvoidingView
-      style={styles.flex}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
-      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-        <Text style={styles.kicker}>CLOSER, TOGETHER</Text>
-        <Text style={styles.title}>Luminova Love</Text>
-        <Text style={styles.subtitle}>
-          Watch, chat and play in one shared world — even from far away.
+    <View style={[styles.root, { paddingTop: insets.top }]}>
+      <View style={styles.bar}>
+        <TouchableOpacity
+          style={styles.barBtn}
+          onPress={() => {
+            if (canGoBack) webRef.current?.goBack();
+          }}
+          disabled={!canGoBack}
+          accessibilityLabel="Back"
+        >
+          <Text style={[styles.barBtnText, !canGoBack && styles.dim]}>‹</Text>
+        </TouchableOpacity>
+        <Text style={styles.barTitle} numberOfLines={1}>
+          💗 Luminova Love
         </Text>
+        <TouchableOpacity
+          style={styles.barBtn}
+          onPress={() => setEditing((value) => !value)}
+          accessibilityLabel="Change server"
+        >
+          <Text style={styles.barBtnText}>⚙ Server</Text>
+        </TouchableOpacity>
+      </View>
 
-        <View style={styles.statusRow}>
-          <View style={[styles.statusDot, { backgroundColor: connected ? '#7FFFD4' : '#FFD93D' }]} />
-          <Text style={styles.statusText}>{connected ? 'Connected' : 'Connecting...'}</Text>
+      {editing && (
+        <View style={styles.editor}>
+          <Text style={styles.editorHint}>
+            Luminova web address (Render URL or your own server). External sites open in the browser so this room and
+            call stay connected.
+          </Text>
+          <TextInput
+            style={styles.input}
+            value={draft}
+            onChangeText={setDraft}
+            autoCapitalize="none"
+            autoCorrect={false}
+            keyboardType="url"
+            placeholder="https://luminova-love-web.onrender.com"
+            placeholderTextColor="rgba(255,255,255,0.3)"
+            returnKeyType="go"
+            onSubmitEditing={() => void applyServer(draft)}
+          />
+          <View style={styles.editorRow}>
+            <TouchableOpacity style={styles.primaryBtn} onPress={() => void applyServer(draft)}>
+              <Text style={styles.primaryBtnText}>Load server</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.ghostBtn} onPress={() => void applyServer(DEFAULT_SERVER)}>
+              <Text style={styles.ghostBtnText}>Use Luminova cloud</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.ghostBtn} onPress={() => setEditing(false)}>
+              <Text style={styles.ghostBtnText}>Close</Text>
+            </TouchableOpacity>
+          </View>
         </View>
+      )}
 
-        <CharacterViewRN name={name || 'You'} animation="idle_breathe" online={connected} />
-
-        <View style={styles.tabs}>
-          <TouchableOpacity
-            style={[styles.tab, mode === 'create' && styles.tabActive]}
-            onPress={() => setMode('create')}
-            accessibilityRole="button"
-            accessibilityState={{ selected: mode === 'create' }}
-          >
-            <Text style={styles.tabText}>Create room</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.tab, mode === 'join' && styles.tabActive]}
-            onPress={() => setMode('join')}
-            accessibilityRole="button"
-            accessibilityState={{ selected: mode === 'join' }}
-          >
-            <Text style={styles.tabText}>Join them</Text>
-          </TouchableOpacity>
-        </View>
-
-        <TextInput
-          style={styles.input}
-          placeholder="Your nickname"
-          placeholderTextColor="rgba(255,255,255,0.4)"
-          value={name}
-          onChangeText={setName}
-          maxLength={40}
-          autoCapitalize="words"
-          autoCorrect={false}
-        />
-
-        {mode === 'join' && (
-          <>
-            <TextInput
-              style={styles.input}
-              placeholder="Room code"
-              placeholderTextColor="rgba(255,255,255,0.4)"
-              autoCapitalize="characters"
-              value={code}
-              onChangeText={setCode}
-              maxLength={12}
-              autoCorrect={false}
-            />
-            <TextInput
-              style={styles.input}
-              placeholder="Invite token"
-              placeholderTextColor="rgba(255,255,255,0.4)"
-              value={token}
-              onChangeText={setToken}
-              autoCorrect={false}
-            />
-          </>
+      <View style={styles.body}>
+        {ready && (
+          <WebView
+            ref={webRef}
+            source={{ uri: url }}
+            style={styles.web}
+            originWhitelist={['*']}
+            javaScriptEnabled
+            domStorageEnabled
+            allowsInlineMediaPlayback
+            mediaPlaybackRequiresUserAction={false}
+            allowsFullscreenVideo
+            allowsBackForwardNavigationGestures
+            mixedContentMode="always"
+            allowFileAccess
+            setSupportMultipleWindows={false}
+            onShouldStartLoadWithRequest={onShouldStartLoadWithRequest}
+            onLoadStart={() => {
+              setLoading(true);
+              setError('');
+            }}
+            onLoadProgress={({ nativeEvent }) => setProgress(nativeEvent.progress)}
+            onLoadEnd={() => setLoading(false)}
+            onNavigationStateChange={(nav) => setCanGoBack(nav.canGoBack)}
+            onError={({ nativeEvent }) => {
+              setLoading(false);
+              setError(
+                nativeEvent.description ||
+                  'Could not reach the Luminova server. Check your connection or change the server address.',
+              );
+            }}
+            onHttpError={({ nativeEvent }) => {
+              if (nativeEvent.statusCode >= 500) {
+                setError(`The server answered ${nativeEvent.statusCode}. It may be waking up — try again in a moment.`);
+              }
+            }}
+          />
         )}
 
-        {error ? <Text style={styles.error} accessibilityRole="alert">{error}</Text> : null}
-
-        <TouchableOpacity
-          style={[styles.button, (!connected || busy) && styles.buttonDisabled]}
-          disabled={busy || !connected}
-          onPress={handleSubmit}
-          accessibilityRole="button"
-        >
-          {busy ? (
-            <ActivityIndicator color="#fff" />
-          ) : (
-            <Text style={styles.buttonText}>
-              {mode === 'create' ? 'Create our room →' : 'Join them →'}
+        {loading && !error && (
+          <View pointerEvents="none" style={styles.overlay}>
+            <ActivityIndicator size="large" color="#FF5CF0" />
+            <Text style={styles.overlayText}>
+              {progress > 0 && progress < 1 ? `Loading Luminova… ${Math.round(progress * 100)}%` : 'Opening your room…'}
             </Text>
-          )}
-        </TouchableOpacity>
+          </View>
+        )}
 
-        <Text style={styles.foot}>Your little character mirrors everything you do ♡</Text>
-      </ScrollView>
-    </KeyboardAvoidingView>
+        {error ? (
+          <View style={styles.overlay}>
+            <Text style={styles.errorEmoji}>💔</Text>
+            <Text style={styles.errorTitle}>Couldn&apos;t open Luminova</Text>
+            <Text style={styles.errorText}>{error}</Text>
+            <View style={styles.editorRow}>
+              <TouchableOpacity style={styles.primaryBtn} onPress={reload}>
+                <Text style={styles.primaryBtnText}>Try again</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.ghostBtn} onPress={() => setEditing(true)}>
+                <Text style={styles.ghostBtnText}>Change server</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        ) : null}
+      </View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1, backgroundColor: '#120B22' },
-  container: { padding: 24, paddingTop: 50, alignItems: 'center' },
-  kicker: { color: '#FF8FAB', letterSpacing: 3, fontSize: 11, fontWeight: '700' },
-  title: { color: '#FFF6FA', fontSize: 34, fontWeight: '700', marginTop: 8 },
-  subtitle: { color: 'rgba(255,246,250,0.6)', textAlign: 'center', marginTop: 8, marginBottom: 16 },
-  statusRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 16 },
-  statusDot: { width: 8, height: 8, borderRadius: 4 },
-  statusText: { color: 'rgba(255,246,250,0.7)', fontSize: 12 },
-  tabs: { flexDirection: 'row', width: '100%', gap: 8, marginBottom: 16 },
-  tab: { flex: 1, padding: 12, borderRadius: 16, backgroundColor: 'rgba(255,255,255,0.06)', alignItems: 'center' },
-  tabActive: { backgroundColor: 'rgba(255,92,240,0.28)' },
-  tabText: { color: '#FFF6FA', fontWeight: '600' },
-  input: {
-    width: '100%',
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    borderRadius: 16,
-    padding: 14,
-    color: '#FFF6FA',
-    marginBottom: 10,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.15)',
-  },
-  button: {
-    width: '100%',
-    borderRadius: 18,
-    padding: 16,
+  root: { flex: 1, backgroundColor: '#150B26' },
+  bar: {
+    height: 36,
+    paddingHorizontal: 6,
+    flexDirection: 'row',
     alignItems: 'center',
-    marginTop: 8,
-    backgroundColor: '#FF4D67',
+    justifyContent: 'space-between',
+    backgroundColor: '#1B1030',
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: 'rgba(255,255,255,0.12)',
   },
-  buttonDisabled: { backgroundColor: 'rgba(255,77,103,0.5)' },
-  buttonText: { color: '#fff', fontWeight: '700' },
-  error: { color: '#FF8FAB', marginBottom: 8, textAlign: 'center' },
-  foot: { color: 'rgba(255,246,250,0.4)', marginTop: 20, textAlign: 'center' },
+  barBtn: { paddingHorizontal: 10, paddingVertical: 6, minWidth: 42, alignItems: 'center' },
+  barBtnText: { color: 'rgba(255,255,255,0.72)', fontSize: 13, fontWeight: '600' },
+  barTitle: { flex: 1, textAlign: 'center', color: '#FFF6FA', fontSize: 13, fontWeight: '700' },
+  dim: { opacity: 0.25 },
+  body: { flex: 1, backgroundColor: '#120B22' },
+  web: { flex: 1, backgroundColor: '#120B22' },
+  editor: {
+    backgroundColor: '#1B1030',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: 'rgba(255,255,255,0.12)',
+    gap: 8,
+  },
+  editorHint: { color: 'rgba(255,255,255,0.55)', fontSize: 11, lineHeight: 16 },
+  input: {
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.18)',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    color: '#FFF6FA',
+    backgroundColor: 'rgba(0,0,0,0.25)',
+    fontSize: 13,
+  },
+  editorRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' },
+  primaryBtn: { backgroundColor: '#FF4D67', borderRadius: 999, paddingHorizontal: 16, paddingVertical: 9 },
+  primaryBtnText: { color: '#fff', fontSize: 13, fontWeight: '700' },
+  ghostBtn: {
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.2)',
+  },
+  ghostBtnText: { color: 'rgba(255,255,255,0.8)', fontSize: 13, fontWeight: '600' },
+  overlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(18,11,34,0.94)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 28,
+    gap: 10,
+  },
+  overlayText: { color: 'rgba(255,255,255,0.6)', fontSize: 13 },
+  errorEmoji: { fontSize: 40 },
+  errorTitle: { color: '#FFF6FA', fontSize: 18, fontWeight: '700' },
+  errorText: { color: 'rgba(255,255,255,0.6)', fontSize: 13, textAlign: 'center', lineHeight: 19, marginBottom: 6 },
 });

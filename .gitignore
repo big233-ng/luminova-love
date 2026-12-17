@@ -7,6 +7,8 @@ dist/
 !.env.example
 data/*.json
 services/realtime/data/*.json
+apps/web/data/uploads/
+data/uploads/
 .expo/
 .DS_Store
 *.pem
@@ -15,6 +17,7 @@ services/realtime/data/*.json
 *.pfx
 *.jks
 *.keystore
+!apps/mobile/android/app/debug.keystore
 *service-account*.json
 google-services.json
 GoogleService-Info.plist
