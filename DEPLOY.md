@@ -122,6 +122,8 @@ On Render, the root-level build command is `npm run build` and the start command
   `apps/mobile/android/gradle.properties`) to keep build time and disk use down; every modern phone is
   arm64. Add `armeabi-v7a` back (or pass `-PreactNativeArchitectures=armeabi-v7a,arm64-v8a`) for very old
   32-bit devices.
+- If Gradle cannot reach `dl.google.com`, drop the missing artifacts into
+  `apps/mobile/android/local-maven` (standard Maven layout, gitignored) — Gradle checks that mirror first.
 - `/download` links `/luminova-love.apk` unless `NEXT_PUBLIC_ANDROID_DOWNLOAD_URL` is set, and also
   offers the GitHub releases page and PWA "Add to Home screen" instructions.
 - PWA: `beforeinstallprompt` offers home-screen installation on Android Chrome; iOS uses the instructions

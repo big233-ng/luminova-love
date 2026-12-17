@@ -8,6 +8,7 @@ build/
 .idea
 .gradle
 local.properties
+local-maven/
 *.iml
 *.hprof
 .cxx/
