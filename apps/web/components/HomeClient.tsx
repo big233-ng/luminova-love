@@ -14,6 +14,7 @@ import {
   rememberRoom,
   request,
   saveSession,
+  SOCKET_SERVER_URL,
   type SavedRoom,
   type SessionUser,
 } from '@/lib/socket';
@@ -73,6 +74,7 @@ export default function HomeClient() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [connected, setConnected] = useState(false);
+  const [connectionFailed, setConnectionFailed] = useState(false);
   const [spaces, setSpaces] = useState<SavedRoom[]>([]);
   // Default the Android download to the public GitHub releases page.
   const androidDownloadUrl =
@@ -81,16 +83,30 @@ export default function HomeClient() {
 
   useEffect(() => {
     const socket = getSocket();
-    const onConnect = () => setConnected(true);
+    const onConnect = () => {
+      setConnected(true);
+      setConnectionFailed(false);
+    };
     const onDisconnect = () => setConnected(false);
+    const onConnectError = () => {
+      if (!socket.connected) setConnectionFailed(true);
+    };
 
     socket.on('connect', onConnect);
     socket.on('disconnect', onDisconnect);
+    socket.on('connect_error', onConnectError);
     setConnected(socket.connected);
+    // Socket.IO retries forever; without this the page would claim
+    // "connecting" indefinitely when the server is unreachable.
+    const timer = setTimeout(() => {
+      if (!socket.connected) setConnectionFailed(true);
+    }, 10000);
 
     return () => {
+      clearTimeout(timer);
       socket.off('connect', onConnect);
       socket.off('disconnect', onDisconnect);
+      socket.off('connect_error', onConnectError);
     };
   }, []);
 
@@ -249,10 +265,25 @@ export default function HomeClient() {
             <span className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-1.5 text-xs uppercase tracking-[0.2em] text-white/70">
               <span
                 className="h-2 w-2 rounded-full"
-                style={{ background: connected ? colors.success : colors.warning }}
+                style={{ background: connected ? colors.success : connectionFailed ? colors.danger : colors.warning }}
               />
-              {connected ? 'connected' : 'connecting'}
+              {connected ? 'connected' : connectionFailed ? 'server unreachable' : 'connecting'}
             </span>
+            {connectionFailed && !connected && (
+              <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-white/60">
+                <span className="break-all">Can&apos;t reach {SOCKET_SERVER_URL}</span>
+                <button
+                  type="button"
+                  className="rounded-full border border-white/25 px-3 py-1 font-semibold text-white/85 transition hover:bg-white/10"
+                  onClick={() => {
+                    setConnectionFailed(false);
+                    getSocket().connect();
+                  }}
+                >
+                  Retry
+                </button>
+              </div>
+            )}
             <h1
               className="mt-6 text-5xl font-bold leading-tight sm:text-6xl"
               style={{ fontFamily: "'Poppins', sans-serif" }}

@@ -291,6 +291,11 @@ export const prismaDb = {
     return toStoredUser(row);
   },
 
+  /** Clears presence flags left over from a previous process (no sockets survive a restart). */
+  async resetPresence(): Promise<void> {
+    await prisma.user.updateMany({ data: { online: false, typing: false } });
+  },
+
   async createRoom(input: {
     name: string;
     ownerId: string;
@@ -373,14 +378,17 @@ export const prismaDb = {
     return this.findRoom(roomId);
   },
 
-  async evictStaleMembers(roomId: string, ttlMs: number, now = Date.now()): Promise<string[]> {
+  async evictStaleMembers(roomId: string, ttlMs: number, now = Date.now(), liveUserIds?: Set<string>): Promise<string[]> {
     const members = await prisma.roomMember.findMany({
       where: { roomId },
       include: { user: true },
     });
-    const stale = members.filter(
-      (member) => !member.user.online && now - member.user.lastSeen.getTime() > ttlMs,
-    );
+    const stale = members.filter((member) => {
+      // A member with a live socket in this room is never evicted; a seat with
+      // no socket behind it is freed once its last heartbeat is older than ttl.
+      const hasSession = liveUserIds ? liveUserIds.has(member.userId) : member.user.online;
+      return !hasSession && now - member.user.lastSeen.getTime() > ttlMs;
+    });
     if (stale.length) {
       await prisma.roomMember.deleteMany({
         where: { roomId, userId: { in: stale.map((member) => member.userId) } },

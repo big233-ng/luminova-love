@@ -46,6 +46,9 @@ const PORT = Number(process.env.PORT ?? 4000);
 const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN ?? 'http://localhost:3000';
 /** How long a silent member keeps their seat (2 min ≈ 6 missed heartbeats). */
 const PRESENCE_TTL_MS = Number(process.env.PRESENCE_TTL_MS ?? 120_000);
+// At join time a seat with no live socket can be freed after this short grace
+// instead of waiting the full presence TTL.
+const JOIN_EVICT_GRACE_MS = 15_000;
 const SWEEP_INTERVAL_MS = Math.min(60_000, Math.max(10_000, PRESENCE_TTL_MS / 4));
 
 // Passive interactions are mirrored onto the characters, but they are too
@@ -250,6 +253,19 @@ function userIdOf(socket: Socket): string | null {
   return (socket.data as SocketData).userId ?? null;
 }
 
+/** User ids with a live socket in this room on this server instance. */
+function liveUserIdsIn(roomId: string): Set<string> {
+  const ids = new Set<string>();
+  const sockets = io.sockets.adapter.rooms.get(roomId);
+  if (!sockets) return ids;
+  for (const socketId of sockets) {
+    const member = io.sockets.sockets.get(socketId);
+    const userId = member ? userIdOf(member) : null;
+    if (userId) ids.add(userId);
+  }
+  return ids;
+}
+
 async function requireUser(socket: Socket, ack?: (payload: unknown) => void) {
   const id = userIdOf(socket);
   if (!id) {
@@ -449,16 +465,25 @@ io.on('connection', (socket) => {
         if (!user) return;
         const code = validateString(payload?.code, 12, '');
         const token = validateString(payload?.token, 64, '');
-        const existingRoom = await db.findRoom(code);
+        let existingRoom = await db.findRoom(code);
         if (existingRoom && !existingRoom.members.includes(user.id) && existingRoom.members.length >= 2) {
           // A hard disconnect can leave a ghost holding a seat. Free seats whose
-          // heartbeat stopped long ago before turning the partner away.
-          const evicted = await db.evictStaleMembers(existingRoom.id, PRESENCE_TTL_MS);
+          // socket is gone (or whose heartbeat stopped long ago) before turning
+          // the partner away.
+          const evicted = await db.evictStaleMembers(
+            existingRoom.id,
+            JOIN_EVICT_GRACE_MS,
+            Date.now(),
+            liveUserIdsIn(existingRoom.id),
+          );
           evicted.forEach((evictedId) => {
-            socket.to(existingRoom.id).emit(Events.ROOM_MEMBER_LEFT, { userId: evictedId });
-            socket.to(existingRoom.id).emit(Events.PRESENCE_UPDATE, { userId: evictedId, online: false });
+            socket.to(existingRoom!.id).emit(Events.ROOM_MEMBER_LEFT, { userId: evictedId });
+            socket.to(existingRoom!.id).emit(Events.PRESENCE_UPDATE, { userId: evictedId, online: false });
           });
-          if (existingRoom.members.length >= 2) {
+          // Re-read: the previous check used the pre-eviction member list and
+          // rejected partners even after a seat had been freed.
+          existingRoom = await db.findRoom(existingRoom.id);
+          if (existingRoom && existingRoom.members.length >= 2 && !existingRoom.members.includes(user.id)) {
             ack?.({ ok: false, error: 'This room already has two members. Ask them to close the room on their other device.' });
             return;
           }
@@ -1348,7 +1373,7 @@ io.on('connection', (socket) => {
 const presenceSweep = setInterval(async () => {
   const now = Date.now();
   for (const room of await db.allRooms()) {
-    const evicted = await db.evictStaleMembers(room.id, PRESENCE_TTL_MS, now);
+    const evicted = await db.evictStaleMembers(room.id, PRESENCE_TTL_MS, now, liveUserIdsIn(room.id));
     for (const userId of evicted) {
       io.to(room.id).emit(Events.ROOM_MEMBER_LEFT, { userId });
       io.to(room.id).emit(Events.PRESENCE_UPDATE, { userId, online: false });
@@ -1358,9 +1383,15 @@ const presenceSweep = setInterval(async () => {
 }, SWEEP_INTERVAL_MS);
 presenceSweep.unref?.();
 
-httpServer.listen(PORT, () => {
-  console.log(`[luminova] realtime API ready at http://localhost:${PORT}`);
-});
+// No sockets survive a restart, so any "online" row is a ghost that would
+// otherwise hold a room seat forever. Clear them before accepting clients.
+db.resetPresence()
+  .catch((error) => console.error('[presence] Could not reset stale presence:', error))
+  .finally(() => {
+    httpServer.listen(PORT, () => {
+      console.log(`[luminova] realtime API ready at http://localhost:${PORT}`);
+    });
+  });
 
 const shutdown = async () => {
   await flushPersistence();

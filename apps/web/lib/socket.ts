@@ -4,6 +4,7 @@ import { io, type Socket } from 'socket.io-client';
 import type { Character } from '@luminova/types';
 
 const SERVER_URL = process.env.NEXT_PUBLIC_SERVER_URL ?? 'http://localhost:4000';
+export const SOCKET_SERVER_URL = SERVER_URL;
 
 interface SocketOptions {
   autoConnect?: boolean;

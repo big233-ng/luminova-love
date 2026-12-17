@@ -120,6 +120,14 @@ export const db = {
     persist();
     return user;
   },
+  /** Clears presence flags left over from a previous process (no sockets survive a restart). */
+  resetPresence() {
+    for (const user of Object.values(data.users)) {
+      user.online = false;
+      user.typing = false;
+    }
+    persist();
+  },
   setCharacter(id: string, character: Character) {
     const user = data.users[id];
     if (!user) return null;
@@ -193,13 +201,16 @@ export const db = {
     return room;
   },
   /** Frees seats held by members whose hearts stopped > ttlMs ago. */
-  evictStaleMembers(roomId: string, ttlMs: number, now = Date.now()): string[] {
+  evictStaleMembers(roomId: string, ttlMs: number, now = Date.now(), liveUserIds?: Set<string>): string[] {
     const room = Object.values(data.rooms).find((r) => r.id === roomId);
     if (!room) return [];
     const evicted: string[] = [];
     room.members = room.members.filter((id) => {
       const user = data.users[id];
-      const stale = !user || (!user.online && now - user.lastSeen > ttlMs);
+      // A member with a live socket in this room is never evicted; a seat with
+      // no socket behind it is freed once its last heartbeat is older than ttl.
+      const hasSession = liveUserIds ? liveUserIds.has(id) : Boolean(user?.online);
+      const stale = !user || (!hasSession && now - user.lastSeen > ttlMs);
       if (stale) evicted.push(id);
       return !stale;
     });

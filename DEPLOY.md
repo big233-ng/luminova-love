@@ -44,6 +44,12 @@ On Render, the root-level build command is `npm run build` and the start command
 (web). The realtime service uses `npm run start -w @luminova/realtime` and
 `npm run db:migrate -w @luminova/realtime` as its pre-deploy step. Node 20.x is required.
 
+> Trouble connecting? If the home page says **server unreachable**, check the realtime URL shown
+> next to it. A Render response of `404` with the header `x-render-routing: no-server` means the
+> realtime service is suspended or not deployed - resume/redeploy it in the Render dashboard.
+> Two people testing in two tabs of the same browser share one saved profile; use two browsers
+> (or a private window) to simulate two people.
+
 ### Device movie uploads
 - `POST /api/uploads` streams a file from the browser/phone (Android Files/Downloads picker, desktop drag &
   drop, iPhone Files) to disk. `GET/HEAD /api/uploads/<id>` serves it with HTTP Range support so the shared
