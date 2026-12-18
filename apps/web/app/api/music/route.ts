@@ -9,6 +9,8 @@ type MusicTrack = {
   album: { title: string; cover_medium?: string };
   preview: string;
   duration: number;
+  /** True when `preview` is the whole song, not a 30s sample. */
+  full?: boolean;
 };
 
 async function fetchJson<T>(url: string): Promise<T> {
@@ -42,8 +44,71 @@ async function searchDeezer(query: string, limit: number): Promise<MusicTrack[]>
     }));
 }
 
-async function searchITunes(query: string, limit: number): Promise<MusicTrack[]> {
-  const payload = await fetchJson<{ results?: Array<{
+/** "312.4" seconds or "5:12" -> seconds. */
+function parseArchiveLength(raw: string | undefined): number {
+  if (!raw) return 0;
+  if (raw.includes(':')) {
+    return raw.split(':').reduce((total, part) => total * 60 + (Number(part) || 0), 0);
+  }
+  return Math.round(Number(raw) || 0);
+}
+
+function archiveTrackId(identifier: string): number {
+  let hash = 0;
+  for (let i = 0; i < identifier.length; i += 1) hash = (hash * 31 + identifier.charCodeAt(i)) | 0;
+  return Math.abs(hash);
+}
+
+/**
+ * Full-length songs from the Internet Archive's audio collection (netlabels,
+ * live music and Creative Commons releases). Unlike the Deezer/iTunes
+ * catalogues these are complete tracks, streamed straight from archive.org.
+ */
+async function searchArchiveAudio(query: string, limit: number): Promise<MusicTrack[]> {
+  const params = new URLSearchParams();
+  params.set('q', `mediatype:(audio) AND (${query})`);
+  params.append('fl[]', 'identifier');
+  params.append('fl[]', 'title');
+  params.append('fl[]', 'creator');
+  params.set('rows', String(limit));
+  params.set('page', '1');
+  params.set('output', 'json');
+  params.append('sort[]', 'downloads desc');
+  const payload = await fetchJson<{ response?: { docs?: Array<{ identifier?: string; title?: string; creator?: string | string[] }> } }>(
+    `https://archive.org/advancedsearch.php?${params.toString()}`,
+  );
+  const docs = (payload.response?.docs ?? []).filter((doc) => doc.identifier).slice(0, limit);
+  const resolved = await Promise.allSettled(docs.map((doc) => resolveArchiveAudio(doc)));
+  return resolved.flatMap((result) => (result.status === 'fulfilled' && result.value ? [result.value] : []));
+}
+
+async function resolveArchiveAudio(doc: {
+  identifier?: string;
+  title?: string;
+  creator?: string | string[];
+}): Promise<MusicTrack | null> {
+  const identifier = doc.identifier as string;
+  const meta = await fetchJson<{
+    metadata?: { title?: string; creator?: string | string[] };
+    files?: Array<{ name?: string; format?: string; length?: string; title?: string }>;
+  }>(`https://archive.org/metadata/${encodeURIComponent(identifier)}`);
+  const mp3s = (meta.files ?? []).filter((file) => file.name && /\.mp3$/i.test(file.name));
+  const file = mp3s.find((item) => /vbr mp3|128kbps mp3/i.test(item.format ?? '')) ?? mp3s[0];
+  if (!file?.name) return null;
+  const creator = meta.metadata?.creator ?? doc.creator;
+  const artist = Array.isArray(creator) ? creator[0] : creator;
+  return {
+    id: archiveTrackId(identifier),
+    title: file.title ?? meta.metadata?.title ?? doc.title ?? identifier,
+    artist: { name: artist || 'Internet Archive' },
+    album: { title: 'Internet Archive', cover_medium: `https://archive.org/services/img/${encodeURIComponent(identifier)}` },
+    preview: `https://archive.org/download/${encodeURIComponent(identifier)}/${encodeURIComponent(file.name)}`,
+    duration: parseArchiveLength(file.length),
+    full: true,
+  };
+}
+
+async function searchITunes(query: string, limit: number): Promise<MusicTrack[]> {  const payload = await fetchJson<{ results?: Array<{
     trackId?: number;
     trackName?: string;
     artistName?: string;
@@ -70,8 +135,25 @@ async function searchITunes(query: string, limit: number): Promise<MusicTrack[]>
 export async function GET(request: NextRequest) {
   const query = (request.nextUrl.searchParams.get('q') ?? '').trim().slice(0, 120);
   const limit = Math.min(24, Math.max(1, Number.parseInt(request.nextUrl.searchParams.get('limit') ?? '12', 10) || 12));
+  const source = request.nextUrl.searchParams.get('source') === 'archive' ? 'archive' : 'preview';
   if (!query) {
     return NextResponse.json({ ok: false, error: 'A search term is required.' }, { status: 400 });
+  }
+
+  if (source === 'archive') {
+    try {
+      const tracks = await searchArchiveAudio(query, limit);
+      if (tracks.length) return NextResponse.json({ ok: true, source: 'archive', tracks });
+      return NextResponse.json(
+        { ok: false, source: 'archive', tracks: [], error: 'No full songs matched that search. Try the artist name, or paste a track link.' },
+        { status: 404 },
+      );
+    } catch {
+      return NextResponse.json(
+        { ok: false, source: 'archive', tracks: [], error: 'The Internet Archive music search is unavailable right now.' },
+        { status: 502 },
+      );
+    }
   }
 
   try {

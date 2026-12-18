@@ -212,6 +212,34 @@ export function MovieStage({
   const playerRef = useRef<HTMLDivElement>(null);
   const hlsRef = useRef<Hls | null>(null);
   const lastStateRef = useRef<MovieSyncState | null>(null);
+  const lastEmitRef = useRef(0);
+  const ytLastTimeRef = useRef<number | null>(null);
+
+  /**
+   * Broadcast a local player change (seek / native play controls) to the
+   * partner, throttled so a drag does not flood the socket.
+   */
+  const emitSync = useCallback(
+    (nextPlaying: boolean, time: number) => {
+      const now = Date.now();
+      if (now - lastEmitRef.current < 800) return;
+      lastEmitRef.current = now;
+      onSync(nextPlaying, time);
+    },
+    [onSync],
+  );
+
+  /**
+   * True when a local player event already matches the shared frame - i.e. it
+   * is the echo of a remote play/pause/seek that we just applied, so it must
+   * NOT be re-broadcast (that would make both players fight each other).
+   */
+  const matchesShared = useCallback((time: number, playingNow?: boolean) => {
+    const shared = lastStateRef.current;
+    if (!shared) return false;
+    if (playingNow !== undefined && shared.playing !== playingNow) return false;
+    return Math.abs(time - projectTime(shared)) < 1.6;
+  }, []);
   const ytHostRef = useRef<HTMLDivElement>(null);
   const ytPlayerRef = useRef<YTPlayer | null>(null);
   const onSyncRef = useRef(onSync);
@@ -351,8 +379,20 @@ export function MovieStage({
             if (event.data === 1) {
               setPlaying(true);
               setDuration(event.target.getDuration() || 0);
+              try {
+                const time = event.target.getCurrentTime();
+                if (!matchesShared(time, true)) emitSync(true, time);
+              } catch {
+                /* player between states */
+              }
             } else if (event.data === 2) {
               setPlaying(false);
+              try {
+                const time = event.target.getCurrentTime();
+                if (!matchesShared(time, false)) emitSync(false, time);
+              } catch {
+                /* player between states */
+              }
             } else if (event.data === 0) {
               if (loopRef.current) {
                 try { event.target.seekTo(0, true); event.target.playVideo(); } catch { /* ignore */ }
@@ -392,13 +432,22 @@ export function MovieStage({
         const time = player.getCurrentTime();
         const length = player.getDuration();
         if (Number.isFinite(length) && length > 0) setDuration(length);
-        if (Number.isFinite(time) && time >= 0) setLocalTime(time);
+        if (Number.isFinite(time) && time >= 0) {
+          setLocalTime(time);
+          // A jump far from normal playback means the user dragged YouTube's
+          // own seek bar - broadcast it so the partner follows.
+          const last = ytLastTimeRef.current;
+          ytLastTimeRef.current = time;
+          if (last !== null && Math.abs(time - last) > 2.5 && !matchesShared(time)) {
+            emitSync(playing, time);
+          }
+        }
       } catch {
         /* player is between states */
       }
     }, 500);
     return () => clearInterval(timer);
-  }, [isYouTube, playing]);
+  }, [isYouTube, playing, matchesShared, emitSync]);
 
   useEffect(() => {
     setMediaType(mode === 'anime' ? 'anime' : 'movie');
@@ -1005,16 +1054,31 @@ export function MovieStage({
   const startWatchParty = useCallback(() => {
     const target = state?.url;
     if (!target) return;
-    // Open the official page synchronously so pop-up blockers allow it, then
-    // let the call panel start (or join) the call and host the screen share.
-    try {
-      window.open(target, '_blank', 'noopener,noreferrer');
-    } catch {
-      /* the visible link below still opens it */
+    const inApp = Boolean(source?.supportsSync);
+    if (inApp) {
+      // The shared player already syncs this title for both of you - no
+      // screen share needed (Android cannot capture the screen anyway).
+      if (!playing) {
+        setPlaying(true);
+        onSync(true, localTime);
+      }
+    } else {
+      // External page: open it synchronously so pop-up blockers allow it,
+      // then let the call panel start/join the call and host the screen share
+      // where the browser supports it.
+      try {
+        window.open(target, '_blank', 'noopener,noreferrer');
+      } catch {
+        /* the visible link below still opens it */
+      }
     }
-    window.dispatchEvent(new CustomEvent('luminova:start-watch-party', { detail: { url: target } }));
+    window.dispatchEvent(
+      new CustomEvent('luminova:start-watch-party', {
+        detail: { url: target, mode: inApp ? 'player' : 'external' },
+      }),
+    );
     onAction('TAP');
-  }, [state?.url, onAction]);
+  }, [state?.url, source?.supportsSync, playing, onSync, localTime, onAction]);
 
   const handleReaction = useCallback(
     (emoji: string) => {
@@ -1171,8 +1235,22 @@ export function MovieStage({
               setDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0);
               event.currentTarget.playbackRate = rate;
             }}
-            onPlay={() => setPlaying(true)}
-            onPause={() => { if (!loop) setPlaying(false); }}
+            onPlay={(event) => {
+              setPlaying(true);
+              const time = event.currentTarget.currentTime;
+              if (!matchesShared(time, true)) emitSync(true, time);
+            }}
+            onPause={(event) => {
+              if (!loop) setPlaying(false);
+              if (loop || event.currentTarget.ended) return;
+              const time = event.currentTarget.currentTime;
+              if (!matchesShared(time, false)) emitSync(false, time);
+            }}
+            onSeeked={(event) => {
+              // Manual seek (progress bar drag, Android controls, PiP): share it.
+              const time = event.currentTarget.currentTime;
+              if (!matchesShared(time)) emitSync(playing, time);
+            }}
             onError={() => setError(source?.note ?? 'This video format could not be decoded by this browser. Try an MP4, WebM or HLS link, or open the source.')}
             onEnded={() => {
               if (loop) return;
@@ -1211,7 +1289,7 @@ export function MovieStage({
                 className="btn-primary px-4 py-2 text-sm"
                 onClick={startWatchParty}
               >
-                🎬 Start watch party · call + share
+                {source?.supportsSync ? '💞 Watch together · start the call' : '🎬 Start watch party · call + share'}
               </button>
               <a
                 href={state.url}
@@ -1772,6 +1850,17 @@ export function MovieStage({
                 Load for both
               </button>
             </div>
+            {url.trim() && (
+              <p className="text-[11px] text-white/50">
+                {(() => {
+                  const parsed = parseMediaUrl(url);
+                  if (!parsed) return 'Not a link yet — paste a full http(s) URL.';
+                  return parsed.supportsSync
+                    ? `▶ ${parsed.siteName} · plays synced in the shared player`
+                    : `↗ ${parsed.siteName} · opens together with a shared clock (this site has no embed)`;
+                })()}
+              </p>
+            )}
             <p className="text-[11px] leading-relaxed text-white/40">
               Already have something you both own or a public stream? Drop the link and it plays in the
               shared player, synced to the second.

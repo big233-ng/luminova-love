@@ -195,7 +195,12 @@ export function CallPanel({
   /** Capture the screen while the click is still a user gesture (watch party). */
   const captureScreen = useCallback(async (): Promise<MediaStream | null> => {
     try {
-      if (!navigator.mediaDevices?.getDisplayMedia) return null;
+      if (!navigator.mediaDevices?.getDisplayMedia) {
+        setError(
+          "Screen sharing isn't available on this device (Android apps can't capture the screen). No problem for Luminova titles: both of you watch the same player in sync. For outside sites, open the page on both phones and keep the call + chat going.",
+        );
+        return null;
+      }
       const screen = await navigator.mediaDevices.getDisplayMedia({
         video: { frameRate: { ideal: 30 } },
         audio: true,
@@ -382,11 +387,16 @@ export function CallPanel({
       }
       setError('Connecting the call — press “Share screen” once you are both connected.');
     };
-    const onWatchParty = async () => {
+    const onWatchParty = async (event: Event) => {
       setError('');
+      const detail = (event as CustomEvent<{ url?: string; mode?: 'player' | 'external' }>).detail;
+      const playerMode = detail?.mode === 'player';
       const { status: currentStatus } = callStateRef.current;
-      // Capture the screen now, while this click still counts as a user gesture.
-      const screen = await captureScreen();
+      // In-app titles already sync in the shared player - skip screen capture
+      // (it is unsupported on Android and would show a misleading error).
+      // External pages still try to share the screen while the click counts
+      // as a user gesture.
+      const screen = playerMode ? null : await captureScreen();
       if (currentStatus === 'connected') {
         if (screen) await toggleShare(screen);
         return;

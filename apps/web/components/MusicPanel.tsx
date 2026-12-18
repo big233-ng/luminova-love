@@ -203,6 +203,8 @@ type DeezerTrack = {
   album: { title: string; cover_medium?: string };
   preview: string;
   duration: number;
+  /** Whole song (Internet Archive) instead of a 30s catalogue preview. */
+  full?: boolean;
 };
 
 const MUSIC_SHELVES = [
@@ -227,8 +229,10 @@ const MUSIC_SHELVES = [
   { id: 'throwbacks', label: 'Throwbacks', query: '2000s 90s throwback love songs' },
 ] as const;
 
-async function searchDeezer(query: string): Promise<DeezerTrack[]> {
-  const response = await fetch(`/api/music?q=${encodeURIComponent(query)}&limit=12`);
+async function searchDeezer(query: string, source: 'preview' | 'archive' = 'preview'): Promise<DeezerTrack[]> {
+  const response = await fetch(
+    `/api/music?q=${encodeURIComponent(query)}&limit=12${source === 'archive' ? '&source=archive' : ''}`,
+  );
   const data = (await response.json().catch(() => null)) as { ok?: boolean; tracks?: DeezerTrack[] } | null;
   if (!response.ok || !data?.ok) throw new Error('Music search failed');
   return (data.tracks ?? []).filter((track) => track.preview);
@@ -254,6 +258,7 @@ export function MusicPanel({
   const [playing, setPlaying] = useState(false);
   const [visualizerError, setVisualizerError] = useState('');
   const [shelf, setShelf] = useState<(typeof MUSIC_SHELVES)[number]['id']>('howell');
+  const [musicSource, setMusicSource] = useState<'preview' | 'archive'>('preview');
   const [shelfTracks, setShelfTracks] = useState<DeezerTrack[]>([]);
   const [shelfLoading, setShelfLoading] = useState(false);
   const [musicSearch, setMusicSearch] = useState('');
@@ -278,16 +283,22 @@ export function MusicPanel({
   const loadShelf = useCallback(async (query: string) => {
     setShelfLoading(true);
     try {
-      const tracks = await searchDeezer(query);
+      const tracks = await searchDeezer(query, musicSource);
       setShelfTracks(tracks);
-      if (tracks.length === 0) setError('No 30-second previews matched that search.');
+      if (tracks.length === 0) {
+        setError(
+          musicSource === 'archive'
+            ? 'No full songs matched that search. Try the artist name, or paste a track link below.'
+            : 'No 30-second previews matched that search. Try “Full songs” for complete tracks.',
+        );
+      }
     } catch {
       setShelfTracks([]);
       setError('The music catalogue is unavailable right now. You can still paste a track link below.');
     } finally {
       setShelfLoading(false);
     }
-  }, []);
+  }, [musicSource]);
 
   useEffect(() => {
     const info = MUSIC_SHELVES.find((item) => item.id === shelf);
@@ -657,6 +668,31 @@ export function MusicPanel({
             <button type="button" className="btn-primary px-3 py-1.5 text-xs" onClick={() => musicSearch.trim() && void loadShelf(musicSearch.trim())}>Search</button>
           </div>
         </div>
+        <div className="mt-3 flex flex-wrap items-center gap-1.5">
+          <span className="mr-0.5 text-[9px] uppercase tracking-wider text-white/30">source</span>
+          {(
+            [
+              ['preview', '30s previews'],
+              ['archive', 'Full songs'],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setMusicSource(id)}
+              className={`rounded-full px-3 py-1 text-[11px] font-semibold transition ${
+                musicSource === id ? 'bg-[#FF5CF0]/30 text-white' : 'bg-white/5 text-white/55 hover:bg-white/10'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+          <span className="text-[10px] text-white/35">
+            {musicSource === 'archive'
+              ? 'complete tracks from the Internet Archive'
+              : 'Deezer/iTunes samples · pick “Full songs” for whole tracks'}
+          </span>
+        </div>
         <div className="mt-3 flex flex-wrap gap-1.5">
           {MUSIC_SHELVES.map((item) => (
             <button
@@ -679,7 +715,7 @@ export function MusicPanel({
                 type="button"
                 onClick={() => playDeezerTrack(track)}
                 className={`group overflow-hidden rounded-xl border text-left transition hover:border-white/30 hover:bg-white/10 ${selectedDeezer?.id === track.id ? 'border-[#FF5CF0]/60 bg-[#FF5CF0]/10' : 'border-white/10 bg-white/[0.04]'}`}
-                aria-label={`Play preview ${track.title} by ${track.artist.name} together`}
+                aria-label={`Play ${track.full ? 'full song' : 'preview'} ${track.title} by ${track.artist.name} together`}
               >
                 <div className="aspect-square bg-[#180f26]">
                   {track.album.cover_medium ? (
@@ -691,7 +727,7 @@ export function MusicPanel({
                 </div>
                 <div className="p-2">
                   <p className="line-clamp-2 text-[11px] font-semibold leading-snug text-white/90">{track.title}</p>
-                  <p className="mt-0.5 truncate text-[10px] text-white/45">{track.artist.name} · 30s preview</p>
+                  <p className="mt-0.5 truncate text-[10px] text-white/45">{track.artist.name} · {track.full ? 'full song' : '30s preview'}</p>
                 </div>
               </button>
             ))}

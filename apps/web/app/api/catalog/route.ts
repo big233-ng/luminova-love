@@ -971,13 +971,9 @@ async function loadCatalogItems(kind: CatalogKind, lane: string, query: string):
           : (openItems[0]?.source ?? 'archive'),
       };
     }
-    // The fresh window can be thin (or the archive can hiccup). A full,
-    // playable film is still a better date night than a trailer card, so fall
-    // back to the open catalogue without the year bound before trailers.
-    try {
-      const fullFilms = await searchArchive(query, 'classics');
-      if (fullFilms.length) return { items: fullFilms, source: 'archive' };
-    } catch { /* fall through to metadata sources */ }
+    // The fresh window can be thin (or the archive can hiccup). With a TMDB
+    // key, modern titles (with trailers + official watch-party pages) beat a
+    // 1955 B-movie in the Latest/Hollywood lanes.
     const tmdbKey = process.env.TMDB_API_KEY;
     if (tmdbKey) {
       try {
@@ -985,6 +981,11 @@ async function loadCatalogItems(kind: CatalogKind, lane: string, query: string):
         if (items.length) return { items, source: 'tmdb' };
       } catch { /* fall through to open catalogues */ }
     }
+    // A full, playable film is still a better date night than nothing.
+    try {
+      const fullFilms = await searchArchive(query, 'classics');
+      if (fullFilms.length) return { items: fullFilms, source: 'archive' };
+    } catch { /* fall through to metadata sources */ }
     try {
       const wiki = await searchWikidata(query, lane);
       if (wiki.length) return { items: wiki, source: 'wikidata' };
