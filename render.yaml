@@ -3,6 +3,9 @@ services:
     name: luminova-realtime
     runtime: node
     plan: starter
+    # Keep the server in the same region as Supabase to minimise DB latency.
+    # Supabase project is in eu-west-1 (Ireland) -> Render Frankfurt.
+    region: frankfurt
     buildCommand: npm ci --include=dev && npm run prisma:generate -w @luminova/realtime
     preDeployCommand: npm run db:migrate -w @luminova/realtime
     startCommand: npm run start -w @luminova/realtime
@@ -34,6 +37,7 @@ services:
     name: luminova-love-web
     runtime: node
     plan: starter
+    region: frankfurt
     buildCommand: npm ci --include=dev && npm run build
     startCommand: npm run start -w @luminova/web
     healthCheckPath: /

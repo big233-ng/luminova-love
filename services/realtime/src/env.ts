@@ -70,7 +70,15 @@ export function normalizePostgresUrl(raw: string): { url: string; pooled: boolea
     const pooled = port === '6543' || (url.hostname.toLowerCase().includes('pooler.supabase.com') && port === '6543');
     if (port === '6543') {
       if (!url.searchParams.has('pgbouncer')) url.searchParams.set('pgbouncer', 'true');
-      if (!url.searchParams.has('connection_limit')) url.searchParams.set('connection_limit', '1');
+      // Parallel snapshot/state queries run concurrently in one pool. A limit
+      // of 1 serializes every query (each costing a full network round-trip to
+      // Supabase), which made room create/join take many seconds. Long-running
+      // Node servers can safely keep a small pool; serverless hosts can lower
+      // this via PG_CONNECTION_LIMIT=1.
+      if (!url.searchParams.has('connection_limit')) {
+        url.searchParams.set('connection_limit', process.env.PG_CONNECTION_LIMIT ?? '5');
+      }
+      if (!url.searchParams.has('pool_timeout')) url.searchParams.set('pool_timeout', '20');
     }
     return { url: url.toString(), pooled, port };
   } catch {

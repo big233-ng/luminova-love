@@ -16,16 +16,22 @@ Copy `.env.example` and fill in:
 - `PRESENCE_TTL_MS` - how long a silent member keeps a room seat (default `120000`). Raise for flaky mobile
   networks, lower if ghost seats annoy you.
 
-## Database migration (required for the co-watch queue)
-The shared watch queue adds `Room.queue Json @default("[]")`:
+## Database setup (schema, migrations, RLS)
+The checked-in Prisma migrations create all 15 app tables and 7 enums, add
+`Room.queue` (for the shared co-watch queue), and enable Row Level Security on every app
+table so a leaked Supabase `anon`/`authenticated` key cannot read or modify app data
+(the realtime service connects as the owner through Prisma).
 ```bash
 cd services/realtime
-npx prisma migrate deploy      # production, with DATABASE_URL set
-# or during development:
-npx prisma db push
-npx prisma generate
+npx prisma migrate deploy      # applies 0001_init, 0002_room_queue, 0003_enable_rls
+npx prisma migrate status      # should say "Database schema is up to date!"
 ```
-Deploy the migration **before** rolling out the new realtime build, otherwise `setQueue` fails on the missing column.
+From the repo root, `npm run db:check` checks the pooled credentials and
+`npm run db:migrate -w @luminova/realtime` applies migrations. Do not use `db:push` against
+production. On Render the realtime service's pre-deploy step runs `db:migrate`, and both
+services are set to `region: frankfurt` to stay close to Supabase `eu-west-1`; if your
+Supabase project lives in another region, change the Render region to match so room
+actions stay fast.
 
 
 ## Commands

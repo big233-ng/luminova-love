@@ -357,11 +357,10 @@ export const prismaDb = {
       create: { roomId: row.id, userId, role: 'member' },
       update: {},
     });
-    const joined = await prisma.room.findUnique({
-      where: { id: row.id },
-      include: { members: true },
-    });
-    return joined ? toRoom(joined) : null;
+    // Avoid a third round-trip: we already have the room and know the member.
+    const room = toRoom(row);
+    if (!room.members.includes(userId)) room.members = [...room.members, userId];
+    return room;
   },
 
   async setActivity(roomId: string, activity: ActivityType): Promise<Room | null> {
@@ -861,31 +860,212 @@ export const prismaDb = {
   },
 };
 
+interface RawSnapshot {
+  messages: Array<Record<string, any>>;
+  timeline: Array<Record<string, any>>;
+  movie: Record<string, any> | null;
+  music: Record<string, any> | null;
+  drawing: Array<Record<string, any>>;
+  world: Record<string, any> | null;
+  waves: Array<Record<string, any>>;
+  game: Record<string, any> | null;
+  queue: unknown;
+  members: Array<Record<string, any>>;
+}
+
+const asMs = (value: unknown): number => new Date(value as string | Date).getTime();
+const asObject = <T>(value: unknown): T =>
+  (value && typeof value === 'object' ? value : {}) as T;
+
+/**
+ * Loads the whole room snapshot in ONE database round-trip.
+ *
+ * The previous version issued 10 separate queries. With connections in another
+ * region (e.g. Render in Frankfurt + Supabase eu-west-1, or a far-away client)
+ * every round-trip costs real milliseconds, and Prisma's pooler defaults
+ * serialized them — making "create room"/"join room" take several seconds.
+ * Running the same shape of the JSON store's snapshot also keeps the joined
+ * client booting instantly even on high-latency links.
+ */
 export async function prismaRoomSnapshot(room: Room) {
-  const [
-    messages,
-    timeline,
-    movie,
-    music,
-    drawing,
-    world,
-    waves,
-    game,
-    queue,
-  ] = await Promise.all([
-    prismaDb.messages(room.id),
-    prismaDb.timeline(room.id),
-    prismaDb.movie(room.id),
-    prismaDb.music(room.id),
-    prismaDb.drawing(room.id),
-    prismaDb.world(room.id),
-    prismaDb.waves(room.id),
-    prismaDb.game(room.id),
-    prismaDb.queue(room.id),
-  ]);
-  const members = await Promise.all(
-    room.members.map((id) => prismaDb.getUser(id)),
-  );
+  const roomId = room.id;
+  const rows = await prisma.$queryRaw<Array<{ snap: RawSnapshot }>>`
+    SELECT json_build_object(
+      'messages', COALESCE((
+        SELECT json_agg(m ORDER BY m."createdAt" ASC) FROM (
+          SELECT "id", "roomId", "senderId", "senderName", "text", "kind", "reactions", "createdAt"
+          FROM "ChatMessage" WHERE "roomId" = ${roomId}
+          ORDER BY "createdAt" ASC LIMIT 500
+        ) m
+      ), '[]'::json),
+      'timeline', COALESCE((
+        SELECT json_agg(t ORDER BY t."createdAt" ASC) FROM (
+          SELECT "id", "roomId", "type", "label", "animation", "particles", "createdAt"
+          FROM "TimelineEntry" WHERE "roomId" = ${roomId}
+          ORDER BY "createdAt" ASC LIMIT 1000
+        ) t
+      ), '[]'::json),
+      'movie', (
+        SELECT row_to_json(x) FROM (
+          SELECT "roomId", "url", "playing", "time", "updatedAt", "updatedBy",
+                 "mediaType", "category", "title"
+          FROM "MovieState" WHERE "roomId" = ${roomId}
+        ) x
+      ),
+      'music', (
+        SELECT row_to_json(x) FROM (
+          SELECT "roomId", "url", "kind", "playing", "time", "updatedAt", "updatedBy"
+          FROM "MusicState" WHERE "roomId" = ${roomId}
+        ) x
+      ),
+      'drawing', COALESCE((
+        SELECT json_agg(d ORDER BY d."createdAt" ASC) FROM (
+          SELECT "id", "roomId", "userId", "userName", "color", "width", "points", "createdAt"
+          FROM "DrawingStroke" WHERE "roomId" = ${roomId}
+          ORDER BY "createdAt" ASC LIMIT 2000
+        ) d
+      ), '[]'::json),
+      'world', (
+        SELECT row_to_json(x) FROM (
+          SELECT "roomId", "season", "tint", "weather", "decoration", "updatedAt"
+          FROM "WorldState" WHERE "roomId" = ${roomId}
+        ) x
+      ),
+      'waves', COALESCE((
+        SELECT json_agg(w ORDER BY w."waveId" ASC) FROM (
+          SELECT "roomId", "waveId", "state", "updatedAt", "updatedBy"
+          FROM "WaveState" WHERE "roomId" = ${roomId}
+          ORDER BY "waveId" ASC
+        ) w
+      ), '[]'::json),
+      'game', (
+        SELECT row_to_json(x) FROM (
+          SELECT "roomId", "game", "state", "updatedAt"
+          FROM "GameState" WHERE "roomId" = ${roomId}
+        ) x
+      ),
+      'queue', COALESCE((
+        SELECT "queue" FROM "Room" WHERE "id" = ${roomId}
+      ), '[]'::jsonb),
+      'members', COALESCE((
+        SELECT json_agg(json_build_object(
+          'id', u."id", 'name', u."name", 'character', u."character",
+          'online', u."online", 'lastSeen', u."lastSeen"
+        ) ORDER BY rm."joinedAt" ASC)
+        FROM "RoomMember" rm
+        JOIN "User" u ON u."id" = rm."userId"
+        WHERE rm."roomId" = ${roomId}
+      ), '[]'::json)
+    ) AS snap
+  `;
+  const snap = rows[0]?.snap;
+  if (!snap) throw new Error('Room snapshot query returned no rows');
+
+  const messages = (snap.messages ?? [])
+    .filter((m) => m && typeof m === 'object')
+    .map((m) => ({
+      id: m.id,
+      roomId: m.roomId,
+      senderId: m.senderId,
+      senderName: m.senderName,
+      text: m.text,
+      kind: m.kind as ChatMessage['kind'],
+      createdAt: asMs(m.createdAt),
+      reactions: asObject<Record<string, number>>(m.reactions),
+    }));
+
+  const timeline = (snap.timeline ?? [])
+    .filter((t) => t && typeof t === 'object')
+    .map((t) => ({
+      id: t.id,
+      roomId: t.roomId,
+      type: t.type,
+      label: t.label,
+      animation: t.animation as TimelineEntry['animation'],
+      particles: t.particles as TimelineEntry['particles'],
+      createdAt: asMs(t.createdAt),
+    }));
+
+  const movie: MovieSyncState | null = snap.movie
+    ? {
+        roomId: snap.movie.roomId,
+        url: snap.movie.url,
+        playing: snap.movie.playing,
+        time: snap.movie.time,
+        updatedAt: asMs(snap.movie.updatedAt),
+        updatedBy: snap.movie.updatedBy,
+        mediaType: snap.movie.mediaType as MediaType,
+        category: snap.movie.category as MediaCategory,
+        title: snap.movie.title,
+      }
+    : null;
+
+  const music: MusicState | null = snap.music
+    ? {
+        roomId: snap.music.roomId,
+        url: snap.music.url,
+        kind: snap.music.kind as MusicState['kind'],
+        playing: snap.music.playing,
+        time: snap.music.time,
+        updatedAt: asMs(snap.music.updatedAt),
+        updatedBy: snap.music.updatedBy,
+      }
+    : null;
+
+  const drawing = (snap.drawing ?? [])
+    .filter((d) => d && typeof d === 'object')
+    .map((d) => ({
+      id: d.id,
+      roomId: d.roomId,
+      userId: d.userId,
+      userName: d.userName,
+      color: d.color,
+      width: d.width,
+      points: Array.isArray(d.points) ? (d.points as DrawingPoint[]) : [],
+      createdAt: asMs(d.createdAt),
+    }));
+
+  const world: WorldState | null = snap.world
+    ? {
+        roomId: snap.world.roomId,
+        season: snap.world.season as SeasonId,
+        tint: snap.world.tint,
+        weather: snap.world.weather,
+        decoration: asObject<Record<string, string>>(snap.world.decoration),
+        updatedAt: asMs(snap.world.updatedAt),
+      }
+    : null;
+
+  const waves = (snap.waves ?? [])
+    .filter((w) => w && typeof w === 'object')
+    .map((w) => ({
+      roomId: w.roomId,
+      waveId: w.waveId as WaveId,
+      state: asObject<Record<string, unknown>>(w.state),
+      updatedAt: asMs(w.updatedAt),
+      updatedBy: w.updatedBy,
+    }));
+
+  const game: GameState | null = snap.game
+    ? {
+        roomId: snap.game.roomId,
+        game: snap.game.game,
+        state: asObject<Record<string, unknown>>(snap.game.state),
+        updatedAt: asMs(snap.game.updatedAt),
+      }
+    : null;
+
+  const queue: MovieQueueItem[] = Array.isArray(snap.queue) ? (snap.queue as MovieQueueItem[]) : [];
+  const members = (snap.members ?? [])
+    .filter((u) => u && typeof u === 'object')
+    .map((u) => ({
+      id: u.id,
+      name: u.name,
+      character: u.character as Character,
+      online: Boolean(u.online),
+      lastSeen: asMs(u.lastSeen),
+    }));
+
   return {
     room,
     messages,
@@ -897,9 +1077,7 @@ export async function prismaRoomSnapshot(room: Room) {
     waves,
     game,
     queue,
-    members: members
-      .filter((member): member is StoredUser => Boolean(member))
-      .map(({ id, name, character, online, lastSeen }) => ({ id, name, character, online, lastSeen })),
+    members,
   };
 }
 

@@ -22,6 +22,7 @@ import type {
   MediaType,
   MovieQueueItem,
   MusicState,
+  Room,
   StylePackId,
   WaveId,
 } from '@luminova/types';
@@ -298,12 +299,26 @@ app.get('/api/rooms/:code/timeline', async (req, res) => {
 });
 
 // ------------------------------------------------------------- helpers -----
+type SocketUser = NonNullable<Awaited<ReturnType<typeof db.getUser>>>;
+
 interface SocketData {
   userId?: string;
+  /** Cached user row for this socket — avoids a DB round-trip on every action. */
+  user?: SocketUser;
+  /** Rooms this socket has joined, keyed by room id and code. */
+  rooms?: Map<string, Room>;
 }
 
 function userIdOf(socket: Socket): string | null {
   return (socket.data as SocketData).userId ?? null;
+}
+
+function rememberRoom(socket: Socket, room: Room, extraKey?: string): void {
+  const data = socket.data as SocketData;
+  if (!data.rooms) data.rooms = new Map();
+  data.rooms.set(room.id, room);
+  data.rooms.set(room.code.toUpperCase(), room);
+  if (extraKey) data.rooms.set(extraKey, room);
 }
 
 /** User ids with a live socket in this room on this server instance. */
@@ -320,7 +335,9 @@ function liveUserIdsIn(roomId: string): Set<string> {
 }
 
 async function requireUser(socket: Socket, ack?: (payload: unknown) => void) {
-  const id = userIdOf(socket);
+  const data = socket.data as SocketData;
+  if (data.user) return data.user;
+  const id = data.userId;
   if (!id) {
     ack?.({ ok: false, error: 'Identify first.' });
     return null;
@@ -330,11 +347,17 @@ async function requireUser(socket: Socket, ack?: (payload: unknown) => void) {
     ack?.({ ok: false, error: 'Unknown user.' });
     return null;
   }
+  data.user = user;
   return user;
 }
 
 async function resolveRoom(socket: Socket, roomId: string, ack?: (payload: unknown) => void) {
-  const room = await db.findRoom(roomId);
+  const data = socket.data as SocketData;
+  let room: Room | null = data.rooms?.get(roomId) ?? null;
+  if (!room) {
+    room = await db.findRoom(roomId);
+    if (room) rememberRoom(socket, room, roomId);
+  }
   if (!room) {
     ack?.({ ok: false, error: 'Room not found.' });
     return null;
@@ -456,7 +479,10 @@ io.on('connection', (socket) => {
         accent: '#FF4D67',
       };
       const user = await db.createUser(name, character);
-      (socket.data as SocketData).userId = user.id;
+      const data = socket.data as SocketData;
+      data.userId = user.id;
+      data.user = user;
+      data.rooms = new Map();
       await db.setPresence(user.id, { online: true, lastSeen: Date.now() });
       ack?.({ ok: true, user });
       socket.emit(Events.CONNECTED, { user });
@@ -474,7 +500,10 @@ io.on('connection', (socket) => {
         ack?.({ ok: false, error: 'Session expired. Please start again.' });
         return;
       }
-      (socket.data as SocketData).userId = user.id;
+      const data = socket.data as SocketData;
+      data.userId = user.id;
+      data.user = user;
+      data.rooms = new Map();
       await db.setPresence(user.id, { online: true, lastSeen: Date.now() });
       ack?.({ ok: true, user });
       socket.emit(Events.CONNECTED, { user });
@@ -497,6 +526,7 @@ io.on('connection', (socket) => {
           season: validateSeason(payload?.season),
         });
         socket.join(room.id);
+        rememberRoom(socket, room);
         ack?.({
           ok: true,
           ...await roomSnapshot(room),
@@ -547,8 +577,14 @@ io.on('connection', (socket) => {
           return;
         }
         socket.join(room.id);
-        await db.setPresence(user.id, { online: true, lastSeen: Date.now() });
-        ack?.({ ok: true, ...await roomSnapshot(room) });
+        rememberRoom(socket, room);
+        // Presence write and the one-shot snapshot run in parallel (one RTT
+        // each on the pool) so joining never waits on a long query chain.
+        const [, snapshot] = await Promise.all([
+          db.setPresence(user.id, { online: true, lastSeen: Date.now() }),
+          roomSnapshot(room),
+        ]);
+        ack?.({ ok: true, ...snapshot });
         socket.to(room.id).emit(Events.ROOM_MEMBER_JOINED, { user });
         io.to(room.id).emit(Events.PRESENCE_UPDATE, { userId: user.id, online: true });
       } catch (error) {
@@ -573,17 +609,19 @@ io.on('connection', (socket) => {
           ack?.({ ok: false, error: 'Message cannot be empty.' });
           return;
         }
-        const message = await db.addMessage({
-          id: randomUUID(),
-          roomId: room.id,
-          senderId: user.id,
-          senderName: user.name,
-          text,
-          kind: payload?.kind === 'sticker' ? 'sticker' : 'text',
-          createdAt: Date.now(),
-          reactions: {},
-        });
-        await db.setPresence(user.id, { typing: false });
+        const [message] = await Promise.all([
+          db.addMessage({
+            id: randomUUID(),
+            roomId: room.id,
+            senderId: user.id,
+            senderName: user.name,
+            text,
+            kind: payload?.kind === 'sticker' ? 'sticker' : 'text',
+            createdAt: Date.now(),
+            reactions: {},
+          }),
+          db.setPresence(user.id, { typing: false }),
+        ]);
         ack?.({ ok: true, message });
         io.to(room.id).emit(Events.CHAT_NEW, message);
         void notifyAll({
@@ -639,25 +677,27 @@ io.on('connection', (socket) => {
           ack?.({ ok: false, error: 'That link could not be parsed.' });
           return;
         }
-        await db.setActivity(room.id, payload?.mode === 'anime' ? 'anime' : 'movie');
-        const state = await db.setMovie(room.id, {
-          roomId: room.id,
-          url: source.embedUrl ?? url,
-          playing: false,
-          time: 0,
-          updatedAt: Date.now(),
-          updatedBy: user.id,
-          mediaType: validateMediaType(payload?.mediaType ?? payload?.mode),
-          category: validateMediaCategory(payload?.category),
-          title: validateString(payload?.title, 160, source.title),
-        });
-        await db.addTimeline({
-          id: randomUUID(),
-          roomId: room.id,
-          type: 'media',
-          label: `Added ${source.title}`,
-          createdAt: Date.now(),
-        });
+        const [, state] = await Promise.all([
+          db.setActivity(room.id, payload?.mode === 'anime' ? 'anime' : 'movie'),
+          db.setMovie(room.id, {
+            roomId: room.id,
+            url: source.embedUrl ?? url,
+            playing: false,
+            time: 0,
+            updatedAt: Date.now(),
+            updatedBy: user.id,
+            mediaType: validateMediaType(payload?.mediaType ?? payload?.mode),
+            category: validateMediaCategory(payload?.category),
+            title: validateString(payload?.title, 160, source.title),
+          }),
+          db.addTimeline({
+            id: randomUUID(),
+            roomId: room.id,
+            type: 'media',
+            label: `Added ${source.title}`,
+            createdAt: Date.now(),
+          }),
+        ]);
         ack?.({ ok: true, source, state });
         io.to(room.id).emit(Events.MEDIA_LOADED, { source, state });
       } catch (error) {
@@ -833,17 +873,14 @@ io.on('connection', (socket) => {
         const roomId = validateString(payload?.roomId, 64, '');
         const room = await resolveRoom(socket, roomId, ack);
         if (!room) return;
-        const stored = await db.getUser(user.id);
-        if (!stored) {
-          ack?.({ ok: false, error: 'User not found.' });
-          return;
-        }
-        const next = validateCharacter(payload?.character, stored.character);
+        const next = validateCharacter(payload?.character, user.character);
         const updated = await db.setCharacter(user.id, next);
         if (!updated) {
           ack?.({ ok: false, error: 'Could not save your look.' });
           return;
         }
+        // Keep this socket's cached user in sync so later actions see the new look.
+        (socket.data as SocketData).user = updated;
         ack?.({ ok: true, character: updated.character });
         io.to(room.id).emit(Events.CHARACTER_CHANGED, { userId: user.id, character: updated.character });
       } catch (error) {
@@ -1422,16 +1459,31 @@ io.on('connection', (socket) => {
 });
 
 // Hard disconnects (closed laptop, lost signal) never fire "disconnecting".
-// Sweeping stale hearts frees the seat so a returning partner can rejoin.
+// Sweep stale hearts to free the seat so a returning partner can rejoin.
+// Never let a transient DB/pooler error here escape: an unhandled rejection
+// inside an interval callback would take the whole realtime server down.
+let sweepRunning = false;
 const presenceSweep = setInterval(async () => {
-  const now = Date.now();
-  for (const room of await db.allRooms()) {
-    const evicted = await db.evictStaleMembers(room.id, PRESENCE_TTL_MS, now, liveUserIdsIn(room.id));
-    for (const userId of evicted) {
-      io.to(room.id).emit(Events.ROOM_MEMBER_LEFT, { userId });
-      io.to(room.id).emit(Events.PRESENCE_UPDATE, { userId, online: false });
+  if (sweepRunning) return;
+  sweepRunning = true;
+  try {
+    const now = Date.now();
+    for (const room of await db.allRooms()) {
+      try {
+        const evicted = await db.evictStaleMembers(room.id, PRESENCE_TTL_MS, now, liveUserIdsIn(room.id));
+        for (const userId of evicted) {
+          io.to(room.id).emit(Events.ROOM_MEMBER_LEFT, { userId });
+          io.to(room.id).emit(Events.PRESENCE_UPDATE, { userId, online: false });
+        }
+        if (evicted.length) console.log(`[presence] reclaimed ${evicted.length} seat(s) in ${room.code}`);
+      } catch (error) {
+        console.error(`[presence] sweep failed for room ${room.code}:`, error);
+      }
     }
-    if (evicted.length) console.log(`[presence] reclaimed ${evicted.length} seat(s) in ${room.code}`);
+  } catch (error) {
+    console.error('[presence] sweep failed:', error);
+  } finally {
+    sweepRunning = false;
   }
 }, SWEEP_INTERVAL_MS);
 presenceSweep.unref?.();
@@ -1460,3 +1512,9 @@ const shutdown = async () => {
 };
 process.once('SIGINT', shutdown);
 process.once('SIGTERM', shutdown);
+
+// A transient pooler disconnect inside a background task must never crash the
+// server for everyone in a room — log it and keep serving.
+process.on('unhandledRejection', (reason) => {
+  console.error('[unhandledRejection]', reason);
+});

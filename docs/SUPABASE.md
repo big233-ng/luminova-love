@@ -25,11 +25,24 @@ DATABASE_URL="postgresql://postgres.<project-ref>:<password>@aws-0-<region>.pool
 DIRECT_URL="postgresql://postgres.<project-ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres"
 ```
 
-Use the Supabase **transaction pooler** URL for `DATABASE_URL` and the **session pooler or
-direct** connection URL for `DIRECT_URL`. Never commit real values. For port `6543` the
-realtime service automatically appends `?pgbouncer=true&connection_limit=1`; placeholder
+Use the Supabase **transaction pooler** URL (port 6543) for `DATABASE_URL` and the
+**session pooler** or direct connection URL (port 5432) for `DIRECT_URL`. Never commit
+real values. For port `6543` the realtime service automatically appends
+`?pgbouncer=true&connection_limit=5&pool_timeout=20`. The connection limit lets the
+snapshot/state queries run in parallel over a few pooled connections instead of
+serializing on one; it can be lowered with `PG_CONNECTION_LIMIT` (for example
+`PG_CONNECTION_LIMIT=1` on a serverless host with tight connection limits). Placeholder
 values containing `NEW_PASSWORD`, `<...>` or `YOUR_PASSWORD` are ignored with a warning so
 a copied template can never masquerade as a working database.
+
+### Region matters
+
+Realtime actions (create/join room, chat, game taps) each wait on the database, so put the
+Render service in a region close to the Supabase project. The bundled `render.yaml` uses
+`region: frankfurt` on both services to sit next to a Supabase `eu-west-1` (Ireland)
+project. If your Supabase project is in another region, change the Render region (or
+create a Supabase project closer to your players) — a far-away database shows up directly
+as slower rooms.
 
 ## Verify the connection
 
@@ -59,9 +72,20 @@ npm run prisma:generate -w @luminova/realtime
 npm run db:push -w @luminova/realtime
 ```
 
-For production deployments, use `npm run db:migrate -w @luminova/realtime` after creating
-and checking a migration in `services/realtime/prisma/migrations`. The Render blueprint runs
-this command as the realtime service's pre-deploy step after both URLs are configured.
+For production deployments, use `npm run db:migrate -w @luminova/realtime` (which runs
+`prisma migrate deploy`) after creating and checking a migration in
+`services/realtime/prisma/migrations`. The Render blueprint runs this command as the
+realtime service's pre-deploy step after both URLs are configured. Do not use `db:push` on
+a production database — apply the checked-in migrations instead.
+
+The migrations create all 15 app tables (`User`, `Room`, `RoomMember`, `ChatMessage`,
+`TimelineEntry`, `MovieState`, `MusicState`, `DrawingStroke`, `GameState`, `WorldState`,
+`WaveState`, `PushSubscription`, `AiResponse`, `BiometricSample`, `BillingCheckout`) and
+7 enums, add `Room.queue`, and turn on Row Level Security on every app table with no
+permissive policies. The realtime service connects as the table owner through Prisma, so
+it is unaffected; leaked Supabase `anon`/`authenticated` keys cannot read or modify any
+app table through the Supabase Data API. Only the Prisma service (server-side) talks to
+Postgres — the web app and Android app never use the Supabase client directly.
 
 ## Shared app behavior
 

@@ -1,4 +1,4 @@
-﻿-- CreateEnum
+-- CreateEnum
 CREATE TYPE "ActivityType" AS ENUM ('movie', 'anime', 'games', 'chat', 'world', 'characters', 'music', 'drawing', 'waves');
 
 -- CreateEnum
