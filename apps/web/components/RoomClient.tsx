@@ -23,6 +23,7 @@ import type {
   WaveState,
 } from '@luminova/types';
 import {
+  getServerUrl,
   getSocket,
   loadSession,
   rememberRoom,
@@ -170,15 +171,6 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
     
     const connectAndJoin = async () => {
       try {
-        if (!socket.connected) {
-          await new Promise<void>((resolve, reject) => {
-            const timeout = setTimeout(() => reject(new Error('Connection timeout')), 10000);
-            socket.once('connect', () => {
-              clearTimeout(timeout);
-              resolve();
-            });
-          });
-        }
         if (disposed) return;
 
         // The room key arrives in the invite link's fragment or from storage.
@@ -201,9 +193,11 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
           }
         }
 
+        // request() waits for the socket to connect (cold starts, mobile
+        // network handoffs) and rejects with the server URL if unreachable.
         const resumed = await request<{ ok: boolean; user?: SessionUser; error?: string }>(Events.RESUME, {
           userId: stored.id,
-        });
+        }, 25000);
         
         if (!resumed.ok) {
           const identified = await request<{ ok: boolean; user?: SessionUser; error?: string }>(
@@ -656,7 +650,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
     if (!session || !state.room) {
       return { ok: false, error: 'Room session is not ready.' };
     }
-    const serverUrl = process.env.NEXT_PUBLIC_SERVER_URL ?? 'http://localhost:4000';
+    const serverUrl = getServerUrl();
     try {
       const response = await fetch(`${serverUrl}/api/billing/checkout`, {
         method: 'POST',
@@ -680,11 +674,25 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
   if (error) {
     return (
       <main className="flex min-h-screen items-center justify-center p-6">
-        <GlassPanel className="max-w-md text-center">
+        <GlassPanel className="w-full max-w-md text-center">
           <p className="text-4xl">💔</p>
           <h1 className="mt-3 text-xl font-semibold">We couldn't open that room</h1>
           <p className="mt-2 text-sm text-white/60">{error}</p>
-          <button className="btn-primary mt-5" onClick={() => router.push('/')}>Back home</button>
+          <p className="mt-3 break-all rounded-xl border border-white/10 bg-black/20 px-3 py-2 text-xs text-white/45">
+            Realtime server: {getServerUrl()}
+          </p>
+          <p className="mt-2 text-xs text-white/40">
+            Your invite is fine — this device just couldn&apos;t reach the shared server. Check your
+            connection, or go home to change the server address.
+          </p>
+          <div className="mt-5 flex flex-wrap justify-center gap-2">
+            <button className="btn-primary" onClick={() => window.location.reload()}>
+              Try again
+            </button>
+            <button className="btn-ghost" onClick={() => router.push('/')}>
+              Home / change server
+            </button>
+          </div>
         </GlassPanel>
       </main>
     );

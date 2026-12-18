@@ -27,7 +27,7 @@ import type {
 } from '@luminova/types';
 import { MEDIA_CATEGORIES, MEDIA_TYPES } from '@luminova/types';
 import { Events, parseMusicUrl } from '@luminova/engines';
-import { db, flushPersistence, roomSnapshot } from './database';
+import { db, dbMode, dbPing, flushPersistence, roomSnapshot } from './database';
 import {
   addSubscription,
   notifyAll,
@@ -43,7 +43,38 @@ import {
 } from './billing';
 
 const PORT = Number(process.env.PORT ?? 4000);
-const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN ?? 'http://localhost:3000';
+const CONFIGURED_ORIGINS = (process.env.CLIENT_ORIGIN ?? 'http://localhost:3000')
+  .split(',')
+  .map((origin) => origin.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
+const CLIENT_ORIGIN = CONFIGURED_ORIGINS[0] ?? 'http://localhost:3000';
+
+/**
+ * Browsers only send `Origin` on cross-origin requests; native apps, curl and
+ * the Android WebView bridge often send none. Allow the configured origins
+ * plus local dev (any localhost port), private LAN (testing from a phone on
+ * the same Wi-Fi) and any HTTPS Render subdomain. Supabase is never called
+ * from a browser, so database credentials stay entirely server-side.
+ */
+function isAllowedOrigin(origin: string | undefined): boolean {
+  if (!origin) return true;
+  const normalized = origin.trim().replace(/\/+$/, '');
+  if (CONFIGURED_ORIGINS.includes('*') || CONFIGURED_ORIGINS.includes(normalized)) return true;
+  let url: URL;
+  try {
+    url = new URL(normalized);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
+  const host = url.hostname.toLowerCase();
+  if (host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '::1') return true;
+  if (/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host)) return true;
+  if (host.endsWith('.local') || host.endsWith('.localhost')) return true;
+  if (url.protocol === 'https:' && host.endsWith('.onrender.com')) return true;
+  return false;
+}
+
 /** How long a silent member keeps their seat (2 min ≈ 6 missed heartbeats). */
 const PRESENCE_TTL_MS = Number(process.env.PRESENCE_TTL_MS ?? 120_000);
 // At join time a seat with no live socket can be freed after this short grace
@@ -69,7 +100,12 @@ const AMBIENT_INTERACTIONS = new Set<InteractionAction>([
 ]);
 
 const app = express();
-app.use(cors({ origin: CLIENT_ORIGIN }));
+app.use(
+  cors({
+    origin: (origin, callback) => callback(null, isAllowedOrigin(origin)),
+    credentials: false,
+  }),
+);
 // Keep the raw bytes around so Stripe webhook signatures can be verified.
 app.use(express.json({
   limit: '1mb',
@@ -80,12 +116,29 @@ app.use(express.json({
 
 const httpServer = createServer(app);
 const io = new Server(httpServer, {
-  cors: { origin: CLIENT_ORIGIN, methods: ['GET', 'POST'] },
+  cors: {
+    origin: (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) =>
+      callback(null, isAllowedOrigin(origin)),
+    methods: ['GET', 'POST'],
+  },
+  // Long proxy idle timeouts (Render/Cloudflare) can drop quiet sockets;
+  // tighten the heartbeat so dead peers are noticed within ~30s.
+  pingInterval: 20000,
+  pingTimeout: 15000,
 });
 
 // ---------------------------------------------------------------- REST -----
-app.get('/health', (_req, res) => {
-  res.json({ ok: true, service: 'luminova-realtime', at: Date.now() });
+app.get('/health', async (_req, res) => {
+  const database = await dbPing();
+  res.status(database.ok ? 200 : 503).json({
+    ok: database.ok,
+    service: 'luminova-realtime',
+    db: database.mode,
+    dbOk: database.ok,
+    ...(database.error ? { dbError: database.error } : {}),
+    uptimeSec: Math.round(process.uptime()),
+    at: Date.now(),
+  });
 });
 
 // ------------------------------------------------------------ push --------
@@ -1388,8 +1441,16 @@ presenceSweep.unref?.();
 db.resetPresence()
   .catch((error) => console.error('[presence] Could not reset stale presence:', error))
   .finally(() => {
+    console.log(
+      `[luminova] persistence: ${
+        dbMode === 'postgres' ? 'PostgreSQL via Prisma (Supabase pooler supported)' : 'local JSON (development only)'
+      }`,
+    );
+    console.log(`[luminova] CORS allowed origins: ${CONFIGURED_ORIGINS.join(', ') || '(none)'} + localhost/LAN/*.onrender.com`);
+    // No explicit host: Node binds dual-stack (:: / 0.0.0.0), so both
+    // `localhost` and the machine's LAN IP work for phones on the same Wi-Fi.
     httpServer.listen(PORT, () => {
-      console.log(`[luminova] realtime API ready at http://localhost:${PORT}`);
+      console.log(`[luminova] realtime API ready at http://localhost:${PORT} (LAN: http://<this-computer-IP>:${PORT})`);
     });
   });
 

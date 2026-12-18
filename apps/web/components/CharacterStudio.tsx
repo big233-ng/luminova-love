@@ -205,9 +205,10 @@ export function CharacterStudio({
             type="button"
             onClick={() => setPreview3d((v) => !v)}
             aria-pressed={preview3d}
-            className={`mt-1 rounded-full px-3 py-1 text-[10px] font-bold uppercase tracking-wider transition ${preview3d ? 'bg-[#FF5CF0]/30 text-pink-100' : 'bg-white/10 text-white/60 hover:bg-white/20'}`}
+            aria-label={preview3d ? 'Switch preview to 2D' : 'Switch preview to 3D'}
+            className={`relative z-10 mt-1 rounded-full px-3 py-1 text-[10px] font-bold uppercase tracking-wider transition ${preview3d ? 'bg-[#FF5CF0]/30 text-pink-100' : 'bg-white/10 text-white/60 hover:bg-white/20'}`}
           >
-            {preview3d ? '3D preview on' : 'Show 3D preview'}
+            {preview3d ? 'Switch to 2D' : 'Switch to 3D'}
           </button>
           <button
             type="button"

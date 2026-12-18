@@ -16,6 +16,8 @@
     "postinstall": "node scripts/postinstall.mjs",
     "start": "npm run start -w @luminova/web",
     "smoke:realtime": "node scripts/realtime-smoke.mjs",
+    "verify:deploy": "node scripts/verify-deploy.mjs",
+    "db:check": "npm run db:check -w @luminova/realtime",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test:server": "npm run test:types -w @luminova/realtime && npm run prisma:validate -w @luminova/realtime",
     "test": "npm run test -w @luminova/engines",

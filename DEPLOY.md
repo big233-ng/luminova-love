@@ -50,14 +50,25 @@ On Render, the root-level build command is `npm run build` and the start command
 > Two people testing in two tabs of the same browser share one saved profile; use two browsers
 > (or a private window) to simulate two people.
 
+### Verify a deployment
+`npm run verify:deploy` (or `node scripts/verify-deploy.mjs`) probes the hosted services:
+web app, realtime `/health`, the Socket.IO handshake, `/download` and the APK. It recognises
+Render's `x-render-routing: no-server` response and tells you when a service is suspended.
+Override targets with `WEB_URL` / `REALTIME_URL`.
+
+`.env.production.example` lists every production variable for both services - copy the values
+into the Render dashboard (or your host's secret store) rather than committing them.
+
 ### Device movie uploads
 - `POST /api/uploads` streams a file from the browser/phone (Android Files/Downloads picker, desktop drag &
   drop, iPhone Files) to disk. `GET/HEAD /api/uploads/<id>` serves it with HTTP Range support so the shared
   `<video>` player can seek and sync.
 - Storage location: `UPLOAD_DIR` if set, otherwise `<cwd>/data/uploads` (writable local disk), falling back
   to `os.tmpdir()/luminova-uploads` on read-only hosts.
-- On Render's ephemeral filesystem, uploaded files survive until the next deploy/restart. For permanent
-  storage point `UPLOAD_DIR` at a persistent disk (Render Disk) or mount a network volume.
+- On Render's ephemeral filesystem, uploaded files survive until the next deploy/restart. The
+  checked-in `render.yaml` already provisions a 10 GB Render Disk mounted at `/var/data`
+  (`UPLOAD_DIR=/var/data/uploads`) for the web service, so uploads persist across deploys there.
+  Self-hosting? Point `UPLOAD_DIR` at a persistent volume or network mount.
 - Uploads are not authenticated at the file endpoint — anyone with the random 24-hex id URL can stream the
   file, and the URL is shared with both partners in the room. Do not upload content you don't have the right
   to share.
@@ -96,7 +107,9 @@ On Render, the root-level build command is `npm run build` and the start command
   `.env` with the VAPID keys is enough to run `npm run dev:server` without exporting variables manually.
   The service worker re-subscribes automatically if the browser drops a push subscription
   (`pushsubscriptionchange`), and notification taps focus the already-open room window.
-- WebRTC calls use public STUN servers; add a TURN server in `CallPanel.tsx` (`ICE_SERVERS`) if your users sit behind strict corporate NATs.
+- WebRTC calls use public STUN plus a TURN relay: `NEXT_PUBLIC_TURN_URL/_USERNAME/_CREDENTIAL` when set,
+  otherwise the public Open Relay fallback (so calls still work on strict mobile NATs). For a private
+  relay, set the three TURN variables at web build time.
 - MediaPipe live face tracking and the Deezer/iTunes music search load from public CDNs at runtime - ensure your content-security policy allows `cdn.jsdelivr.net` and `storage.googleapis.com` if you set one.
 - Rotate the Supabase password that previously appeared in `.env.example` history before going public.
 
@@ -124,6 +137,10 @@ On Render, the root-level build command is `npm run build` and the start command
   ```
   Copy that file to `apps/web/public/luminova-love.apk`. To bake in another default server at build time,
   set `EXPO_PUBLIC_WEB_URL` before `assembleRelease`.
+- Release builds are signed with the committed keystore at
+  `apps/mobile/keystore/luminova-release.keystore` (alias `luminova`) so upgrades keep the same
+  signature. Override the defaults with `-PLUMINOVA_RELEASE_STORE_PASSWORD=...`,
+  `-PLUMINOVA_RELEASE_KEY_ALIAS=...`, `-PLUMINOVA_RELEASE_KEY_PASSWORD=...`.
 - The checked-in Android project builds `arm64-v8a` only (`reactNativeArchitectures` in
   `apps/mobile/android/gradle.properties`) to keep build time and disk use down; every modern phone is
   arm64. Add `armeabi-v7a` back (or pass `-PreactNativeArchitectures=armeabi-v7a,arm64-v8a`) for very old

@@ -1,8 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-
-const SERVER_URL = process.env.NEXT_PUBLIC_SERVER_URL ?? 'http://localhost:4000';
+import { getServerUrl } from '@/lib/socket';
 
 type PushState = 'checking' | 'unsupported' | 'unconfigured' | 'off' | 'on' | 'blocked';
 
@@ -50,8 +49,9 @@ export function PushSetup() {
 
   async function enable() {
     setBusy(true);
+    const serverUrl = getServerUrl();
     try {
-      const config = (await fetch(`${SERVER_URL}/api/push/config`).then((r) => r.json())) as {
+      const config = (await fetch(`${serverUrl}/api/push/config`).then((r) => r.json())) as {
         enabled?: boolean;
         publicKey?: string | null;
       };
@@ -71,7 +71,7 @@ export function PushSetup() {
           userVisibleOnly: true,
           applicationServerKey: urlBase64ToBytes(config.publicKey),
         }));
-      await fetch(`${SERVER_URL}/api/push/subscribe`, {
+      await fetch(`${serverUrl}/api/push/subscribe`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ subscription: subscription.toJSON() }),

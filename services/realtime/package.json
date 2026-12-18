@@ -9,6 +9,7 @@
     "test:types": "tsc --noEmit -p tsconfig.json",
     "prisma:generate": "prisma generate",
     "prisma:validate": "prisma validate",
+    "db:check": "tsx src/check-db.ts",
     "db:push": "prisma db push",
     "db:migrate": "prisma migrate deploy"
   },

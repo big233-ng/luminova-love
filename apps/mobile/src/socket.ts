@@ -8,8 +8,10 @@ declare const process: {
   };
 };
 
-// Set this to your machine's LAN IP when testing on a physical device.
-const SERVER_URL = process.env.EXPO_PUBLIC_SERVER_URL ?? 'http://localhost:4000';
+// Hosted realtime service. Local dev can override with EXPO_PUBLIC_SERVER_URL
+// (e.g. http://<your-computer-LAN-IP>:4000) — never leave physical devices
+// pointing at localhost, which means the phone itself.
+const SERVER_URL = process.env.EXPO_PUBLIC_SERVER_URL ?? 'https://luminova-realtime.onrender.com';
 const SESSION_KEY = 'luminova.session';
 
 let socket: Socket | null = null;
@@ -17,9 +19,9 @@ let socket: Socket | null = null;
 export function getSocket(): Socket {
   if (!socket) {
     socket = io(SERVER_URL, {
-      transports: ['websocket', 'polling'],
+      transports: ['polling', 'websocket'],
       reconnection: true,
-      reconnectionAttempts: 10,
+      reconnectionAttempts: Infinity,
       reconnectionDelay: 1000,
       reconnectionDelayMax: 5000,
     });

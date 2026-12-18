@@ -8,13 +8,17 @@ import { GlassPanel, NeonButton } from '@luminova/ui';
 import { colors, gradients } from '@luminova/tokens';
 import type { Character } from '@luminova/types';
 import {
+  clearServerUrlOverride,
   forgetRoom,
+  getServerUrl,
   getSocket,
   listRooms,
+  normalizeServerUrl,
   rememberRoom,
   request,
+  resetSocket,
   saveSession,
-  SOCKET_SERVER_URL,
+  setServerUrlOverride,
   type SavedRoom,
   type SessionUser,
 } from '@/lib/socket';
@@ -75,6 +79,11 @@ export default function HomeClient() {
   const [error, setError] = useState('');
   const [connected, setConnected] = useState(false);
   const [connectionFailed, setConnectionFailed] = useState(false);
+  const [serverUrl, setServerUrl] = useState('');
+  const [serverDraft, setServerDraft] = useState('');
+  const [serverOpen, setServerOpen] = useState(false);
+  const [serverError, setServerError] = useState('');
+  const [socketEpoch, setSocketEpoch] = useState(0);
   const [spaces, setSpaces] = useState<SavedRoom[]>([]);
   // Default the Android download to the public GitHub releases page.
   const androidDownloadUrl =
@@ -82,6 +91,13 @@ export default function HomeClient() {
     'https://github.com/big233-ng/luminova-love/releases/latest';
 
   useEffect(() => {
+    const resolved = getServerUrl();
+    setServerUrl(resolved);
+    setServerDraft(resolved);
+  }, []);
+
+  useEffect(() => {
+    if (!serverUrl) return;
     const socket = getSocket();
     const onConnect = () => {
       setConnected(true);
@@ -96,11 +112,12 @@ export default function HomeClient() {
     socket.on('disconnect', onDisconnect);
     socket.on('connect_error', onConnectError);
     setConnected(socket.connected);
+    setConnectionFailed(false);
     // Socket.IO retries forever; without this the page would claim
     // "connecting" indefinitely when the server is unreachable.
     const timer = setTimeout(() => {
       if (!socket.connected) setConnectionFailed(true);
-    }, 10000);
+    }, 12000);
 
     return () => {
       clearTimeout(timer);
@@ -108,6 +125,22 @@ export default function HomeClient() {
       socket.off('disconnect', onDisconnect);
       socket.off('connect_error', onConnectError);
     };
+  }, [serverUrl, socketEpoch]);
+
+  const applyServer = useCallback((raw: string | null) => {
+    if (raw !== null && !normalizeServerUrl(raw)) {
+      setServerError('Enter a full http(s) address, e.g. https://luminova-realtime.onrender.com');
+      return;
+    }
+    const next = raw === null ? clearServerUrlOverride() : setServerUrlOverride(raw);
+    resetSocket();
+    setServerUrl(next);
+    setServerDraft(next);
+    setServerOpen(false);
+    setServerError('');
+    setError('');
+    setConnectionFailed(false);
+    setSocketEpoch((value) => value + 1);
   }, []);
 
   useEffect(() => {
@@ -125,18 +158,6 @@ export default function HomeClient() {
   }, []);
 
   const identify = useCallback(async (): Promise<SessionUser> => {
-    const socket = getSocket();
-
-    if (!socket.connected) {
-      await new Promise<void>((resolve, reject) => {
-        const timeout = setTimeout(() => reject(new Error('Connection timeout')), 10000);
-        socket.once('connect', () => {
-          clearTimeout(timeout);
-          resolve();
-        });
-      });
-    }
-
     const response = await request<{ ok: boolean; user?: SessionUser; error?: string }>(
       Events.IDENTIFY,
       { name: name.trim() || 'Guest', character },
@@ -262,28 +283,96 @@ export default function HomeClient() {
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.6 }}
           >
-            <span className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-1.5 text-xs uppercase tracking-[0.2em] text-white/70">
-              <span
-                className="h-2 w-2 rounded-full"
-                style={{ background: connected ? colors.success : connectionFailed ? colors.danger : colors.warning }}
-              />
-              {connected ? 'connected' : connectionFailed ? 'server unreachable' : 'connecting'}
-            </span>
-            {connectionFailed && !connected && (
-              <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-white/60">
-                <span className="break-all">Can&apos;t reach {SOCKET_SERVER_URL}</span>
-                <button
-                  type="button"
-                  className="rounded-full border border-white/25 px-3 py-1 font-semibold text-white/85 transition hover:bg-white/10"
-                  onClick={() => {
-                    setConnectionFailed(false);
-                    getSocket().connect();
+            <div>
+              <span className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-1.5 text-xs uppercase tracking-[0.2em] text-white/70">
+                <span
+                  className="h-2 w-2 rounded-full"
+                  style={{ background: connected ? colors.success : connectionFailed ? colors.danger : colors.warning }}
+                />
+                {connected ? 'connected' : connectionFailed ? 'server unreachable' : 'connecting'}
+              </span>
+              {serverUrl && (
+                <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-white/35">
+                  <span className="break-all">Realtime: {serverUrl}</span>
+                  <button
+                    type="button"
+                    className="underline decoration-dotted underline-offset-2 transition hover:text-white/70"
+                    onClick={() => {
+                      setServerDraft(serverUrl);
+                      setServerError('');
+                      setServerOpen((value) => !value);
+                    }}
+                  >
+                    {serverOpen ? 'close' : 'change server'}
+                  </button>
+                </div>
+              )}
+              {serverOpen && (
+                <form
+                  className="mt-3 max-w-md rounded-2xl border border-white/15 bg-black/25 p-3"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    applyServer(serverDraft);
                   }}
                 >
-                  Retry
-                </button>
-              </div>
-            )}
+                  <label htmlFor="realtime-server" className="block text-[10px] font-semibold uppercase tracking-[0.18em] text-white/45">
+                    Realtime server address
+                  </label>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <input
+                      id="realtime-server"
+                      className="input min-w-0 flex-1 !py-2 text-xs"
+                      value={serverDraft}
+                      onChange={(event) => setServerDraft(event.target.value)}
+                      placeholder="https://luminova-realtime.onrender.com"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
+                    />
+                    <button type="submit" className="btn-primary px-4 py-2 text-xs">
+                      Save &amp; connect
+                    </button>
+                    <button type="button" className="btn-ghost px-3 py-2 text-xs" onClick={() => applyServer(null)}>
+                      Auto
+                    </button>
+                  </div>
+                  {serverError && (
+                    <p className="mt-2 text-xs text-[#FF8FAB]" role="alert">
+                      {serverError}
+                    </p>
+                  )}
+                  <p className="mt-2 text-[11px] leading-relaxed text-white/40">
+                    Use the address of the realtime service (Socket.IO, usually port 4000). On a phone,
+                    localhost means the phone itself — enter your computer&apos;s LAN address or the hosted URL.
+                  </p>
+                </form>
+              )}
+              {connectionFailed && !connected && (
+                <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-white/60">
+                  <span className="break-all">Can&apos;t reach {serverUrl}</span>
+                  <button
+                    type="button"
+                    className="rounded-full border border-white/25 px-3 py-1 font-semibold text-white/85 transition hover:bg-white/10"
+                    onClick={() => {
+                      setConnectionFailed(false);
+                      getSocket().connect();
+                    }}
+                  >
+                    Retry
+                  </button>
+                  <button
+                    type="button"
+                    className="rounded-full border border-white/25 px-3 py-1 font-semibold text-white/85 transition hover:bg-white/10"
+                    onClick={() => {
+                      setServerDraft(serverUrl);
+                      setServerOpen(true);
+                    }}
+                  >
+                    Change server
+                  </button>
+                </div>
+              )}
+            </div>
             <h1
               className="mt-6 text-5xl font-bold leading-tight sm:text-6xl"
               style={{ fontFamily: "'Poppins', sans-serif" }}

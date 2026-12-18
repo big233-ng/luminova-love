@@ -5,6 +5,7 @@ import {
   roomSnapshot as jsonRoomSnapshot,
 } from './store';
 import {
+  prisma,
   prismaDb,
   prismaFlush,
   prismaRoomSnapshot,
@@ -95,21 +96,54 @@ const jsonDbAsync = {
   subscriptions: async (): Promise<PushSubscriptionRecord[]> => [],
 };
 
-const usePrisma = Boolean(process.env.DATABASE_URL);
+export const dbMode: 'postgres' | 'json' = process.env.DATABASE_URL ? 'postgres' : 'json';
 
-if (process.env.NODE_ENV === 'production' && !usePrisma) {
-  throw new Error('DATABASE_URL must be configured in production; JSON persistence is for local development only.');
+if (process.env.NODE_ENV === 'production' && dbMode !== 'postgres') {
+  throw new Error(
+    'DATABASE_URL must be configured in production; JSON persistence is for local development only. ' +
+      'Set DATABASE_URL (and DIRECT_URL) on the realtime service — see docs/SUPABASE.md.',
+  );
 }
 
-export const db = usePrisma ? prismaDb : jsonDbAsync;
+export const db = dbMode === 'postgres' ? prismaDb : jsonDbAsync;
+
+function sanitizeDbError(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error);
+  return raw
+    .replace(/postgres(?:ql)?:\/\/[^@\s]+@/gi, 'postgresql://***@')
+    .split('\n')
+    .filter((line) => line.trim().length > 0)
+    .slice(-3)
+    .join(' ')
+    .slice(0, 300);
+}
+
+/** Quick database reachability check for /health and db:check. */
+export async function dbPing(): Promise<{ ok: boolean; mode: 'postgres' | 'json'; error?: string }> {
+  if (dbMode !== 'postgres') return { ok: true, mode: 'json' };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      prisma.$queryRaw`SELECT 1`,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Database did not answer within 5s')), 5000);
+      }),
+    ]);
+    return { ok: true, mode: 'postgres' };
+  } catch (error) {
+    return { ok: false, mode: 'postgres', error: sanitizeDbError(error) };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 export async function roomSnapshot(room: Parameters<typeof jsonRoomSnapshot>[0]) {
-  if (usePrisma) return prismaRoomSnapshot(room);
+  if (dbMode === 'postgres') return prismaRoomSnapshot(room);
   return jsonRoomSnapshot(room);
 }
 
 export async function flushPersistence(): Promise<void> {
-  if (usePrisma) {
+  if (dbMode === 'postgres') {
     await prismaFlush();
     return;
   }

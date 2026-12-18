@@ -291,10 +291,11 @@ export function CharacterStage({
             type="button"
             onClick={() => setShow3d((v) => !v)}
             aria-pressed={show3d}
-            className={`rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider transition ${show3d ? 'bg-[#FF5CF0]/30 text-pink-100' : 'bg-white/10 text-white/60 hover:bg-white/20'}`}
-            title="Toggle 3D avatars"
+            aria-label={show3d ? 'Switch avatars to 2D' : 'Switch avatars to 3D'}
+            className={`relative z-10 rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider transition ${show3d ? 'bg-[#FF5CF0]/30 text-pink-100' : 'bg-white/10 text-white/60 hover:bg-white/20'}`}
+            title={show3d ? 'Switch to the 2D avatars' : 'Switch to the 3D avatars'}
           >
-            {show3d ? '3D on' : '3D'}
+            {show3d ? 'Switch to 2D' : 'Switch to 3D'}
           </button>
           <button
             type="button"

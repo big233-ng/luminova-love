@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { AnimationType, Character, EmoteType } from '@luminova/types';
+import { CharacterView } from './CharacterView';
 
 export interface Avatar3DProps {
   character: Character | null;
@@ -889,6 +890,7 @@ export function Avatar3D({
   liveWeights,
   onLiveWeights,
 }: Avatar3DProps) {
+  const [webglFailed, setWebglFailed] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const rigRef = useRef<Rig | null>(null);
   const emoteRef = useRef<EmoteType | null>(null);
@@ -918,15 +920,35 @@ export function Avatar3D({
     const camera = new THREE.PerspectiveCamera(30, 0.78, 0.1, 50);
     camera.position.set(0, 1.35, 4.6);
     camera.lookAt(0, 1.15, 0);
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    pmrem.dispose();
+    const renderer = (() => {
+      try {
+        const instance = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        instance.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        instance.toneMapping = THREE.ACESFilmicToneMapping;
+        instance.toneMappingExposure = 1.05;
+        const pmrem = new THREE.PMREMGenerator(instance);
+        scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+        pmrem.dispose();
+        return instance;
+      } catch (error) {
+        console.warn('[Avatar3D] WebGL unavailable, using the 2D avatar instead.', error);
+        return null;
+      }
+    })();
+    if (!renderer) {
+      setWebglFailed(true);
+      return;
+    }
+    // The canvas is sized in device pixels by the renderer; without matching CSS
+    // dimensions it would keep its intrinsic (DPR-multiplied) size on high-DPI
+    // phones and overflow over the buttons underneath.
     renderer.domElement.style.position = 'absolute';
     renderer.domElement.style.inset = '0';
+    renderer.domElement.style.display = 'block';
+    renderer.domElement.style.width = '100%';
+    renderer.domElement.style.height = '100%';
+    renderer.domElement.style.pointerEvents = 'none';
+    renderer.domElement.setAttribute('aria-hidden', 'true');
     container.appendChild(renderer.domElement);
 
     scene.add(new THREE.HemisphereLight(0xfff4ea, 0x2a2538, 1.15));
@@ -953,10 +975,11 @@ export function Avatar3D({
     buildFor(characterRef.current);
 
     const resize = () => {
-      const w = container.clientWidth || size;
-      const h = container.clientHeight || size * 1.28;
-      renderer.setSize(w, h, false);
-      camera.aspect = w / Math.max(1, h);
+      const w = Math.max(1, Math.round(container.clientWidth || size));
+      const h = Math.max(1, Math.round(container.clientHeight || size * 1.28));
+      // updateStyle=true (default) keeps the CSS box equal to the container.
+      renderer.setSize(w, h, true);
+      camera.aspect = w / h;
       camera.updateProjectionMatrix();
     };
     resize();
@@ -1329,9 +1352,27 @@ export function Avatar3D({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [liveFace]);
 
+  if (webglFailed) {
+    return (
+      <CharacterView
+        character={character}
+        animation={animation}
+        intensity={intensity}
+        emote={emote}
+        online={online}
+        size={size}
+        label={label}
+      />
+    );
+  }
+
   return (
     <div className="relative flex flex-col items-center" style={{ width: size }}>
-      <div ref={containerRef} style={{ width: size, height: size * 1.28 }} aria-label={`${character?.name ?? 'Partner'} 3D avatar`} />
+      <div
+        ref={containerRef}
+        style={{ width: size, height: size * 1.28, position: 'relative' }}
+        aria-label={`${character?.name ?? 'Partner'} 3D avatar`}
+      />
       <span className="mt-1 text-center text-sm font-medium text-[#FFF6FA]">
         {label ?? character?.name ?? 'Partner'}
         {online && <span className="ml-1 text-[#7FFFD4]">●</span>}

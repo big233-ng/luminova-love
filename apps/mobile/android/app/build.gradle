@@ -124,6 +124,14 @@ android {
             keyAlias 'androiddebugkey'
             keyPassword 'android'
         }
+        release {
+            // Committed for reproducible sideload builds; override in CI with
+            // -PLUMINOVA_RELEASE_STORE_PASSWORD=... etc.
+            storeFile file('../../keystore/luminova-release.keystore')
+            storePassword(findProperty('LUMINOVA_RELEASE_STORE_PASSWORD') ?: 'luminova-release')
+            keyAlias(findProperty('LUMINOVA_RELEASE_KEY_ALIAS') ?: 'luminova')
+            keyPassword(findProperty('LUMINOVA_RELEASE_KEY_PASSWORD') ?: 'luminova-release')
+        }
     }
     buildTypes {
         debug {
@@ -132,7 +140,7 @@ android {
         release {
             // Caution! In production, you need to generate your own keystore file.
             // see https://reactnative.dev/docs/signed-apk-android.
-            signingConfig signingConfigs.debug
+            signingConfig signingConfigs.release
             shrinkResources (findProperty('android.enableShrinkResourcesInReleaseBuilds')?.toBoolean() ?: false)
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"

@@ -2,9 +2,23 @@
 
 import { io, type Socket } from 'socket.io-client';
 import type { Character } from '@luminova/types';
+import {
+  clearServerUrlOverride,
+  getServerUrl,
+  getServerUrlOverride,
+  normalizeServerUrl,
+  resolveServerUrl,
+  setServerUrlOverride,
+} from './server-url';
 
-const SERVER_URL = process.env.NEXT_PUBLIC_SERVER_URL ?? 'http://localhost:4000';
-export const SOCKET_SERVER_URL = SERVER_URL;
+export {
+  clearServerUrlOverride,
+  getServerUrl,
+  getServerUrlOverride,
+  normalizeServerUrl,
+  resolveServerUrl,
+  setServerUrlOverride,
+};
 
 interface SocketOptions {
   autoConnect?: boolean;
@@ -14,23 +28,33 @@ interface SocketOptions {
 }
 
 let socket: Socket | null = null;
-let connectionAttempts = 0;
-const MAX_RECONNECTION_ATTEMPTS = 10;
+let socketUrl: string | null = null;
 
 export function getSocket(options?: SocketOptions): Socket {
-  if (!socket) {
-    socket = io(SERVER_URL, {
+  const url = getServerUrl();
+  if (!socket || socketUrl !== url) {
+    if (socket) {
+      socket.removeAllListeners();
+      socket.disconnect();
+    }
+    socketUrl = url;
+    socket = io(url, {
       autoConnect: options?.autoConnect ?? true,
-      transports: ['websocket', 'polling'],
+      // Polling handshake first (works through strict proxies), then upgrade
+      // to WebSocket automatically.
+      transports: ['polling', 'websocket'],
+      timeout: 12000,
       reconnection: options?.reconnection ?? true,
-      reconnectionAttempts: options?.reconnectionAttempts ?? MAX_RECONNECTION_ATTEMPTS,
-      reconnectionDelay: options?.reconnectionDelay ?? 1000,
+      // Keep trying while the user is on the page; the UI shows a clear
+      // "server unreachable" state with Retry instead of giving up silently.
+      reconnectionAttempts: options?.reconnectionAttempts ?? Infinity,
+      reconnectionDelay: options?.reconnectionDelay ?? 800,
       reconnectionDelayMax: 5000,
+      randomizationFactor: 0.4,
     });
 
     socket.on('connect', () => {
-      connectionAttempts = 0;
-      console.log('[socket] Connected to server');
+      console.log('[socket] Connected to server', socketUrl);
     });
 
     socket.on('disconnect', (reason) => {
@@ -38,11 +62,7 @@ export function getSocket(options?: SocketOptions): Socket {
     });
 
     socket.on('connect_error', (error) => {
-      connectionAttempts++;
-      console.error('[socket] Connection error:', error.message);
-      if (connectionAttempts >= MAX_RECONNECTION_ATTEMPTS) {
-        console.error('[socket] Max reconnection attempts reached');
-      }
+      console.warn('[socket] Connection error:', error.message);
     });
 
     socket.io.on('reconnect', (attempt) => {
@@ -56,11 +76,18 @@ export function getSocket(options?: SocketOptions): Socket {
   return socket;
 }
 
-export function disconnectSocket(): void {
+/** Drops the current socket so the next getSocket() uses the new server URL. */
+export function resetSocket(): void {
   if (socket) {
+    socket.removeAllListeners();
     socket.disconnect();
-    socket = null;
   }
+  socket = null;
+  socketUrl = null;
+}
+
+export function disconnectSocket(): void {
+  resetSocket();
 }
 
 export function isSocketConnected(): boolean {
@@ -73,40 +100,76 @@ export interface SocketResponse<T = unknown> {
   data?: T;
 }
 
+/**
+ * Emits an event and resolves with its ack. If the socket is not connected yet
+ * (cold start, mobile network handoff, fresh reconnect) it waits for the next
+ * connection instead of failing immediately, and rejects with an actionable
+ * message including the server URL if the server cannot be reached.
+ */
 export function request<T>(
   event: string,
   payload: unknown,
-  timeoutMs = 8000,
+  timeoutMs = 15000,
 ): Promise<T> {
   return new Promise((resolve, reject) => {
     const client = getSocket();
-    
-    if (!client.connected) {
-      // Wait for connection with timeout
-      const connectionTimeout = setTimeout(() => {
-        reject(new Error('Connection timeout'));
-      }, timeoutMs);
+    const url = socketUrl ?? getServerUrl();
+    // Cold-starting hosts (e.g. Render) can take longer than a normal ack.
+    const connectWaitMs = Math.max(timeoutMs, 25000);
+    let settled = false;
+    let connectTimer: ReturnType<typeof setTimeout> | null = null;
+    let ackTimer: ReturnType<typeof setTimeout> | null = null;
+    let lastConnectError = '';
 
-      client.once('connect', () => {
-        clearTimeout(connectionTimeout);
-        emitWithTimeout();
+    const cleanup = () => {
+      if (connectTimer) clearTimeout(connectTimer);
+      if (ackTimer) clearTimeout(ackTimer);
+      client.off('connect', onConnect);
+      client.off('connect_error', onConnectError);
+    };
+    const finish = (callback: () => void) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      callback();
+    };
+    const fail = (error: Error) => finish(() => reject(error));
+
+    const emitNow = () => {
+      if (settled) return;
+      client.off('connect', onConnect);
+      client.off('connect_error', onConnectError);
+      if (connectTimer) {
+        clearTimeout(connectTimer);
+        connectTimer = null;
+      }
+      ackTimer = setTimeout(
+        () => fail(new Error(`The realtime server did not answer "${event}" in time.`)),
+        timeoutMs,
+      );
+      client.emit(event, payload, (response: T) => {
+        finish(() => resolve(response));
       });
+    };
 
+    function onConnect() {
+      emitNow();
+    }
+    function onConnectError(error: Error) {
+      lastConnectError = error?.message || 'connection failed';
+    }
+
+    if (client.connected) {
+      emitNow();
       return;
     }
 
-    emitWithTimeout();
-
-    function emitWithTimeout() {
-      const timer = setTimeout(() => {
-        reject(new Error('Request timed out'));
-      }, timeoutMs);
-
-      client.emit(event, payload, (response: T) => {
-        clearTimeout(timer);
-        resolve(response);
-      });
-    }
+    client.on('connect', onConnect);
+    client.on('connect_error', onConnectError);
+    connectTimer = setTimeout(() => {
+      const detail = lastConnectError ? ` (${lastConnectError})` : '';
+      fail(new Error(`Cannot reach the realtime server at ${url}${detail}. Check your connection or change the server address.`));
+    }, connectWaitMs);
   });
 }
 

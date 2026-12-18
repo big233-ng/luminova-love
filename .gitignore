@@ -5,6 +5,7 @@ dist/
 *.log
 .env*
 !.env.example
+!.env.production.example
 data/*.json
 services/realtime/data/*.json
 apps/web/data/uploads/
@@ -18,6 +19,7 @@ data/uploads/
 *.jks
 *.keystore
 !apps/mobile/android/app/debug.keystore
+!apps/mobile/keystore/luminova-release.keystore
 *service-account*.json
 google-services.json
 GoogleService-Info.plist

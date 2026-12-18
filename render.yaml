@@ -14,9 +14,20 @@ services:
         value: 20.19.0
       - key: CLIENT_ORIGIN
         value: https://luminova-love-web.onrender.com
+      # Postgres: set both in the dashboard (Render > Environment).
       - key: DATABASE_URL
         sync: false
       - key: DIRECT_URL
+        sync: false
+      # How long a silent member keeps a room seat (ms).
+      - key: PRESENCE_TTL_MS
+        value: 120000
+      # Web Push - generate with `npx web-push generate-vapid-keys`.
+      - key: VAPID_PUBLIC_KEY
+        sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false
+      - key: VAPID_SUBJECT
         sync: false
 
   - type: web
@@ -26,10 +37,35 @@ services:
     buildCommand: npm ci --include=dev && npm run build
     startCommand: npm run start -w @luminova/web
     healthCheckPath: /
+    # Uploaded movies/episodes/songs survive deploys on this disk.
+    disk:
+      name: luminova-uploads
+      mountPath: /var/data
+      sizeGB: 10
     envVars:
       - key: NODE_ENV
         value: production
       - key: NODE_VERSION
         value: 20.19.0
+      # Realtime URL baked into the browser bundle at build time.
       - key: NEXT_PUBLIC_SERVER_URL
         value: https://luminova-realtime.onrender.com
+      # Device uploads are stored here (backed by the disk above).
+      - key: UPLOAD_DIR
+        value: /var/data/uploads
+      # Web Push public key (same value as VAPID_PUBLIC_KEY on the realtime service).
+      - key: NEXT_PUBLIC_VAPID_PUBLIC_KEY
+        sync: false
+      # TURN relay for calls behind strict NATs. Leave unset to use the
+      # built-in public relay fallback. NEXT_PUBLIC_* is baked at build time.
+      - key: NEXT_PUBLIC_TURN_URL
+        sync: false
+      - key: NEXT_PUBLIC_TURN_USERNAME
+        sync: false
+      - key: NEXT_PUBLIC_TURN_CREDENTIAL
+        sync: false
+      # Optional richer catalog lanes.
+      - key: TMDB_API_KEY
+        sync: false
+      - key: YOUTUBE_API_KEY
+        sync: false

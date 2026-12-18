@@ -19,12 +19,25 @@ const ICE_SERVERS: RTCIceServer[] = [
 ];
 
 // Optional TURN relay (set NEXT_PUBLIC_TURN_URL / _USERNAME / _CREDENTIAL) for strict NATs.
+// Without one, fall back to the public Open Relay so calls still connect on
+// mobile carriers. TURN only carries traffic when a direct path fails, and the
+// media itself stays DTLS-encrypted end to end.
 const TURN_URL = process.env.NEXT_PUBLIC_TURN_URL;
 if (TURN_URL) {
   ICE_SERVERS.push({
     urls: TURN_URL,
     username: process.env.NEXT_PUBLIC_TURN_USERNAME,
     credential: process.env.NEXT_PUBLIC_TURN_CREDENTIAL,
+  });
+} else {
+  ICE_SERVERS.push({
+    urls: [
+      'turn:openrelay.metered.ca:80',
+      'turn:openrelay.metered.ca:443',
+      'turn:openrelay.metered.ca:443?transport=tcp',
+    ],
+    username: 'openrelayproject',
+    credential: 'openrelayproject',
   });
 }
 
