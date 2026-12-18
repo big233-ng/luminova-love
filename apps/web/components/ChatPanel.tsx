@@ -12,7 +12,7 @@ import { GifPicker, isGifUrl } from './chat/GifPicker';
 import { resolveSticker } from './chat/stickers';
 
 /** Kinds a user can actually send (system messages are server-only). */
-export type SendableKind = 'text' | 'sticker' | 'gif' | 'image';
+export type SendableKind = 'text' | 'sticker' | 'gif' | 'image' | 'audio';
 
 export interface ChatPartner {
   id: string;
@@ -31,6 +31,9 @@ interface ChatPanelProps {
   onEmote?: (emote: EmoteType) => void;
   onReact: (messageId: string, emoji: string) => void;
   onDelete?: (messageId: string) => void;
+  onEdit?: (messageId: string, text: string) => void;
+  /** Id of the last message the partner has seen (read receipts). */
+  partnerSeenId?: string | null;
   partner?: ChatPartner | null;
   /** Renders a close button and full-height drawer styling (mobile). */
   onClose?: () => void;
@@ -131,6 +134,8 @@ export function ChatPanel({
   onEmote,
   onReact,
   onDelete,
+  onEdit,
+  partnerSeenId,
   partner,
   onClose,
   className = '',
@@ -150,6 +155,12 @@ export function ChatPanel({
   const [search, setSearch] = useState('');
   const [pinnedId, setPinnedId] = useState<string | null>(null);
   const [lightbox, setLightbox] = useState<string | null>(null);
+  const [editing, setEditing] = useState<ChatMessage | null>(null);
+  const [recording, setRecording] = useState(false);
+  const [recordSeconds, setRecordSeconds] = useState(0);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
+  const recordTimer = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -254,6 +265,8 @@ export function ChatPanel({
     () => () => {
       if (typingTimer.current) clearTimeout(typingTimer.current);
       if (longPress.current) clearTimeout(longPress.current);
+      if (recordTimer.current) clearInterval(recordTimer.current);
+      recorderRef.current?.stream.getTracks().forEach((track) => track.stop());
     },
     [],
   );
@@ -323,6 +336,13 @@ export function ChatPanel({
     (text: string, kind: SendableKind) => {
       const value = text.trim();
       if (!value) return;
+      if (editing && onEdit) {
+        if (value !== editing.text) onEdit(editing.id, value);
+        setEditing(null);
+        setDraft('');
+        stopTyping();
+        return;
+      }
       let finalKind = kind;
       if (kind === 'text') {
         if (isGifUrl(value)) finalKind = 'gif';
@@ -341,7 +361,7 @@ export function ChatPanel({
       setDraft('');
       stopTyping();
     },
-    [onSend, replyTo, onEmote, onAction, stopTyping],
+    [onSend, replyTo, onEmote, onAction, stopTyping, editing, onEdit],
   );
 
   function handleChange(value: string) {
@@ -371,6 +391,86 @@ export function ChatPanel({
     } finally {
       setUploading(false);
       if (fileRef.current) fileRef.current.value = '';
+    }
+  }
+
+  function formatDuration(seconds: number): string {
+    return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  }
+
+  async function startRecording() {
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setChatError('Voice notes are not supported in this browser.');
+      return;
+    }
+    setChatError('');
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'].find((type) =>
+        MediaRecorder.isTypeSupported(type),
+      );
+      const recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+      chunksRef.current = [];
+      recorder.ondataavailable = (event) => {
+        if (event.data.size) chunksRef.current.push(event.data);
+      };
+      recorder.onstop = () => {
+        stream.getTracks().forEach((track) => track.stop());
+        const type = recorder.mimeType || 'audio/webm';
+        const blob = new Blob(chunksRef.current, { type });
+        chunksRef.current = [];
+        void uploadVoice(blob);
+      };
+      recorder.start();
+      recorderRef.current = recorder;
+      setRecording(true);
+      setRecordSeconds(0);
+      recordTimer.current = setInterval(() => setRecordSeconds((seconds) => seconds + 1), 1000);
+    } catch {
+      setChatError('Microphone permission is needed for voice notes.');
+    }
+  }
+
+  function stopRecording(cancel = false) {
+    const recorder = recorderRef.current;
+    if (recordTimer.current) clearInterval(recordTimer.current);
+    recordTimer.current = null;
+    setRecording(false);
+    if (!recorder) return;
+    recorderRef.current = null;
+    if (cancel) {
+      recorder.ondataavailable = null;
+      recorder.onstop = () => recorder.stream.getTracks().forEach((track) => track.stop());
+    }
+    try {
+      recorder.stop();
+    } catch {
+      /* already stopped */
+    }
+  }
+
+  async function uploadVoice(blob: Blob) {
+    if (blob.size < 800) return; // an accidental tap, not a note
+    setUploading(true);
+    setChatError('');
+    try {
+      const ext = blob.type.includes('mp4') ? 'm4a' : blob.type.includes('ogg') ? 'ogg' : 'weba';
+      const res = await fetch('/api/uploads', {
+        method: 'POST',
+        headers: {
+          'content-type': blob.type || 'audio/webm',
+          'x-file-name': encodeURIComponent(`voice-${Date.now()}.${ext}`),
+        },
+        body: blob,
+      });
+      const data = (await res.json()) as { ok?: boolean; url?: string; error?: string };
+      if (!res.ok || !data.url) throw new Error(data.error ?? `Upload failed (${res.status})`);
+      onSend(data.url, 'audio', null);
+      onAction('MUSIC_PLAY');
+    } catch (error) {
+      setChatError(error instanceof Error ? error.message : 'Could not send that voice note.');
+    } finally {
+      setUploading(false);
     }
   }
 
@@ -593,6 +693,8 @@ export function ChatPanel({
                 ? resolveSticker(message.text) ?? { emoji: '✨', label: message.text }
                 : null;
             const showImage = !deleted && (message.kind === 'gif' || message.kind === 'image');
+            const seenSource = partnerSeenId ? byId.get(partnerSeenId) : null;
+            const seenByPartner = Boolean(seenSource && message.createdAt <= seenSource.createdAt);
             const menuOpen = menuFor === message.id;
             return (
               <div key={message.id} id={`chat-msg-${message.id}`} className="scroll-mt-16 rounded-2xl">
@@ -708,6 +810,14 @@ export function ChatPanel({
                             {sticker.emoji}
                           </span>
                         </span>
+                      ) : message.kind === 'audio' ? (
+                        <audio
+                          controls
+                          preload="metadata"
+                          src={message.text}
+                          className="w-56 max-w-full"
+                          aria-label="Voice note"
+                        />
                       ) : message.kind === 'system' ? (
                         <span className="text-xs uppercase tracking-wide text-white/55">{message.text}</span>
                       ) : (
@@ -732,10 +842,16 @@ export function ChatPanel({
                       )}
 
                       <div className={`mt-1 flex items-center gap-1.5 ${mine ? 'justify-end' : 'justify-start'}`}>
-                        <span className="text-[10px] text-white/45">{formatTime(message.createdAt)}</span>
+                        <span className="text-[10px] text-white/45">
+                          {formatTime(message.createdAt)}
+                          {message.editedAt ? ' · edited' : ''}
+                        </span>
                         {mine && (
-                          <span className="text-[10px] text-white/55" title={partner?.online ? 'They are online' : 'Sent'}>
-                            {partner?.online ? '✓✓' : '✓'}
+                          <span
+                            className="text-[10px] text-white/55"
+                            title={seenByPartner ? 'Seen' : partner?.online ? 'Delivered' : 'Sent'}
+                          >
+                            {seenByPartner || partner?.online ? '✓✓' : '✓'}
                           </span>
                         )}
                       </div>
@@ -825,6 +941,20 @@ export function ChatPanel({
                       >
                         Reply
                       </button>
+                      {mine && !deleted && onEdit && message.kind === 'text' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditing(message);
+                            setDraft(message.text);
+                            setMenuFor(null);
+                            inputRef.current?.focus();
+                          }}
+                          className="rounded-full px-2 py-1 text-xs text-white/75 transition hover:bg-white/10"
+                        >
+                          Edit
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => {
@@ -1000,6 +1130,33 @@ export function ChatPanel({
           )}
         </AnimatePresence>
 
+        <AnimatePresence>
+          {editing && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              className="mb-2 flex items-center gap-2 overflow-hidden rounded-xl border-l-2 border-amber-300 bg-amber-300/10 px-3 py-1.5 text-xs"
+            >
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold text-white/80">Editing your message</p>
+                <p className="truncate text-white/50">{editing.text}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditing(null);
+                  setDraft('');
+                }}
+                className="grid h-6 w-6 place-items-center rounded-full text-white/60 hover:bg-white/10"
+                aria-label="Cancel editing"
+              >
+                ✕
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
         {chatError && <p className="mb-2 text-xs text-[#FF8FAB]">{chatError}</p>}
 
         <div className="flex items-end gap-2">
@@ -1013,52 +1170,104 @@ export function ChatPanel({
               if (file) void uploadPhoto(file);
             }}
           />
-          <button
-            type="button"
-            onClick={() => fileRef.current?.click()}
-            disabled={uploading}
-            className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/10 bg-white/[0.06] text-base transition hover:bg-white/15 disabled:opacity-40"
-            aria-label="Send a photo"
-            title="Send a photo"
-          >
-            {uploading ? '⏳' : '📷'}
-          </button>
-          <textarea
-            ref={inputRef}
-            rows={1}
-            className="input max-h-[132px] min-h-[40px] flex-1 resize-none !rounded-[22px] !py-2.5 text-sm"
-            style={{ fontFamily: fonts.body }}
-            value={draft}
-            onChange={(event) => handleChange(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && !event.shiftKey && !isTouch) {
-                event.preventDefault();
-                sendPayload(draft, 'text');
-              }
-            }}
-            onBlur={stopTyping}
-            placeholder={replyTo ? `Reply to ${replyTo.senderName}…` : `Message ${partnerName}…`}
-            maxLength={2000}
-          />
-          {draft.trim() ? (
-            <button
-              type="button"
-              onClick={() => sendPayload(draft, 'text')}
-              className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-lg text-white shadow-lg transition hover:scale-105 active:scale-95"
-              style={{ background: 'linear-gradient(135deg, #FF4D67, #FF5CF0)' }}
-              aria-label="Send message"
-            >
-              ➤
-            </button>
+          {recording ? (
+            <>
+              <span className="flex h-10 shrink-0 items-center gap-2 rounded-full bg-red-500/20 px-3 text-xs font-semibold text-red-100">
+                <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-red-400" />
+                {formatDuration(recordSeconds)}
+              </span>
+              <span className="min-w-0 flex-1 truncate text-[11px] text-white/45">
+                Recording a voice note…
+              </span>
+              <button
+                type="button"
+                onClick={() => stopRecording(true)}
+                className="h-10 shrink-0 rounded-full px-3 text-xs text-white/70 transition hover:bg-white/10"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => stopRecording()}
+                className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-lg text-white shadow-lg transition hover:scale-105"
+                style={{ background: 'linear-gradient(135deg, #FF4D67, #FF5CF0)' }}
+                aria-label="Send voice note"
+              >
+                ➤
+              </button>
+            </>
           ) : (
-            <button
-              type="button"
-              onClick={() => setPicker((value) => (value ? null : 'emoji'))}
-              className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/10 bg-white/[0.06] text-base transition hover:bg-white/15"
-              aria-label="Open picker"
-            >
-              ✨
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => fileRef.current?.click()}
+                disabled={uploading}
+                className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/10 bg-white/[0.06] text-base transition hover:bg-white/15 disabled:opacity-40"
+                aria-label="Send a photo"
+                title="Send a photo"
+              >
+                {uploading ? '⏳' : '📷'}
+              </button>
+              <button
+                type="button"
+                onClick={() => void startRecording()}
+                disabled={uploading}
+                className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/10 bg-white/[0.06] text-base transition hover:bg-white/15 disabled:opacity-40"
+                aria-label="Record a voice note"
+                title="Voice note"
+              >
+                🎤
+              </button>
+              <textarea
+                ref={inputRef}
+                rows={1}
+                className="input max-h-[132px] min-h-[40px] flex-1 resize-none !rounded-[22px] !py-2.5 text-sm"
+                style={{ fontFamily: fonts.body }}
+                value={draft}
+                onChange={(event) => handleChange(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape') {
+                    setEditing(null);
+                    setReplyTo(null);
+                    setPicker(null);
+                    return;
+                  }
+                  if (event.key === 'Enter' && !event.shiftKey && !isTouch) {
+                    event.preventDefault();
+                    sendPayload(draft, 'text');
+                  }
+                }}
+                onBlur={stopTyping}
+                placeholder={
+                  editing
+                    ? 'Edit your message…'
+                    : replyTo
+                      ? `Reply to ${replyTo.senderName}…`
+                      : `Message ${partnerName}…`
+                }
+                maxLength={2000}
+              />
+              {draft.trim() ? (
+                <button
+                  type="button"
+                  onClick={() => sendPayload(draft, 'text')}
+                  className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-lg text-white shadow-lg transition hover:scale-105 active:scale-95"
+                  style={{ background: 'linear-gradient(135deg, #FF4D67, #FF5CF0)' }}
+                  aria-label={editing ? 'Save edit' : 'Send message'}
+                >
+                  {editing ? '✓' : '➤'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setPicker((value) => (value ? null : 'emoji'))}
+                  className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/10 bg-white/[0.06] text-base transition hover:bg-white/15"
+                  aria-label="Open picker"
+                >
+                  ✨
+                </button>
+              )}
+            </>
           )}
         </div>
         <p className="mt-1.5 hidden text-center text-[10px] text-white/30 sm:block">

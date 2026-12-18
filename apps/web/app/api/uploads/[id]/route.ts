@@ -31,6 +31,7 @@ const MIME: Record<string, string> = {
   flac: 'audio/flac',
   aac: 'audio/aac',
   opus: 'audio/opus',
+  weba: 'audio/webm',
   jpg: 'image/jpeg',
   jpeg: 'image/jpeg',
   png: 'image/png',

@@ -13,7 +13,7 @@ export const maxDuration = 300;
 
 const ALLOWED_EXT = new Set([
   'mp4', 'm4v', 'webm', 'mov', 'mkv', 'avi', 'mpg', 'mpeg', 'ts', 'wmv', 'flv', '3gp', 'ogv', 'ogg',
-  'mp3', 'm4a', 'wav', 'flac', 'aac', 'opus',
+  'mp3', 'm4a', 'wav', 'flac', 'aac', 'opus', 'weba',
   // Chat media (photo / GIF messages).
   'jpg', 'jpeg', 'png', 'webp', 'gif',
 ]);
@@ -51,6 +51,7 @@ function extFor(file: File): string {
   if (type.startsWith('audio/')) {
     if (type.includes('mpeg')) return 'mp3';
     if (type.includes('mp4') || type.includes('m4a')) return 'm4a';
+    if (type.includes('webm')) return 'weba';
     if (type.includes('wav')) return 'wav';
     if (type.includes('ogg')) return 'ogg';
     if (type.includes('flac')) return 'flac';

@@ -177,7 +177,7 @@ export interface Room {
   queue?: MovieQueueItem[];
 }
 
-export type ChatKind = 'text' | 'sticker' | 'gif' | 'image' | 'system';
+export type ChatKind = 'text' | 'sticker' | 'gif' | 'image' | 'audio' | 'system';
 
 export interface ChatMessage {
   id: string;
@@ -192,6 +192,8 @@ export interface ChatMessage {
   replyToId?: string | null;
   /** Set when the sender deleted the message; text is blanked and clients show a tombstone. */
   deletedAt?: number | null;
+  /** Set when the sender edited the text after sending. */
+  editedAt?: number | null;
 }
 
 export interface Presence {

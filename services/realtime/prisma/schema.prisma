@@ -32,6 +32,7 @@ enum ChatKind {
   sticker
   gif
   image
+  audio
   system
 }
 
@@ -133,6 +134,8 @@ model ChatMessage {
   replyToId  String?
   /// Soft-delete tombstone: text is blanked, clients render "message deleted".
   deletedAt  DateTime?
+  /// Set when the sender edited the text after sending.
+  editedAt   DateTime?
   createdAt  DateTime @default(now())
 
   room   Room @relation(fields: [roomId], references: [id], onDelete: Cascade)

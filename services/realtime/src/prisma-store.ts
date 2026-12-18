@@ -109,6 +109,7 @@ function toChatMessage(row: Prisma.ChatMessageGetPayload<{}>): ChatMessage {
     reactions: jsonRecord(row.reactions) as Record<string, number>,
     replyToId: row.replyToId ?? null,
     deletedAt: row.deletedAt ? row.deletedAt.getTime() : null,
+    editedAt: row.editedAt ? row.editedAt.getTime() : null,
   };
 }
 
@@ -443,6 +444,21 @@ export const prismaDb = {
     const row = await prisma.chatMessage.update({
       where: { id: messageId },
       data: { text: '', deletedAt: new Date(), reactions: jsonObject({}) },
+    });
+    return toChatMessage(row);
+  },
+
+  async editMessage(
+    roomId: string,
+    messageId: string,
+    senderId: string,
+    text: string,
+  ): Promise<ChatMessage | null> {
+    const current = await prisma.chatMessage.findFirst({ where: { id: messageId, roomId } });
+    if (!current || current.senderId !== senderId || current.deletedAt) return null;
+    const row = await prisma.chatMessage.update({
+      where: { id: messageId },
+      data: { text, editedAt: new Date() },
     });
     return toChatMessage(row);
   },

@@ -78,6 +78,9 @@ function isAllowedOrigin(origin: string | undefined): boolean {
 
 /** How long a silent member keeps their seat (2 min ≈ 6 missed heartbeats). */
 const PRESENCE_TTL_MS = Number(process.env.PRESENCE_TTL_MS ?? 120_000);
+// Last message each member has seen, per room. Session-scoped (no DB column):
+// read receipts are a live nicety, not history.
+const seenByRoom = new Map<string, Map<string, string>>();
 // At join time a seat with no live socket can be freed after this short grace
 // instead of waiting the full presence TTL.
 const JOIN_EVICT_GRACE_MS = 15_000;
@@ -609,7 +612,7 @@ io.on('connection', (socket) => {
           ack?.({ ok: false, error: 'Message cannot be empty.' });
           return;
         }
-        const CHAT_KINDS = ['text', 'sticker', 'gif', 'image'] as const;
+        const CHAT_KINDS = ['text', 'sticker', 'gif', 'image', 'audio'] as const;
         const kind = CHAT_KINDS.includes(payload?.kind as (typeof CHAT_KINDS)[number])
           ? (payload.kind as (typeof CHAT_KINDS)[number])
           : 'text';
@@ -669,6 +672,59 @@ io.on('connection', (socket) => {
     } catch (error) {
       ack?.({ ok: false, error: 'Failed to delete message.' });
       console.error('[chat:delete] Error:', error);
+    }
+  });
+
+  socket.on(Events.CHAT_EDIT, async (payload: { roomId?: string; messageId?: string; text?: string }, ack) => {
+    try {
+      const user = await requireUser(socket, ack);
+      if (!user) return;
+      const roomId = validateString(payload?.roomId, 64, '');
+      const room = await resolveRoom(socket, roomId, ack);
+      if (!room) return;
+      const messageId = validateString(payload?.messageId, 64, '');
+      const text = validateString(payload?.text, 8000, '');
+      if (!messageId || !text) {
+        ack?.({ ok: false, error: 'Nothing to edit.' });
+        return;
+      }
+      const edited = await db.editMessage(room.id, messageId, user.id, text);
+      if (!edited) {
+        ack?.({ ok: false, error: 'You can only edit your own messages.' });
+        return;
+      }
+      io.to(room.id).emit(Events.CHAT_EDITED, {
+        messageId: edited.id,
+        text: edited.text,
+        editedAt: edited.editedAt ?? Date.now(),
+      });
+      ack?.({ ok: true });
+    } catch (error) {
+      ack?.({ ok: false, error: 'Failed to edit message.' });
+      console.error('[chat:edit] Error:', error);
+    }
+  });
+
+  // Read receipts: remember the last message each member has seen per room
+  // (session-only) and relay it so the sender can show "Seen".
+  socket.on(Events.CHAT_SEEN, async (payload: { roomId?: string; messageId?: string }) => {
+    try {
+      const user = await requireUser(socket);
+      if (!user) return;
+      const roomId = validateString(payload?.roomId, 64, '');
+      const room = await resolveRoom(socket, roomId);
+      if (!room) return;
+      const messageId = validateString(payload?.messageId, 64, '');
+      if (!messageId) return;
+      let seen = seenByRoom.get(room.id);
+      if (!seen) {
+        seen = new Map();
+        seenByRoom.set(room.id, seen);
+      }
+      seen.set(user.id, messageId);
+      io.to(room.id).emit(Events.CHAT_SEEN, { userId: user.id, messageId, at: Date.now() });
+    } catch (error) {
+      console.error('[chat:seen] Error:', error);
     }
   });
 

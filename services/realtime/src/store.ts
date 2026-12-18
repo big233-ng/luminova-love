@@ -258,6 +258,15 @@ export const db = {
     persist();
     return message;
   },
+  editMessage(roomId: string, messageId: string, senderId: string, text: string): ChatMessage | null {
+    const message = (ensureRoomList(data.messages, roomId) as ChatMessage[])
+      .find((item) => item.id === messageId);
+    if (!message || message.senderId !== senderId || message.deletedAt) return null;
+    message.text = text;
+    message.editedAt = Date.now();
+    persist();
+    return message;
+  },
   messages(roomId: string): ChatMessage[] {
     return ensureRoomList(data.messages, roomId) as ChatMessage[];
   },

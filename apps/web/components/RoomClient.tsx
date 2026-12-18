@@ -137,6 +137,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
   const [serverLabel, setServerLabel] = useState('');
   const [chatOpen, setChatOpen] = useState(false);
   const [chatUnread, setChatUnread] = useState(0);
+  const [partnerSeenId, setPartnerSeenId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [activity, setActivity] = useState<ActivityType>('movie');
   const [selectedGame, setSelectedGame] = useState('glow-sync');
@@ -364,6 +365,29 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
         ),
       }));
 
+    const onChatEdited = (payload: { messageId: string; text: string; editedAt?: number }) => {
+      void (async () => {
+        const roomKey = secureRef.current?.key;
+        let text = payload.text;
+        if (roomKey && isEncryptedText(payload.text)) {
+          text = (await decryptText(roomKey, payload.text)) ?? 'Locked message — open the original invite link on this device to read it.';
+        }
+        setState((prev) => ({
+          ...prev,
+          messages: prev.messages.map((message) =>
+            message.id === payload.messageId
+              ? { ...message, text, editedAt: payload.editedAt ?? Date.now() }
+              : message,
+          ),
+        }));
+      })();
+    };
+
+    const onChatSeen = (payload: { userId: string; messageId: string }) => {
+      if (payload.userId === stored.id) return;
+      setPartnerSeenId(payload.messageId);
+    };
+
     const onChatReaction = (payload: { messageId: string; reactions: Record<string, number> }) =>
       setState((prev) => ({
         ...prev,
@@ -472,6 +496,8 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
     socket.on(Events.LIVE_FACE, onLiveFace);
     socket.on(Events.CHAT_NEW, onChat);
     socket.on(Events.CHAT_DELETED, onChatDeleted);
+    socket.on(Events.CHAT_EDITED, onChatEdited);
+    socket.on(Events.CHAT_SEEN, onChatSeen);
     socket.on(Events.CHAT_REACTION_UPDATE, onChatReaction);
     socket.on(Events.CHAT_TYPING, onTyping);
     socket.on(Events.CHARACTER_UPDATE, onCharacter);
@@ -503,6 +529,8 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
       socket.off(Events.LIVE_FACE, onLiveFace);
       socket.off(Events.CHAT_NEW, onChat);
       socket.off(Events.CHAT_DELETED, onChatDeleted);
+      socket.off(Events.CHAT_EDITED, onChatEdited);
+      socket.off(Events.CHAT_SEEN, onChatSeen);
       socket.off(Events.CHAT_REACTION_UPDATE, onChatReaction);
       socket.off(Events.CHAT_TYPING, onTyping);
       socket.off(Events.CHARACTER_UPDATE, onCharacter);
@@ -649,6 +677,31 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
     window.addEventListener('luminova:share-to-chat', onShare);
     return () => window.removeEventListener('luminova:share-to-chat', onShare);
   }, [sendMessage]);
+
+  const editChatMessage = useCallback((messageId: string, text: string) => {
+    const roomId = roomIdRef.current;
+    if (!roomId) return;
+    const key = secureRef.current?.key;
+    const send = (payload: string) =>
+      getSocket().emit(Events.CHAT_EDIT, { roomId, messageId, text: payload });
+    if (key && !isEncryptedText(text)) {
+      void encryptText(key, text).then(send).catch(() => send(text));
+    } else {
+      send(text);
+    }
+  }, []);
+
+  // Tell the partner what has actually been seen (read receipts). Only when
+  // the chat is on screen: docked on tablets/desktop, or the drawer is open.
+  const lastChatMessage = state.messages[state.messages.length - 1];
+  useEffect(() => {
+    if (!lastChatMessage || !roomIdRef.current || !session) return;
+    if (lastChatMessage.senderId === session.id) return;
+    const visible =
+      chatOpen || (typeof window !== 'undefined' && window.matchMedia('(min-width: 768px)').matches);
+    if (!visible) return;
+    getSocket().emit(Events.CHAT_SEEN, { roomId: roomIdRef.current, messageId: lastChatMessage.id });
+  }, [lastChatMessage, session, chatOpen]);
 
   const syncMovie = useCallback((playing: boolean, time: number) => {
     if (!roomIdRef.current) return;
@@ -814,6 +867,8 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
         emitAction(emoji === '❤️' ? 'HEART_EMOJI' : 'TAP');
       }}
       onDelete={deleteMessage}
+      onEdit={editChatMessage}
+      partnerSeenId={partnerSeenId}
       onClose={variant === 'drawer' ? () => setChatOpen(false) : undefined}
       className={variant === 'drawer' ? '!rounded-none !border-0' : undefined}
     />
