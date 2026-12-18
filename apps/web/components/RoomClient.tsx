@@ -49,21 +49,50 @@ import {
 import type { CharacterUpdate, RoomState } from '@/lib/types';
 import { GlassPanel, CharacterView } from '@luminova/ui';
 import { playSfx } from '@luminova/engines';
+import dynamic from 'next/dynamic';
 import { ActivityBar } from './ActivityBar';
 import { CharacterStage } from './CharacterStage';
 import { CharacterStudio } from './CharacterStudio';
 import { keywordEmote } from '@/lib/chat-mood';
-import { CallPanel } from './CallPanel';
 import { ChatPanel, type SendableKind } from './ChatPanel';
 import { PushSetup } from './PushSetup';
 import { PermissionsPanel } from './PermissionsPanel';
-import { DrawingPanel } from './DrawingPanel';
-import { GamesPanel, PICTIONARY_PROMPTS } from './GamesPanel';
-import { MovieStage } from './MovieStage';
-import { MusicPanel } from './MusicPanel';
 import { TimelinePanel } from './TimelinePanel';
-import { WorldPanel } from './WorldPanel';
-import { WavesPanel } from './WavesPanel';
+import { PICTIONARY_PROMPTS } from '@/lib/game-prompts';
+
+// The activity panels are split into their own chunks: a phone only downloads
+// the tab it is actually looking at instead of the whole room bundle.
+const panelLoading = () => (
+  <div className="grid min-h-[240px] place-items-center text-sm text-white/40">Loading…</div>
+);
+const CallPanel = dynamic(() => import('./CallPanel').then((mod) => mod.CallPanel), {
+  ssr: false,
+  loading: panelLoading,
+});
+const DrawingPanel = dynamic(() => import('./DrawingPanel').then((mod) => mod.DrawingPanel), {
+  ssr: false,
+  loading: panelLoading,
+});
+const GamesPanel = dynamic(() => import('./GamesPanel').then((mod) => mod.GamesPanel), {
+  ssr: false,
+  loading: panelLoading,
+});
+const MovieStage = dynamic(() => import('./MovieStage').then((mod) => mod.MovieStage), {
+  ssr: false,
+  loading: panelLoading,
+});
+const MusicPanel = dynamic(() => import('./MusicPanel').then((mod) => mod.MusicPanel), {
+  ssr: false,
+  loading: panelLoading,
+});
+const WorldPanel = dynamic(() => import('./WorldPanel').then((mod) => mod.WorldPanel), {
+  ssr: false,
+  loading: panelLoading,
+});
+const WavesPanel = dynamic(() => import('./WavesPanel').then((mod) => mod.WavesPanel), {
+  ssr: false,
+  loading: panelLoading,
+});
 
 const TONIGHT_PROMPTS = [
   'What is one tiny thing I did today that made you smile?',

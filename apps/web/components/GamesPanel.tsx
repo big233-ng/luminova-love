@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import type { GameState, InteractionAction } from '@luminova/types';
+import { PICTIONARY_PROMPTS } from '@/lib/game-prompts';
 import {
   COUPLE_TRIVIA,
   applyChessMove,
@@ -91,7 +92,7 @@ const LOVE_DICE_TIMES = ['10 seconds','20 seconds','30 seconds','1 minute'];
 const STORY_STARTER = "It was 2:00 AM when we finally landed at our secret cabin by the water, bags still packed by the door...";
 const SECRET_WORDS_A = ['velvet','starlight','cinnamon'];
 const SECRET_WORDS_B = ['compass','midnight','honey'];
-const PICTIONARY = ['first date','long hug','airport reunion','movie night','love letter','slow dance','sunset walk','inside joke','breakfast in bed','starry sky','rainy kiss','shared hoodie'];
+const PICTIONARY = PICTIONARY_PROMPTS;
 const GEO_ROUNDS = [
   { clue: 'Night markets, neon signs in Chinese characters, a harbour full of ferries, and typhoon season in summer.', options: ['Hong Kong', 'Taipei', 'Singapore', 'Osaka'], answer: 0, fact: 'Hong Kong — Victoria Harbour ferries and a very rainy season.' },
   { clue: 'Cherry blossoms, vending machines on every corner, and a famous scramble crossing.', options: ['Seoul', 'Tokyo', 'Busan', 'Kyoto'], answer: 1, fact: 'Tokyo — Shibuya Scramble and spring sakura.' },
@@ -102,8 +103,6 @@ const GEO_ROUNDS = [
 const TRIVIA = COUPLE_TRIVIA;
 const PILLOW_ITEMS = ['Under the blankets together', 'Lights dimmed', 'Headphones on', 'Same movie or song queued', 'Snacks/drinks ready', 'Phones on Do Not Disturb', 'One shared-home idea agreed'];
 const ESCAPE_SYMBOLS = ['♡', '☾', '✿', '★', '☁', '✦'];
-export const PICTIONARY_PROMPTS = PICTIONARY;
-
 function pick<T>(arr: readonly T[], n: number) { return arr[((n % arr.length) + arr.length) % arr.length]; }
 
 export function GamesPanel({ game, myId, partnerId, selected, onSelect, onAction, onGameAction }: { game: GameState | null; myId: string; partnerId: string | null; selected: string; onSelect: (id: string) => void; onAction: (action: InteractionAction) => void; onGameAction: (game: string, action: GameAction, patch?: Record<string, unknown>) => void; }) {

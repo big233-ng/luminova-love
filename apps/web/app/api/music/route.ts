@@ -79,7 +79,21 @@ async function searchArchiveAudio(query: string, limit: number): Promise<MusicTr
   );
   const docs = (payload.response?.docs ?? []).filter((doc) => doc.identifier).slice(0, limit);
   const resolved = await Promise.allSettled(docs.map((doc) => resolveArchiveAudio(doc)));
-  return resolved.flatMap((result) => (result.status === 'fulfilled' && result.value ? [result.value] : []));
+  const tracks = resolved.flatMap((result) => (result.status === 'fulfilled' && result.value ? [result.value] : []));
+  // Light relevance ranking: prefer items whose title/artist actually contain
+  // the words the couple typed (the archive query matches descriptions too).
+  const tokens = query.toLowerCase().split(/\s+/).filter((token) => token.length > 2);
+  if (!tokens.length || !tracks.length) return tracks;
+  const scored = tracks.map((track) => {
+    const haystack = `${track.title} ${track.artist.name}`.toLowerCase();
+    const score = tokens.reduce((total, token) => total + (haystack.includes(token) ? 1 : 0), 0);
+    return { track, score };
+  });
+  if (!scored.some((item) => item.score > 0)) return tracks;
+  return scored
+    .filter((item) => item.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .map((item) => item.track);
 }
 
 async function resolveArchiveAudio(doc: {

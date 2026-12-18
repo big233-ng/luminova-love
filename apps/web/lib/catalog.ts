@@ -52,13 +52,18 @@ export interface CatalogLane {
 }
 
 export const MOVIE_LANES: CatalogLane[] = [
-  { id: 'latest', label: 'Latest 2024–26', query: '' },
+  { id: 'latest', label: 'Latest 2024-26', query: '' },
   { id: 'romance', label: 'Romance', query: 'romance love' },
   { id: 'action', label: 'Action', query: 'action adventure' },
   { id: 'betrayal', label: 'Betrayal & thriller', query: 'betrayal thriller mystery drama' },
   { id: 'hollywood', label: 'Hollywood & world', query: 'hollywood action adventure drama' },
   { id: 'kdrama', label: 'K-Drama', query: '' },
   { id: 'cdrama', label: 'C-Drama', query: '' },
+  { id: 'animation', label: 'Animation', query: 'animation cartoons' },
+  { id: 'noir', label: 'Film noir', query: 'film noir mystery detective' },
+  { id: 'scifi', label: 'Sci-fi & horror', query: 'science fiction horror' },
+  { id: 'docs', label: 'Documentaries', query: 'documentary' },
+  { id: 'world', label: 'World cinema', query: 'italian french german russian film' },
   { id: 'classics', label: 'Full classics', query: 'classic romance comedy drama' },
   { id: 'open', label: 'Open films', query: 'short film romance drama' },
 ];

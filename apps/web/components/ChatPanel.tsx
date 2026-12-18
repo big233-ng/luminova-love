@@ -146,6 +146,10 @@ export function ChatPanel({
   const [atBottom, setAtBottom] = useState(true);
   const [newCount, setNewCount] = useState(0);
   const [isTouch, setIsTouch] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const [pinnedId, setPinnedId] = useState<string | null>(null);
+  const [lightbox, setLightbox] = useState<string | null>(null);
 
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -160,6 +164,54 @@ export function ChatPanel({
 
   const byId = useMemo(() => new Map(messages.map((message) => [message.id, message])), [messages]);
   const rows = useMemo(() => groupRows(messages, myId), [messages, myId]);
+  const roomId = messages[0]?.roomId ?? '';
+  const searchTerm = search.trim().toLowerCase();
+  const shownRows = useMemo(
+    () =>
+      searchTerm
+        ? rows.filter((row) => row.message.text.toLowerCase().includes(searchTerm))
+        : rows,
+    [rows, searchTerm],
+  );
+
+  // Pinned message: kept per room on this device (no server round-trip).
+  useEffect(() => {
+    if (!roomId) return;
+    try {
+      setPinnedId(window.localStorage.getItem(`luminova.pin.${roomId}`));
+    } catch {
+      setPinnedId(null);
+    }
+  }, [roomId]);
+
+  const setPinned = useCallback(
+    (messageId: string | null) => {
+      setPinnedId(messageId);
+      if (!roomId) return;
+      try {
+        if (messageId) window.localStorage.setItem(`luminova.pin.${roomId}`, messageId);
+        else window.localStorage.removeItem(`luminova.pin.${roomId}`);
+      } catch {
+        /* storage blocked */
+      }
+    },
+    [roomId],
+  );
+
+  const pinnedMessage = pinnedId ? byId.get(pinnedId) : null;
+
+  const jumpTo = useCallback((messageId: string) => {
+    const element = document.getElementById(`chat-msg-${messageId}`);
+    if (!element) return;
+    element.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    element.animate?.(
+      [
+        { boxShadow: '0 0 0 2px rgba(255,92,240,0.9)' },
+        { boxShadow: '0 0 0 2px rgba(255,92,240,0)' },
+      ],
+      { duration: 1600 },
+    );
+  }, []);
 
   useEffect(() => {
     setIsTouch(window.matchMedia?.('(pointer: coarse)').matches ?? false);
@@ -401,6 +453,18 @@ export function ChatPanel({
         </div>
         <button
           type="button"
+          onClick={() => {
+            setSearchOpen((value) => !value);
+            setSearch('');
+          }}
+          className="grid h-9 w-9 place-items-center rounded-full text-base transition hover:bg-white/10"
+          aria-label={searchOpen ? 'Close search' : 'Search messages'}
+          title="Search messages"
+        >
+          🔍
+        </button>
+        <button
+          type="button"
           onClick={() => setPicker((value) => (value === 'emoji' ? null : 'emoji'))}
           className="grid h-9 w-9 place-items-center rounded-full text-lg transition hover:bg-white/10"
           aria-label="Open emoji and stickers"
@@ -409,6 +473,76 @@ export function ChatPanel({
           😊
         </button>
       </header>
+
+      <AnimatePresence initial={false}>
+        {searchOpen && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            className="overflow-hidden border-b border-white/10 bg-black/20"
+          >
+            <div className="flex items-center gap-2 px-3 py-2">
+              <input
+                autoFocus
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Search this chat…"
+                className="min-w-0 flex-1 rounded-full border border-white/15 bg-white/10 px-3.5 py-1.5 text-xs text-white outline-none placeholder:text-white/35 focus:border-[#FF5CF0]/60"
+              />
+              {searchTerm && (
+                <span className="whitespace-nowrap text-[10px] text-white/45">
+                  {shownRows.length} result{shownRows.length === 1 ? '' : 's'}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch('');
+                  setSearchOpen(false);
+                }}
+                className="grid h-7 w-7 place-items-center rounded-full text-white/60 hover:bg-white/10"
+                aria-label="Close search"
+              >
+                ✕
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {pinnedMessage && !searchOpen && (
+        <button
+          type="button"
+          onClick={() => jumpTo(pinnedMessage.id)}
+          className="flex items-center gap-2 border-b border-white/10 bg-[#FF5CF0]/10 px-3 py-1.5 text-left text-[11px] text-white/70 transition hover:bg-[#FF5CF0]/15"
+          title="Jump to the pinned message"
+        >
+          <span className="shrink-0">📌</span>
+          <span className="min-w-0 flex-1 truncate">
+            <span className="font-semibold text-white/85">Pinned · </span>
+            {pinnedMessage.deletedAt ? 'message deleted' : pinnedMessage.text || 'media'}
+          </span>
+          <span
+            role="button"
+            tabIndex={0}
+            onClick={(event) => {
+              event.stopPropagation();
+              setPinned(null);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.stopPropagation();
+                setPinned(null);
+              }
+            }}
+            className="grid h-5 w-5 shrink-0 place-items-center rounded-full text-white/50 hover:bg-white/10"
+            aria-label="Unpin message"
+          >
+            ✕
+          </span>
+        </button>
+      )}
 
       {/* ---------------------------------------------------------- messages */}
       <div
@@ -431,9 +565,27 @@ export function ChatPanel({
             </p>
           </div>
         )}
+        {rows.length > 0 && shownRows.length === 0 && (
+          <div className="flex h-full flex-col items-center justify-center gap-2 py-10 text-center">
+            <span className="text-3xl">🔍</span>
+            <p className="text-sm font-medium text-white/70">No messages match “{search.trim()}”</p>
+            <button
+              type="button"
+              onClick={() => setSearch('')}
+              className="rounded-full bg-white/10 px-3 py-1 text-xs text-white/70 hover:bg-white/20"
+            >
+              Clear search
+            </button>
+          </div>
+        )}
+        {searchTerm && shownRows.length > 0 && (
+          <p className="mb-2 px-1 text-[10px] uppercase tracking-wider text-white/35">
+            {shownRows.length} match{shownRows.length === 1 ? '' : 'es'} · clear the search to see the whole chat
+          </p>
+        )}
 
         <AnimatePresence initial={false}>
-          {rows.map(({ message, mine, groupStart, groupEnd, dayStart }) => {
+          {shownRows.map(({ message, mine, groupStart, groupEnd, dayStart }) => {
             const deleted = Boolean(message.deletedAt);
             const quoted = message.replyToId ? byId.get(message.replyToId) : null;
             const sticker =
@@ -443,7 +595,7 @@ export function ChatPanel({
             const showImage = !deleted && (message.kind === 'gif' || message.kind === 'image');
             const menuOpen = menuFor === message.id;
             return (
-              <div key={message.id}>
+              <div key={message.id} id={`chat-msg-${message.id}`} className="scroll-mt-16 rounded-2xl">
                 {dayStart && (
                   <div className="my-3 flex items-center gap-3">
                     <span className="h-px flex-1 bg-white/10" />
@@ -533,7 +685,15 @@ export function ChatPanel({
                       {deleted ? (
                         <span className="text-xs text-white/55">🚫 message deleted</span>
                       ) : showImage ? (
-                        <a href={message.text} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setLightbox(message.text);
+                          }}
+                          className="block"
+                          aria-label={message.kind === 'gif' ? 'Open GIF' : 'Open photo'}
+                        >
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img
                             src={message.text}
@@ -541,7 +701,7 @@ export function ChatPanel({
                             loading="lazy"
                             className="max-h-64 w-auto max-w-full rounded-xl object-contain"
                           />
-                        </a>
+                        </button>
                       ) : sticker ? (
                         <span className="flex flex-col items-center gap-0.5 py-1" title={sticker.label}>
                           <span className="text-5xl leading-none drop-shadow-[0_6px_16px_rgba(255,92,240,0.35)]">
@@ -674,6 +834,16 @@ export function ChatPanel({
                         className="rounded-full px-2 py-1 text-xs text-white/75 transition hover:bg-white/10"
                       >
                         Copy
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPinned(pinnedId === message.id ? null : message.id);
+                          setMenuFor(null);
+                        }}
+                        className="rounded-full px-2 py-1 text-xs text-white/75 transition hover:bg-white/10"
+                      >
+                        {pinnedId === message.id ? 'Unpin' : 'Pin'}
                       </button>
                       {mine && !deleted && onDelete && (
                         <button
@@ -895,6 +1065,50 @@ export function ChatPanel({
           Enter sends · Shift+Enter adds a line · double-tap a message to love it
         </p>
       </div>
+
+      {/* Full-screen media viewer for photos and GIFs */}
+      <AnimatePresence>
+        {lightbox && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[70] flex items-center justify-center bg-black/92 p-3 backdrop-blur-sm"
+            onClick={() => setLightbox(null)}
+            role="dialog"
+            aria-label="Shared media viewer"
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <motion.img
+              initial={{ scale: 0.92 }}
+              animate={{ scale: 1 }}
+              exit={{ scale: 0.95 }}
+              src={lightbox}
+              alt="Shared media"
+              className="max-h-full max-w-full rounded-2xl object-contain shadow-2xl"
+            />
+            <div className="absolute right-3 top-3 flex gap-2">
+              <a
+                href={lightbox}
+                target="_blank"
+                rel="noreferrer"
+                onClick={(event) => event.stopPropagation()}
+                className="rounded-full bg-white/15 px-3 py-1.5 text-xs text-white backdrop-blur hover:bg-white/25"
+              >
+                Open ↗
+              </a>
+              <button
+                type="button"
+                onClick={() => setLightbox(null)}
+                className="grid h-8 w-8 place-items-center rounded-full bg-white/15 text-sm text-white backdrop-blur hover:bg-white/25"
+                aria-label="Close media viewer"
+              >
+                ✕
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
