@@ -10,8 +10,9 @@ declare const process: {
 
 // Hosted realtime service. Local dev can override with EXPO_PUBLIC_SERVER_URL
 // (e.g. http://<your-computer-LAN-IP>:4000) — never leave physical devices
-// pointing at localhost, which means the phone itself.
-const SERVER_URL = process.env.EXPO_PUBLIC_SERVER_URL ?? 'https://luminova-realtime.onrender.com';
+// pointing at localhost, which means the phone itself. The combined
+// luminova-love service serves the web app and Socket.IO on the same host.
+const SERVER_URL = process.env.EXPO_PUBLIC_SERVER_URL ?? 'https://luminova-love.onrender.com';
 const SESSION_KEY = 'luminova.session';
 
 let socket: Socket | null = null;

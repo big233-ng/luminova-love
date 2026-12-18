@@ -4,10 +4,14 @@
  * actually alive and wired together.
  *
  *   node scripts/verify-deploy.mjs
- *   WEB_URL=https://my-web.example REALTIME_URL=https://my-rt.example node scripts/verify-deploy.mjs
+ *   WEB_URL=https://my.domain REALTIME_URL=https://my-rt.domain node scripts/verify-deploy.mjs
+ *
+ * By default both target the single combined service at
+ * https://luminova-love.onrender.com (web + Socket.IO behind one origin).
  */
-const WEB_URL = (process.env.WEB_URL ?? 'https://luminova-love-web.onrender.com').replace(/\/+$/, '');
-const REALTIME_URL = (process.env.REALTIME_URL ?? 'https://luminova-realtime.onrender.com').replace(/\/+$/, '');
+const WEB_URL = (process.env.WEB_URL ?? 'https://luminova-love.onrender.com').replace(/\/+$/, '');
+// Same origin by default; set REALTIME_URL only for a split web/realtime deploy.
+const REALTIME_URL = (process.env.REALTIME_URL ?? WEB_URL).replace(/\/+$/, '');
 const TIMEOUT_MS = Number(process.env.VERIFY_TIMEOUT_MS ?? 45000);
 
 const results = [];
@@ -89,8 +93,10 @@ console.log(`\n${results.length - failed.length}/${results.length} checks passed
 if (failed.length) {
   console.log(`\nHints:`);
   console.log(`- Web:      ${WEB_URL}`);
-  console.log(`- Realtime: ${REALTIME_URL}`);
-  console.log('- "no server behind this URL": resume/redeploy the service in the Render dashboard.');
-  console.log('- Socket handshake failing: check CLIENT_ORIGIN on the realtime service matches the web origin.');
+  console.log(`- Realtime: ${REALTIME_URL}${REALTIME_URL === WEB_URL ? ' (same origin)' : ''}`);
+  console.log('- "no server behind this URL": resume/redeploy the luminova-love service in the Render dashboard.');
+  console.log('- /health 404 HTML from Next.js: the app is running without the combined server (`npm run start`).');
+  console.log('- Socket handshake failing: check CLIENT_ORIGIN matches the web origin and the realtime process started.');
+  console.log('- /health 503 db=json: DATABASE_URL is missing in Render > Environment.');
   process.exit(1);
 }

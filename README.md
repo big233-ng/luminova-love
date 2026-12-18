@@ -76,24 +76,37 @@ npm.cmd run start -w @luminova/mobile
 
 ### Render and Supabase deployment
 
-The root `render.yaml` provisions a Render realtime service and a Next.js web service. Before
-deploying, configure the secrets on the realtime service:
+The root `render.yaml` provisions **one** Render web service (`luminova-love`, live at
+`https://luminova-love.onrender.com`) that runs both Next.js and the Socket.IO realtime API on the
+same origin via `scripts/serve.mjs` (`npm run start`). The public server proxies `/socket.io`,
+`/health`, `/api/push`, `/api/billing` and `/api/rooms` to the internal realtime process and
+everything else to Next.js. Configure these secrets on that service (Render → Environment):
 
-- `DATABASE_URL`: Supabase transaction-pooler URL (port 6543, `pgbouncer=true`).
-- `DIRECT_URL`: Supabase direct/session connection URL for migrations.
+- `DATABASE_URL`: Supabase transaction-pooler URL (port 6543).
+- `DIRECT_URL`: optional — Supabase direct/session connection URL (port 5432) for migrations;
+  derived from `DATABASE_URL` when blank.
 
-The blueprint runs Prisma generation during the realtime build and applies checked-in migrations
-as its pre-deploy command. It deliberately refuses to start the realtime server in production
-without `DATABASE_URL`; the local JSON fallback is not production persistence. The web build
-also generates the Prisma client, typechecks the workspace and builds Next.js; the start command
-is `npm run start` (web). Do not commit either Supabase URL or any provider credentials.
+The build command runs Prisma generation, typechecks the workspace and builds Next.js. The
+pre-deploy command runs `npm run db:migrate -w @luminova/realtime` (`services/realtime/src/migrate.ts`),
+which loads the same env normalization/derivation as the server before applying the checked-in
+migrations. Production deliberately refuses to start the realtime process without `DATABASE_URL`;
+the local JSON fallback is not production persistence. Do not commit either Supabase URL or any
+provider credentials.
+
+Why the app no longer shows “Can’t reach …”: on load the browser probes same-origin `/health`
+first and only creates the Socket.IO connection once a real `luminova-realtime` service answers
+(then `NEXT_PUBLIC_SERVER_URL`, then derived defaults for split/LAN deploys, with `?server=` /
+the in-app server box as explicit overrides). A split deployment (separate web and realtime
+services, optionally `NEXT_PUBLIC_SERVER_URL`) still works; for Render, use the single service in
+`render.yaml` so there is only one URL to keep alive. The `luminova-love-web.onrender.com` and
+`luminova-realtime.onrender.com` hostnames from older deployments are retired.
 
 The web app and the Android APK share the same backend: the APK at `/download`
-(`apps/web/public/luminova-love.apk`) is a full-screen WebView shell around the deployed web app, so
-rooms, chats, device movie uploads, calls/watch parties, games, music and avatars behave identically on
-phone and desktop. For development on a physical phone, point the in-app ⚙ Server setting at your LAN
-URL, or build with `EXPO_PUBLIC_WEB_URL` / `EXPO_PUBLIC_SERVER_URL` set. See `DEPLOY.md` for the local
-`assembleRelease` steps and for upload storage (`UPLOAD_DIR`).
+(`apps/web/public/luminova-love.apk`) is a full-screen WebView shell around
+`https://luminova-love.onrender.com`, so rooms, chats, device movie uploads, calls/watch parties,
+games, music and avatars behave identically on phone and desktop. For development on a physical
+phone, point the in-app ⚙ Server setting at your LAN URL, or build with `EXPO_PUBLIC_WEB_URL` set.
+See `DEPLOY.md` for the local `assembleRelease` steps and for upload storage (`UPLOAD_DIR`).
 
 ### Validation
 
@@ -110,15 +123,15 @@ and Android typecheck/export. It does not apply a live database migration or pro
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `PORT` | `4000` | Realtime server port |
+| `PORT` | `3000` (combined public) / `4000` (realtime-only) | Public port for `npm run start`; internal server port when running the realtime workspace alone |
 | `CLIENT_ORIGIN` | `http://localhost:3000` | Allowed browser origin (CORS) |
-| `NEXT_PUBLIC_SERVER_URL` | `http://localhost:4000` | Web app's socket server |
-| `EXPO_PUBLIC_SERVER_URL` | `http://localhost:4000` | Mobile app's socket server |
+| `NEXT_PUBLIC_SERVER_URL` | unset (same origin) | Optional explicit socket server for split web/realtime deployments |
+| `EXPO_PUBLIC_SERVER_URL` | `http://localhost:4000` | Realtime URL for the mobile workspace dev client |
 | `DATABASE_URL` | unset | Supabase transaction pooler URL; enables Prisma/Postgres |
-| `DIRECT_URL` | unset | Supabase direct/session URL for Prisma migrations |
+| `DIRECT_URL` | unset (derived) | Supabase direct/session URL for Prisma migrations |
 | `NEXT_PUBLIC_ANDROID_DOWNLOAD_URL` | `/luminova-love.apk` | Alternate APK URL shown on `/download` |
 | `UPLOAD_DIR` | `<cwd>/data/uploads` | Writable folder for device movie/song uploads (fallback: OS temp dir) |
-| `EXPO_PUBLIC_WEB_URL` | `https://luminova-love-web.onrender.com` | Default site loaded by the Android WebView shell |
+| `EXPO_PUBLIC_WEB_URL` | `https://luminova-love.onrender.com` | Default site loaded by the Android WebView shell |
 | `NEXT_PUBLIC_TURN_URL` / `_USERNAME` / `_CREDENTIAL` | unset | Optional TURN relay for WebRTC calls behind strict NATs |
 
 ---

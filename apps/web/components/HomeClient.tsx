@@ -9,8 +9,8 @@ import { colors, gradients } from '@luminova/tokens';
 import type { Character } from '@luminova/types';
 import {
   clearServerUrlOverride,
+  detectServerUrl,
   forgetRoom,
-  getServerUrl,
   getSocket,
   listRooms,
   normalizeServerUrl,
@@ -81,6 +81,7 @@ export default function HomeClient() {
   const [connectionFailed, setConnectionFailed] = useState(false);
   const [serverUrl, setServerUrl] = useState('');
   const [serverDraft, setServerDraft] = useState('');
+  const [serverReady, setServerReady] = useState(false);
   const [serverOpen, setServerOpen] = useState(false);
   const [serverError, setServerError] = useState('');
   const [socketEpoch, setSocketEpoch] = useState(0);
@@ -91,13 +92,22 @@ export default function HomeClient() {
     'https://github.com/big233-ng/luminova-love/releases/latest';
 
   useEffect(() => {
-    const resolved = getServerUrl();
-    setServerUrl(resolved);
-    setServerDraft(resolved);
+    let cancelled = false;
+    // Probe `/health` on the same origin first, then configured/derived hosts.
+    // Only create the socket once a real realtime URL has been picked.
+    void detectServerUrl().then((resolved) => {
+      if (cancelled) return;
+      setServerUrl(resolved);
+      setServerDraft(resolved);
+      setServerReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
-    if (!serverUrl) return;
+    if (!serverReady || !serverUrl) return;
     const socket = getSocket();
     const onConnect = () => {
       setConnected(true);
@@ -125,22 +135,28 @@ export default function HomeClient() {
       socket.off('disconnect', onDisconnect);
       socket.off('connect_error', onConnectError);
     };
-  }, [serverUrl, socketEpoch]);
+  }, [serverUrl, socketEpoch, serverReady]);
 
   const applyServer = useCallback((raw: string | null) => {
     if (raw !== null && !normalizeServerUrl(raw)) {
-      setServerError('Enter a full http(s) address, e.g. https://luminova-realtime.onrender.com');
+      setServerError('Enter a full http(s) address, e.g. https://luminova-love.onrender.com');
       return;
     }
-    const next = raw === null ? clearServerUrlOverride() : setServerUrlOverride(raw);
+    if (raw === null) clearServerUrlOverride();
+    else setServerUrlOverride(raw);
     resetSocket();
-    setServerUrl(next);
-    setServerDraft(next);
+    setServerReady(false);
     setServerOpen(false);
     setServerError('');
     setError('');
     setConnectionFailed(false);
-    setSocketEpoch((value) => value + 1);
+    // Re-probe (Auto) or normalize the explicit override before reconnecting.
+    void detectServerUrl({ force: true }).then((next) => {
+      setServerUrl(next);
+      setServerDraft(next);
+      setServerReady(true);
+      setSocketEpoch((value) => value + 1);
+    });
   }, []);
 
   useEffect(() => {
@@ -324,7 +340,7 @@ export default function HomeClient() {
                       className="input min-w-0 flex-1 !py-2 text-xs"
                       value={serverDraft}
                       onChange={(event) => setServerDraft(event.target.value)}
-                      placeholder="https://luminova-realtime.onrender.com"
+                      placeholder="https://luminova-love.onrender.com"
                       autoCapitalize="none"
                       autoCorrect="off"
                       spellCheck={false}

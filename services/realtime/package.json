@@ -11,7 +11,7 @@
     "prisma:validate": "prisma validate",
     "db:check": "tsx src/check-db.ts",
     "db:push": "prisma db push",
-    "db:migrate": "prisma migrate deploy"
+    "db:migrate": "tsx src/migrate.ts"
   },
   "dependencies": {
     "@luminova/engines": "*",

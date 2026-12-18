@@ -1,14 +1,14 @@
 # Luminova Love — deployment runbook
 
 ## Services
-- **Web** (Next.js, `apps/web`) — deploy to any Node host or Vercel.
-- **Realtime** (Socket.IO, `services/realtime`) — must run as a long-lived Node process (bare metal, Fly.io, Render, Railway, Docker…). In production it **requires** `DATABASE_URL` (Supabase/Postgres via Prisma); JSON persistence is dev-only and the server refuses to start without it.
+- **Combined (default, live)**: one Node process (`scripts/serve.mjs`) serves the Next.js web app (`apps/web`) and the Socket.IO realtime API (`services/realtime`) on the same public origin. `npm run start` proxies `/socket.io`, `/health`, `/api/push`, `/api/billing` and `/api/rooms` to the internal realtime server and everything else to Next.js. Live URL: `https://luminova-love.onrender.com`.
+- **Split (optional)**: Web (Next.js, `apps/web`) on any Node host/Vercel plus Realtime (Socket.IO, `services/realtime`) as a long-lived Node process (bare metal, Fly.io, Render, Railway, Docker…). In production realtime **requires** `DATABASE_URL` (Supabase/Postgres via Prisma); JSON persistence is dev-only and the server refuses to start without it. Set `NEXT_PUBLIC_SERVER_URL` at web build time when split.
 
 ## Environment
 Copy `.env.example` and fill in:
 - `DATABASE_URL` - Postgres connection string (rotate any credential that was ever committed).
-- `CLIENT_ORIGIN` - public web origin allowed by CORS (e.g. `https://yourdomain.com`).
-- `NEXT_PUBLIC_SERVER_URL` - public realtime URL the browser should connect to.
+- `CLIENT_ORIGIN` - public web origin allowed by CORS (`https://luminova-love.onrender.com` for the hosted service).
+- `NEXT_PUBLIC_SERVER_URL` - optional; leave blank for the combined/same-origin server. The browser probes same-origin `/health` first, then `NEXT_PUBLIC_SERVER_URL`, then derived defaults (`<name>-web.onrender.com` → `<name>-realtime.onrender.com`, LAN `:4000`). `?server=` or the in-app server box overrides everything.
 - Optional: `TMDB_API_KEY`, `YOUTUBE_API_KEY` (richer Latest lanes), `AI_API_KEY`, `STRIPE_SECRET_KEY`.
 - Push: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`. Generate a pair once with
   `node services/realtime/node_modules/web-push/src/cli.js generate-vapid-keys` (or `npx web-push generate-vapid-keys`)
@@ -27,10 +27,12 @@ npx prisma migrate deploy      # applies 0001_init, 0002_room_queue, 0003_enable
 npx prisma migrate status      # should say "Database schema is up to date!"
 ```
 From the repo root, `npm run db:check` checks the pooled credentials and
-`npm run db:migrate -w @luminova/realtime` applies migrations. Do not use `db:push` against
-production. On Render the realtime service's pre-deploy step runs `db:migrate`, and both
-services are set to `region: frankfurt` to stay close to Supabase `eu-west-1`; if your
-Supabase project lives in another region, change the Render region to match so room
+`npm run db:migrate -w @luminova/realtime` applies migrations. That script
+(`services/realtime/src/migrate.ts`) loads `src/env.ts` first, derives `DIRECT_URL`
+from a 6543 `DATABASE_URL` when blank, and then runs `prisma migrate deploy`. Do not use
+`db:push` against production. On Render the single `luminova-love` service's pre-deploy step runs
+this migration, and `render.yaml` uses `region: frankfurt` to stay close to Supabase `eu-west-1`;
+if your Supabase project lives in another region, change the Render region to match so room
 actions stay fast.
 
 
@@ -40,30 +42,38 @@ npm install            # also runs prisma generate via scripts/postinstall.mjs
 npm run build          # prisma generate + typecheck + web production build
 npm run prisma:validate -w @luminova/realtime   # optional, with DATABASE_URL set
 
-# Web only (Render "luminova-love-web" service)
-npm run start          # = npm run start -w @luminova/web (listens on $PORT, default 3000)
+# Combined web + realtime on one port (Render "luminova-love" service, local too)
+npm run start          # = node scripts/serve.mjs (listens on $PORT, default 3000; internal children only on 127.0.0.1)
 
-# Realtime only (Render "luminova-realtime" service)
-npm run start -w @luminova/realtime             # Socket.IO server (:4000)
+# Web only (for a split deployment)
+npm run start:web      # = npm run start -w @luminova/web
+
+# Realtime only (for a split deployment, or local dev: `npm run dev:server`)
+npm run start:realtime # = npm run start -w @luminova/realtime (Socket.IO server :4000)
 ```
-On Render, the root-level build command is `npm run build` and the start command is `npm run start`
-(web). The realtime service uses `npm run start -w @luminova/realtime` and
-`npm run db:migrate -w @luminova/realtime` as its pre-deploy step. Node 20.x is required.
+On Render, the root-level build command is `npm run build`, the pre-deploy command is
+`npm run db:migrate -w @luminova/realtime`, and the start command is `npm run start`
+(combined web + realtime). Node 20.x is required.
 
 > Trouble connecting? If the home page says **server unreachable**, check the realtime URL shown
-> next to it. A Render response of `404` with the header `x-render-routing: no-server` means the
-> realtime service is suspended or not deployed - resume/redeploy it in the Render dashboard.
+> next to it. The combined server answers `GET /health` with `service: "luminova-realtime"` and
+> `db: "postgres"`; if `/health` returns Next.js 404 HTML, the service is running `start:web`
+> instead of `npm run start`. A Render response of `404` with `x-render-routing: no-server` means
+> the service is suspended or not deployed — resume/redeploy `luminova-love` in the Render dashboard.
+> If `db` is `json` or `/health` returns 503 with a missing-database error, add `DATABASE_URL`
+> (Supabase transaction pooler, port 6543) in Render → Environment and redeploy.
 > Two people testing in two tabs of the same browser share one saved profile; use two browsers
 > (or a private window) to simulate two people.
 
 ### Verify a deployment
-`npm run verify:deploy` (or `node scripts/verify-deploy.mjs`) probes the hosted services:
-web app, realtime `/health`, the Socket.IO handshake, `/download` and the APK. It recognises
+`npm run verify:deploy` (or `node scripts/verify-deploy.mjs`) probes the hosted service: web app,
+realtime `/health`, the Socket.IO handshake, `/download` and the APK. By default it targets the
+combined service `https://luminova-love.onrender.com` for both web and realtime. It recognises
 Render's `x-render-routing: no-server` response and tells you when a service is suspended.
-Override targets with `WEB_URL` / `REALTIME_URL`.
+Override targets with `WEB_URL` / `REALTIME_URL` (set `REALTIME_URL` only for a split deployment).
 
-`.env.production.example` lists every production variable for both services - copy the values
-into the Render dashboard (or your host's secret store) rather than committing them.
+`.env.production.example` lists every production variable for the combined service — copy the
+values into the Render dashboard (or your host's secret store) rather than committing them.
 
 ### Device movie uploads
 - `POST /api/uploads` streams a file from the browser/phone (Android Files/Downloads picker, desktop drag &
@@ -129,7 +139,7 @@ into the Render dashboard (or your host's secret store) rather than committing t
 - A prebuilt, installable APK ships with the site at `apps/web/public/luminova-love.apk`, served at
   `/luminova-love.apk` and linked from `/download`.
 - The APK (`apps/mobile`) is a full-screen WebView shell around the deployed Luminova web app
-  (`https://luminova-love-web.onrender.com` by default). It forwards Android camera/microphone/location
+  (`https://luminova-love.onrender.com` by default). It forwards Android camera/microphone/location
   runtime permission dialogs and the Android file picker (for movie uploads from Files/Downloads), and opens
   external watch-party sites in the system browser so the room and call stay alive in the app. The ⚙ Server
   button inside the app can point it at any self-hosted Luminova URL (persisted on the device).

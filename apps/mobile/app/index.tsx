@@ -17,8 +17,13 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 declare const process: { env: { EXPO_PUBLIC_WEB_URL?: string } };
 
 const DEFAULT_SERVER =
-  process.env.EXPO_PUBLIC_WEB_URL?.replace(/\/+$/, '') || 'https://luminova-love-web.onrender.com';
+  process.env.EXPO_PUBLIC_WEB_URL?.replace(/\/+$/, '') || 'https://luminova-love.onrender.com';
 const SERVER_KEY = 'luminova.webUrl';
+// Hostnames used by older APK builds that are no longer deployed.
+const LEGACY_SERVERS = new Set([
+  'https://luminova-love-web.onrender.com',
+  'http://luminova-love-web.onrender.com',
+]);
 const ALLOWED_SCHEMES = ['http:', 'https:', 'about:', 'blob:', 'data:'];
 
 function normalizeServer(raw: string): string {
@@ -67,8 +72,15 @@ export default function LuminovaApp() {
         const saved = await AsyncStorage.getItem(SERVER_KEY);
         if (saved && !cancelled) {
           const normalized = normalizeServer(saved);
-          setUrl(normalized);
-          setDraft(normalized);
+          if (LEGACY_SERVERS.has(normalized)) {
+            // Upgrade devices that still point at the retired web hostname.
+            setUrl(DEFAULT_SERVER);
+            setDraft(DEFAULT_SERVER);
+            void AsyncStorage.setItem(SERVER_KEY, DEFAULT_SERVER).catch(() => undefined);
+          } else {
+            setUrl(normalized);
+            setDraft(normalized);
+          }
         }
       } catch {
         // First launch — use the deployed server.
@@ -184,7 +196,7 @@ export default function LuminovaApp() {
             autoCapitalize="none"
             autoCorrect={false}
             keyboardType="url"
-            placeholder="https://luminova-love-web.onrender.com"
+            placeholder="https://luminova-love.onrender.com"
             placeholderTextColor="rgba(255,255,255,0.3)"
             returnKeyType="go"
             onSubmitEditing={() => void applyServer(draft)}

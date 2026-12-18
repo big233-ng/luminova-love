@@ -23,6 +23,7 @@ import type {
   WaveState,
 } from '@luminova/types';
 import {
+  detectServerUrl,
   getServerUrl,
   getSocket,
   loadSession,
@@ -103,6 +104,8 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
   const [session, setSession] = useState<SessionUser | null>(null);
   const [state, setState] = useState<RoomState>(emptyRoom);
   const [ready, setReady] = useState(false);
+  const [serverReady, setServerReady] = useState(false);
+  const [serverLabel, setServerLabel] = useState('');
   const [error, setError] = useState('');
   const [activity, setActivity] = useState<ActivityType>('movie');
   const [selectedGame, setSelectedGame] = useState('glow-sync');
@@ -137,6 +140,20 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
   }, [state.waves]);
 
   useEffect(() => {
+    let cancelled = false;
+    // Resolve the realtime host (same-origin /health first) before joining.
+    void detectServerUrl().then((url) => {
+      if (cancelled) return;
+      setServerLabel(url);
+      setServerReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!serverReady) return;
     let disposed = false;
     const stored = loadSession();
     if (!stored) {
@@ -454,7 +471,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
       socket.off(Events.ROOM_ACTIVITY_UPDATE, onActivity);
       socket.off(Events.WAVE_STATE, onWaveState);
     };
-  }, [roomCode, token, router]);
+  }, [roomCode, token, router, serverReady]);
 
   const emitAction = useCallback((action: InteractionAction, emote?: EmoteType) => {
     if (!roomIdRef.current || !session) return;
@@ -679,7 +696,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
           <h1 className="mt-3 text-xl font-semibold">We couldn't open that room</h1>
           <p className="mt-2 text-sm text-white/60">{error}</p>
           <p className="mt-3 break-all rounded-xl border border-white/10 bg-black/20 px-3 py-2 text-xs text-white/45">
-            Realtime server: {getServerUrl()}
+            Realtime server: {serverLabel || getServerUrl()}
           </p>
           <p className="mt-2 text-xs text-white/40">
             Your invite is fine — this device just couldn&apos;t reach the shared server. Check your

@@ -9,8 +9,8 @@ store rooms in an ephemeral JSON file.
 Put the real values in one of these places (process env always wins):
 
 - Local dev: `services/realtime/.env` (or `services/realtime/.env.local`, or a root `.env`)
-- Render: Dashboard → `luminova-realtime` → Environment → `DATABASE_URL` and `DIRECT_URL`
-  (both are declared `sync: false` in `render.yaml`)
+- Render: Dashboard → `luminova-love` → Environment → `DATABASE_URL` and `DIRECT_URL`
+  (both are declared `sync: false` in `render.yaml`; the one combined service runs web + realtime)
 
 The browser and the Android app **never** talk to Supabase directly. They only talk to the
 realtime service, which owns the database connection.
@@ -39,7 +39,7 @@ a copied template can never masquerade as a working database.
 
 Realtime actions (create/join room, chat, game taps) each wait on the database, so put the
 Render service in a region close to the Supabase project. The bundled `render.yaml` uses
-`region: frankfurt` on both services to sit next to a Supabase `eu-west-1` (Ireland)
+`region: frankfurt` on the combined `luminova-love` service to sit next to a Supabase `eu-west-1` (Ireland)
 project. If your Supabase project is in another region, change the Render region (or
 create a Supabase project closer to your players) — a far-away database shows up directly
 as slower rooms.
@@ -72,11 +72,13 @@ npm run prisma:generate -w @luminova/realtime
 npm run db:push -w @luminova/realtime
 ```
 
-For production deployments, use `npm run db:migrate -w @luminova/realtime` (which runs
-`prisma migrate deploy`) after creating and checking a migration in
-`services/realtime/prisma/migrations`. The Render blueprint runs this command as the
-realtime service's pre-deploy step after both URLs are configured. Do not use `db:push` on
-a production database — apply the checked-in migrations instead.
+For production deployments, use `npm run db:migrate -w @luminova/realtime` after creating and
+checking a migration in `services/realtime/prisma/migrations`. That runs
+`services/realtime/src/migrate.ts`, which loads `src/env.ts` (normalizing `DATABASE_URL` and
+deriving `DIRECT_URL` from a 6543 pooler URL when blank) and then runs `prisma migrate deploy`.
+The Render blueprint runs this command as the combined service's pre-deploy step after the URLs
+are configured. Do not use `db:push` on a production database — apply the checked-in migrations
+instead.
 
 The migrations create all 15 app tables (`User`, `Room`, `RoomMember`, `ChatMessage`,
 `TimelineEntry`, `MovieState`, `MusicState`, `DrawingStroke`, `GameState`, `WorldState`,

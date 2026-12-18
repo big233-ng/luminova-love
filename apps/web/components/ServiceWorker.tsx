@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
-import { getServerUrl } from '@/lib/socket';
+import { detectServerUrl } from '@/lib/socket';
 
 /** Registers the service worker so the app is installable and can receive push. */
 export function ServiceWorker() {
@@ -22,7 +22,7 @@ export function ServiceWorker() {
     const onMessage = (event: MessageEvent) => {
       if ((event.data as { type?: string } | null)?.type !== 'LUMINOVA_VAPID_PUBLIC_KEY') return;
       void (async () => {
-        const serverUrl = getServerUrl();
+        const serverUrl = await detectServerUrl();
         try {
           const res = await fetch(`${serverUrl}/api/push/config`);
           const config = (await res.json()) as { enabled?: boolean; publicKey?: string | null };

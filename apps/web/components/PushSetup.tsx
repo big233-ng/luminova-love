@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { getServerUrl } from '@/lib/socket';
+import { detectServerUrl } from '@/lib/socket';
 
 type PushState = 'checking' | 'unsupported' | 'unconfigured' | 'off' | 'on' | 'blocked';
 
@@ -49,7 +49,7 @@ export function PushSetup() {
 
   async function enable() {
     setBusy(true);
-    const serverUrl = getServerUrl();
+    const serverUrl = await detectServerUrl();
     try {
       const config = (await fetch(`${serverUrl}/api/push/config`).then((r) => r.json())) as {
         enabled?: boolean;

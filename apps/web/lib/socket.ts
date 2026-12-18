@@ -4,18 +4,22 @@ import { io, type Socket } from 'socket.io-client';
 import type { Character } from '@luminova/types';
 import {
   clearServerUrlOverride,
+  detectServerUrl,
   getServerUrl,
   getServerUrlOverride,
   normalizeServerUrl,
+  probeRealtime,
   resolveServerUrl,
   setServerUrlOverride,
 } from './server-url';
 
 export {
   clearServerUrlOverride,
+  detectServerUrl,
   getServerUrl,
   getServerUrlOverride,
   normalizeServerUrl,
+  probeRealtime,
   resolveServerUrl,
   setServerUrlOverride,
 };

@@ -1,46 +1,20 @@
 services:
+  # One web service serves the Next.js app and the Socket.IO realtime API on
+  # the same origin (scripts/serve.mjs): /socket.io, /health, /api/push,
+  # /api/billing and /api/rooms are proxied internally to the realtime process,
+  # everything else goes to Next.js. No second URL or CORS origin is needed,
+  # and the browser talks to its own origin by default.
   - type: web
-    name: luminova-realtime
+    name: luminova-love
     runtime: node
     plan: starter
     # Keep the server in the same region as Supabase to minimise DB latency.
     # Supabase project is in eu-west-1 (Ireland) -> Render Frankfurt.
     region: frankfurt
-    buildCommand: npm ci --include=dev && npm run prisma:generate -w @luminova/realtime
-    preDeployCommand: npm run db:migrate -w @luminova/realtime
-    startCommand: npm run start -w @luminova/realtime
-    healthCheckPath: /health
-    envVars:
-      - key: NODE_ENV
-        value: production
-      - key: NODE_VERSION
-        value: 20.19.0
-      - key: CLIENT_ORIGIN
-        value: https://luminova-love-web.onrender.com
-      # Postgres: set both in the dashboard (Render > Environment).
-      - key: DATABASE_URL
-        sync: false
-      - key: DIRECT_URL
-        sync: false
-      # How long a silent member keeps a room seat (ms).
-      - key: PRESENCE_TTL_MS
-        value: 120000
-      # Web Push - generate with `npx web-push generate-vapid-keys`.
-      - key: VAPID_PUBLIC_KEY
-        sync: false
-      - key: VAPID_PRIVATE_KEY
-        sync: false
-      - key: VAPID_SUBJECT
-        sync: false
-
-  - type: web
-    name: luminova-love-web
-    runtime: node
-    plan: starter
-    region: frankfurt
     buildCommand: npm ci --include=dev && npm run build
-    startCommand: npm run start -w @luminova/web
-    healthCheckPath: /
+    preDeployCommand: npm run db:migrate -w @luminova/realtime
+    startCommand: npm run start
+    healthCheckPath: /health
     # Uploaded movies/episodes/songs survive deploys on this disk.
     disk:
       name: luminova-uploads
@@ -51,17 +25,35 @@ services:
         value: production
       - key: NODE_VERSION
         value: 20.19.0
-      # Realtime URL baked into the browser bundle at build time.
-      - key: NEXT_PUBLIC_SERVER_URL
-        value: https://luminova-realtime.onrender.com
+      # Public web origin allowed by CORS (same host as the realtime API).
+      - key: CLIENT_ORIGIN
+        value: https://luminova-love.onrender.com
+      # Postgres (Supabase): set both in the dashboard (Render > Environment).
+      # DATABASE_URL is the transaction pooler (port 6543); DIRECT_URL (5432)
+      # is derived automatically for migrations when left blank.
+      - key: DATABASE_URL
+        sync: false
+      - key: DIRECT_URL
+        sync: false
+      # How long a silent member keeps a room seat (ms).
+      - key: PRESENCE_TTL_MS
+        value: 120000
+      # Web Push - generate with `npx web-push generate-vapid-keys`.
+      # NEXT_PUBLIC_VAPID_PUBLIC_KEY must be the same value as VAPID_PUBLIC_KEY
+      # (it is baked into the web bundle at build time).
+      - key: VAPID_PUBLIC_KEY
+        sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false
+      - key: VAPID_SUBJECT
+        sync: false
+      - key: NEXT_PUBLIC_VAPID_PUBLIC_KEY
+        sync: false
       # Device uploads are stored here (backed by the disk above).
       - key: UPLOAD_DIR
         value: /var/data/uploads
-      # Web Push public key (same value as VAPID_PUBLIC_KEY on the realtime service).
-      - key: NEXT_PUBLIC_VAPID_PUBLIC_KEY
-        sync: false
-      # TURN relay for calls behind strict NATs. Leave unset to use the
-      # built-in public relay fallback. NEXT_PUBLIC_* is baked at build time.
+      # Optional TURN relay for calls behind strict NATs. Leave unset to use
+      # the built-in public relay fallback. NEXT_PUBLIC_* is baked at build time.
       - key: NEXT_PUBLIC_TURN_URL
         sync: false
       - key: NEXT_PUBLIC_TURN_USERNAME
@@ -73,3 +65,6 @@ services:
         sync: false
       - key: YOUTUBE_API_KEY
         sync: false
+      # NEXT_PUBLIC_SERVER_URL is intentionally not set: the browser probes
+      # same-origin /health first and uses this service for realtime. Only set
+      # it if the realtime API lives on a different host (split deployment).
