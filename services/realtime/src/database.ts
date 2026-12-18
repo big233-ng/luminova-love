@@ -43,6 +43,8 @@ const jsonDbAsync = {
     jsonDb.addMessage(...args),
   reactToMessage: async (...args: Parameters<typeof jsonDb.reactToMessage>) =>
     jsonDb.reactToMessage(...args),
+  deleteMessage: async (...args: Parameters<typeof jsonDb.deleteMessage>) =>
+    jsonDb.deleteMessage(...args),
   messages: async (...args: Parameters<typeof jsonDb.messages>) =>
     jsonDb.messages(...args),
   addTimeline: async (...args: Parameters<typeof jsonDb.addTimeline>) =>

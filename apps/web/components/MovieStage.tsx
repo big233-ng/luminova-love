@@ -11,7 +11,7 @@ import type {
   InteractionAction,
 } from '@luminova/types';
 import { MEDIA_CATEGORIES, MEDIA_TYPES } from '@luminova/types';
-import { parseMediaUrl, projectTime } from '@luminova/engines';
+import { needsCorrection, parseMediaUrl, projectTime } from '@luminova/engines';
 import type { CatalogItem } from '@/lib/catalog';
 import {
   ANIME_LANES,
@@ -629,6 +629,37 @@ export function MovieStage({
       else video.pause();
     }
   }, [state, source?.kind]);
+
+  // Clock drift: both players run independently between sync events, so a
+  // long movie slowly desyncs. Correct the local player toward the shared
+  // frame every few seconds WITHOUT re-emitting (that would fight the partner).
+  useEffect(() => {
+    if (!state?.playing) return;
+    const timer = setInterval(() => {
+      const target = projectTime(state);
+      let actual: number | null = null;
+      if (ytPlayerRef.current) {
+        try {
+          actual = ytPlayerRef.current.getCurrentTime();
+        } catch {
+          actual = null;
+        }
+      } else if (videoRef.current) {
+        actual = videoRef.current.currentTime;
+      }
+      if (actual === null || !needsCorrection(actual, state)) return;
+      if (ytPlayerRef.current) {
+        try {
+          ytPlayerRef.current.seekTo(target, true);
+        } catch {
+          /* player not ready */
+        }
+      } else if (videoRef.current) {
+        videoRef.current.currentTime = target;
+      }
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [state]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -1366,6 +1397,20 @@ export function MovieStage({
                   </ControlButton>
                   <ControlButton label={captionsOn ? 'Hide subtitles' : 'Show subtitles'} onClick={() => setCaptionsOn((value) => !value)}>
                     <span className={`text-xs font-bold ${captionsOn ? 'text-[#FF8FAB]' : 'text-white/70'}`}>CC</span>
+                  </ControlButton>
+                  <ControlButton
+                    label="Send this title to the chat"
+                    onClick={() => {
+                      if (!state) return;
+                      window.dispatchEvent(
+                        new CustomEvent('luminova:share-to-chat', {
+                          detail: { text: state.url, title: state.title },
+                        }),
+                      );
+                      onAction('TAP');
+                    }}
+                  >
+                    <span className="text-sm">💬</span>
                   </ControlButton>
                   <ControlButton label="Player and subtitle settings" onClick={() => setShowSettings((value) => !value)}>
                     <span className="text-base">⚙</span>

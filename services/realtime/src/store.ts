@@ -248,6 +248,16 @@ export const db = {
     persist();
     return message;
   },
+  deleteMessage(roomId: string, messageId: string, senderId: string): ChatMessage | null {
+    const message = (ensureRoomList(data.messages, roomId) as ChatMessage[])
+      .find((item) => item.id === messageId);
+    if (!message || message.senderId !== senderId || message.deletedAt) return null;
+    message.text = '';
+    message.deletedAt = Date.now();
+    message.reactions = {};
+    persist();
+    return message;
+  },
   messages(roomId: string): ChatMessage[] {
     return ensureRoomList(data.messages, roomId) as ChatMessage[];
   },

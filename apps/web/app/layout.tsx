@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import { ServiceWorker } from '@/components/ServiceWorker';
 import { InstallPrompt } from '@/components/InstallPrompt';
+import { DeviceProfile } from '@/components/DeviceProfile';
 
 export const metadata: Metadata = {
   title: 'Luminova Love - closer, together',
@@ -27,6 +28,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en">
       <body>
+        <DeviceProfile />
         {children}
         <ServiceWorker />
         <InstallPrompt />

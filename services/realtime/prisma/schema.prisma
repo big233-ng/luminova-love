@@ -30,6 +30,8 @@ enum SeasonId {
 enum ChatKind {
   text
   sticker
+  gif
+  image
   system
 }
 
@@ -127,6 +129,10 @@ model ChatMessage {
   text       String
   kind       ChatKind @default(text)
   reactions  Json      @default("{}")
+  /// Id of the quoted message (reply-to), if any.
+  replyToId  String?
+  /// Soft-delete tombstone: text is blanked, clients render "message deleted".
+  deletedAt  DateTime?
   createdAt  DateTime @default(now())
 
   room   Room @relation(fields: [roomId], references: [id], onDelete: Cascade)

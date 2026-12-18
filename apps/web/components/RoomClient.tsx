@@ -54,7 +54,7 @@ import { CharacterStage } from './CharacterStage';
 import { CharacterStudio } from './CharacterStudio';
 import { keywordEmote } from '@/lib/chat-mood';
 import { CallPanel } from './CallPanel';
-import { ChatPanel } from './ChatPanel';
+import { ChatPanel, type SendableKind } from './ChatPanel';
 import { PushSetup } from './PushSetup';
 import { PermissionsPanel } from './PermissionsPanel';
 import { DrawingPanel } from './DrawingPanel';
@@ -106,6 +106,8 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
   const [ready, setReady] = useState(false);
   const [serverReady, setServerReady] = useState(false);
   const [serverLabel, setServerLabel] = useState('');
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatUnread, setChatUnread] = useState(0);
   const [error, setError] = useState('');
   const [activity, setActivity] = useState<ActivityType>('movie');
   const [selectedGame, setSelectedGame] = useState('glow-sync');
@@ -121,6 +123,11 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
     const timer = window.setTimeout(() => setEmotePop(null), 2400);
     return () => window.clearTimeout(timer);
   }, [emotePop]);
+
+  // Opening the drawer (or a new message while it is open) clears the badge.
+  useEffect(() => {
+    if (chatOpen) setChatUnread(0);
+  }, [chatOpen, state.messages.length]);
   const [partnerTyping, setPartnerTyping] = useState(false);
   const [online, setOnline] = useState<Record<string, boolean>>({});
   const [animations, setAnimations] = useState<Record<string, CharacterUpdate>>({});
@@ -310,12 +317,23 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
           };
         }
         setState((prev) => ({ ...prev, messages: [...prev.messages, decoded] }));
+        setChatUnread((count) => count + 1);
         const popEmote = keywordEmote(decoded.text);
         if (popEmote) {
           setEmotePop({ emote: popEmote, name: message.senderName, isMe: message.senderId === stored.id, key: Date.now() });
         }
       })();
     };
+
+    const onChatDeleted = (payload: { messageId: string; deletedAt?: number }) =>
+      setState((prev) => ({
+        ...prev,
+        messages: prev.messages.map((message) =>
+          message.id === payload.messageId
+            ? { ...message, text: '', deletedAt: payload.deletedAt ?? Date.now(), reactions: {} }
+            : message,
+        ),
+      }));
 
     const onChatReaction = (payload: { messageId: string; reactions: Record<string, number> }) =>
       setState((prev) => ({
@@ -424,6 +442,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
     socket.on(Events.CHARACTER_CHANGED, onCharacterChanged);
     socket.on(Events.LIVE_FACE, onLiveFace);
     socket.on(Events.CHAT_NEW, onChat);
+    socket.on(Events.CHAT_DELETED, onChatDeleted);
     socket.on(Events.CHAT_REACTION_UPDATE, onChatReaction);
     socket.on(Events.CHAT_TYPING, onTyping);
     socket.on(Events.CHARACTER_UPDATE, onCharacter);
@@ -454,6 +473,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
       socket.off(Events.CHARACTER_CHANGED, onCharacterChanged);
       socket.off(Events.LIVE_FACE, onLiveFace);
       socket.off(Events.CHAT_NEW, onChat);
+      socket.off(Events.CHAT_DELETED, onChatDeleted);
       socket.off(Events.CHAT_REACTION_UPDATE, onChatReaction);
       socket.off(Events.CHAT_TYPING, onTyping);
       socket.off(Events.CHARACTER_UPDATE, onCharacter);
@@ -568,19 +588,38 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
     accent: '#7B2CBF',
   };
 
-  const sendMessage = useCallback((text: string, kind: 'text' | 'sticker') => {
-    const roomId = roomIdRef.current;
-    if (!roomId) return;
-    const key = secureRef.current?.key;
-    const send = (payload: string) =>
-      getSocket().emit(Events.CHAT_SEND, { roomId, text: payload, kind });
-    if (key && !isEncryptedText(text)) {
-      void encryptText(key, text).then(send).catch(() => send(text));
-    } else {
-      send(text);
-    }
-    emitAction(text.includes('❤️') ? 'HEART_EMOJI' : 'TAP');
-  }, [emitAction]);
+  const sendMessage = useCallback(
+    (text: string, kind: SendableKind, replyToId?: string | null) => {
+      const roomId = roomIdRef.current;
+      if (!roomId) return;
+      const key = secureRef.current?.key;
+      const send = (payload: string) =>
+        getSocket().emit(Events.CHAT_SEND, { roomId, text: payload, kind, replyToId: replyToId ?? null });
+      if (key && !isEncryptedText(text)) {
+        void encryptText(key, text).then(send).catch(() => send(text));
+      } else {
+        send(text);
+      }
+      emitAction(text.includes('❤️') ? 'HEART_EMOJI' : 'TAP');
+    },
+    [emitAction],
+  );
+
+  const deleteMessage = useCallback((messageId: string) => {
+    if (!roomIdRef.current) return;
+    getSocket().emit(Events.CHAT_DELETE, { roomId: roomIdRef.current, messageId });
+  }, []);
+
+  // The movie player can hand a title to the chat ("Send this title").
+  useEffect(() => {
+    const onShare = (event: Event) => {
+      const detail = (event as CustomEvent<{ text?: string; title?: string }>).detail;
+      if (!detail?.text) return;
+      sendMessage(detail.title ? `${detail.title} ${detail.text}` : detail.text, 'text');
+    };
+    window.addEventListener('luminova:share-to-chat', onShare);
+    return () => window.removeEventListener('luminova:share-to-chat', onShare);
+  }, [sendMessage]);
 
   const syncMovie = useCallback((playing: boolean, time: number) => {
     if (!roomIdRef.current) return;
@@ -724,6 +763,32 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
       </main>
     );
   }
+
+  const renderChat = (variant: 'dock' | 'drawer') => (
+    <ChatPanel
+      messages={state.messages}
+      myId={session.id}
+      typing={partnerTyping}
+      partner={partner ? { id: partner.id, name: partner.name, accent: partner.character?.accent, online: online[partner.id] === true } : null}
+      onSend={sendMessage}
+      onTyping={(typing) => {
+        getSocket().emit(Events.CHAT_TYPING, { roomId: roomIdRef.current, typing });
+      }}
+      onAction={emitAction}
+      onEmote={emitEmote}
+      onReact={(messageId, emoji) => {
+        getSocket().emit(Events.REACTION_SEND, {
+          roomId: roomIdRef.current,
+          messageId,
+          emoji,
+        });
+        emitAction(emoji === '❤️' ? 'HEART_EMOJI' : 'TAP');
+      }}
+      onDelete={deleteMessage}
+      onClose={variant === 'drawer' ? () => setChatOpen(false) : undefined}
+      className={variant === 'drawer' ? '!rounded-none !border-0' : undefined}
+    />
+  );
 
   return (
     <main className="relative mx-auto max-w-[1500px] px-4 py-5 sm:px-7">
@@ -1002,32 +1067,40 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
         </div>
 
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-1">
-          <div className="min-h-[520px] xl:max-h-[620px]">
-            <ChatPanel
-              messages={state.messages}
-              myId={session.id}
-              typing={partnerTyping}
-              onSend={sendMessage}
-              onTyping={(typing) => {
-                getSocket().emit(Events.CHAT_TYPING, { roomId: roomIdRef.current, typing });
-              }}
-              onAction={emitAction}
-              onEmote={emitEmote}
-              onReact={(messageId, emoji) => {
-                getSocket().emit(Events.REACTION_SEND, {
-                  roomId: roomIdRef.current,
-                  messageId,
-                  emoji,
-                });
-                emitAction(emoji === '❤️' ? 'HEART_EMOJI' : 'TAP');
-              }}
-            />
-          </div>
+          <div className="hidden min-h-[520px] md:block xl:max-h-[620px]">{renderChat('dock')}</div>
           <div className="min-h-[300px] xl:max-h-[320px]">
             <TimelinePanel entries={state.timeline} />
           </div>
         </div>
       </div>
+
+      {/* Mobile chat: full-screen drawer + launcher (Instagram-style) */}
+      <button
+        type="button"
+        onClick={() => setChatOpen(true)}
+        className="fixed bottom-5 right-4 z-40 flex h-14 items-center gap-2 rounded-full px-4 text-sm font-semibold text-white shadow-2xl transition active:scale-95 md:hidden"
+        style={{ background: 'linear-gradient(135deg, #FF4D67, #FF5CF0)' }}
+        aria-label="Open chat"
+      >
+        <span className="text-xl">💬</span>
+        Chat
+        {chatUnread > 0 && (
+          <span className="grid min-w-6 place-items-center rounded-full bg-white px-1.5 py-0.5 text-[11px] font-bold text-[#FF4D67]">
+            {chatUnread > 99 ? '99+' : chatUnread}
+          </span>
+        )}
+      </button>
+      {chatOpen && (
+        <div
+          className="fixed inset-x-0 z-50 flex flex-col bg-[#0d0818]/95 backdrop-blur-md md:hidden"
+          style={{
+            top: 'var(--luminova-viewport-top, 0px)',
+            height: 'var(--luminova-viewport-height, 100dvh)',
+          }}
+        >
+          <div className="min-h-0 flex-1">{renderChat('drawer')}</div>
+        </div>
+      )}
     </main>
   );
 }

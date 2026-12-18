@@ -107,6 +107,8 @@ function toChatMessage(row: Prisma.ChatMessageGetPayload<{}>): ChatMessage {
     kind: row.kind as ChatMessage['kind'],
     createdAt: row.createdAt.getTime(),
     reactions: jsonRecord(row.reactions) as Record<string, number>,
+    replyToId: row.replyToId ?? null,
+    deletedAt: row.deletedAt ? row.deletedAt.getTime() : null,
   };
 }
 
@@ -426,8 +428,21 @@ export const prismaDb = {
         text: message.text,
         kind: message.kind as ChatKind,
         reactions: jsonObject(message.reactions),
+        replyToId: message.replyToId ?? null,
         createdAt: new Date(message.createdAt),
       },
+    });
+    return toChatMessage(row);
+  },
+
+  async deleteMessage(roomId: string, messageId: string, senderId: string): Promise<ChatMessage | null> {
+    // Sender-only soft delete: keep the row so replies keep their context,
+    // blank the text so the ciphertext is gone, and mark the tombstone.
+    const current = await prisma.chatMessage.findFirst({ where: { id: messageId, roomId } });
+    if (!current || current.senderId !== senderId || current.deletedAt) return null;
+    const row = await prisma.chatMessage.update({
+      where: { id: messageId },
+      data: { text: '', deletedAt: new Date(), reactions: jsonObject({}) },
     });
     return toChatMessage(row);
   },
@@ -893,7 +908,7 @@ export async function prismaRoomSnapshot(room: Room) {
     SELECT json_build_object(
       'messages', COALESCE((
         SELECT json_agg(m ORDER BY m."createdAt" ASC) FROM (
-          SELECT "id", "roomId", "senderId", "senderName", "text", "kind", "reactions", "createdAt"
+          SELECT "id", "roomId", "senderId", "senderName", "text", "kind", "reactions", "replyToId", "deletedAt", "createdAt"
           FROM "ChatMessage" WHERE "roomId" = ${roomId}
           ORDER BY "createdAt" ASC LIMIT 500
         ) m

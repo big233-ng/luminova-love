@@ -596,7 +596,7 @@ io.on('connection', (socket) => {
 
   socket.on(
     Events.CHAT_SEND,
-    async (payload: { roomId?: string; text?: string; kind?: 'text' | 'sticker' }, ack) => {
+    async (payload: { roomId?: string; text?: string; kind?: string; replyToId?: string }, ack) => {
       try {
         const user = await requireUser(socket, ack);
         if (!user) return;
@@ -609,6 +609,11 @@ io.on('connection', (socket) => {
           ack?.({ ok: false, error: 'Message cannot be empty.' });
           return;
         }
+        const CHAT_KINDS = ['text', 'sticker', 'gif', 'image'] as const;
+        const kind = CHAT_KINDS.includes(payload?.kind as (typeof CHAT_KINDS)[number])
+          ? (payload.kind as (typeof CHAT_KINDS)[number])
+          : 'text';
+        const replyToId = validateString(payload?.replyToId, 64, '') || null;
         const [message] = await Promise.all([
           db.addMessage({
             id: randomUUID(),
@@ -616,9 +621,10 @@ io.on('connection', (socket) => {
             senderId: user.id,
             senderName: user.name,
             text,
-            kind: payload?.kind === 'sticker' ? 'sticker' : 'text',
+            kind,
             createdAt: Date.now(),
             reactions: {},
+            replyToId,
           }),
           db.setPresence(user.id, { typing: false }),
         ]);
@@ -637,6 +643,34 @@ io.on('connection', (socket) => {
       }
     },
   );
+
+  socket.on(Events.CHAT_DELETE, async (payload: { roomId?: string; messageId?: string }, ack) => {
+    try {
+      const user = await requireUser(socket, ack);
+      if (!user) return;
+      const roomId = validateString(payload?.roomId, 64, '');
+      const room = await resolveRoom(socket, roomId, ack);
+      if (!room) return;
+      const messageId = validateString(payload?.messageId, 64, '');
+      if (!messageId) {
+        ack?.({ ok: false, error: 'Missing message id.' });
+        return;
+      }
+      const deleted = await db.deleteMessage(room.id, messageId, user.id);
+      if (!deleted) {
+        ack?.({ ok: false, error: 'You can only delete your own messages.' });
+        return;
+      }
+      io.to(room.id).emit(Events.CHAT_DELETED, {
+        messageId: deleted.id,
+        deletedAt: deleted.deletedAt ?? Date.now(),
+      });
+      ack?.({ ok: true });
+    } catch (error) {
+      ack?.({ ok: false, error: 'Failed to delete message.' });
+      console.error('[chat:delete] Error:', error);
+    }
+  });
 
   socket.on(Events.CHAT_TYPING, async (payload: { roomId?: string; typing?: boolean }) => {
     try {
@@ -988,7 +1022,9 @@ io.on('connection', (socket) => {
       if (!room) return;
       const emoji = validateString(payload?.emoji, 8, '❤️');
       const allowedEmoji = ['❤️', '😂', '😮', '🥺', '🔥', '✨', '👏', '💗'];
-      if (!allowedEmoji.includes(emoji)) {
+      // Curated reactions plus the wider chat picker set.
+      const extraEmoji = ['❤️','😂','🥺','😍','😘','🔥','👀','💯','🙈','✨','💋','🤗','😭','😅','🤍','💖','🥰','😏','🫶','💌','😴','😤'];
+      if (!allowedEmoji.includes(emoji) && !extraEmoji.includes(emoji)) {
         ack?.({ ok: false, error: 'Unsupported reaction.' });
         return;
       }

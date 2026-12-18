@@ -1,11 +1,125 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import type { ChatMessage, EmoteType, InteractionAction } from '@luminova/types';
 import { InteractionTracker } from '@luminova/engines';
 import { fonts } from '@luminova/tokens';
-import { classifyMood, moodEmoji, moodToAction, moodToEmote } from '@/lib/chat-mood';
+import { classifyMood, moodToAction, moodToEmote } from '@/lib/chat-mood';
+import { EmojiPicker } from './chat/EmojiPicker';
+import { StickerPicker } from './chat/StickerPicker';
+import { GifPicker, isGifUrl } from './chat/GifPicker';
+import { resolveSticker } from './chat/stickers';
+
+/** Kinds a user can actually send (system messages are server-only). */
+export type SendableKind = 'text' | 'sticker' | 'gif' | 'image';
+
+export interface ChatPartner {
+  id: string;
+  name: string;
+  accent?: string;
+  online?: boolean;
+}
+
+interface ChatPanelProps {
+  messages: ChatMessage[];
+  myId: string;
+  typing: boolean;
+  onSend: (text: string, kind: SendableKind, replyToId?: string | null) => void;
+  onTyping: (typing: boolean) => void;
+  onAction: (action: InteractionAction) => void;
+  onEmote?: (emote: EmoteType) => void;
+  onReact: (messageId: string, emoji: string) => void;
+  onDelete?: (messageId: string) => void;
+  partner?: ChatPartner | null;
+  /** Renders a close button and full-height drawer styling (mobile). */
+  onClose?: () => void;
+  className?: string;
+}
+
+type PickerTab = 'emoji' | 'stickers' | 'gifs';
+type Row = {
+  message: ChatMessage;
+  mine: boolean;
+  groupStart: boolean;
+  groupEnd: boolean;
+  dayStart: boolean;
+};
+
+const QUICK_REACTIONS = ['❤️', '😂', '🥺', '😍', '🔥'];
+
+const IMAGE_URL_RE = /^https?:\/\/\S+\.(png|jpe?g|webp|gif|avif)(\?\S*)?$/i;
+const LINK_RE = /(https?:\/\/[^\s<>"']+)/gi;
+
+function formatTime(timestamp: number): string {
+  return new Date(timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+function dayLabel(timestamp: number): string {
+  const date = new Date(timestamp);
+  const today = new Date();
+  const yesterday = new Date();
+  yesterday.setDate(today.getDate() - 1);
+  const sameDay = (a: Date, b: Date) =>
+    a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  if (sameDay(date, today)) return 'Today';
+  if (sameDay(date, yesterday)) return 'Yesterday';
+  return date.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+}
+
+function isSameDay(a: number, b: number): boolean {
+  const x = new Date(a);
+  const y = new Date(b);
+  return x.getFullYear() === y.getFullYear() && x.getMonth() === y.getMonth() && x.getDate() === y.getDate();
+}
+
+/** Splits text into plain segments and clickable links. */
+function linkify(text: string): Array<string | { href: string }> {
+  const parts: Array<string | { href: string }> = [];
+  let last = 0;
+  for (const match of text.matchAll(LINK_RE)) {
+    const index = match.index ?? 0;
+    if (index > last) parts.push(text.slice(last, index));
+    parts.push({ href: match[0] });
+    last = index + match[0].length;
+  }
+  if (last < text.length) parts.push(text.slice(last));
+  return parts;
+}
+
+function groupRows(messages: ChatMessage[], myId: string): Row[] {
+  const rows: Row[] = [];
+  for (let index = 0; index < messages.length; index += 1) {
+    const message = messages[index];
+    const mine = message.senderId === myId;
+    const prev = rows[rows.length - 1];
+    const next = messages[index + 1];
+    const groupedWithPrev =
+      prev &&
+      prev.message.senderId === message.senderId &&
+      !prev.dayStart &&
+      isSameDay(prev.message.createdAt, message.createdAt) &&
+      message.createdAt - prev.message.createdAt < 5 * 60_000 &&
+      prev.message.kind !== 'system' &&
+      message.kind !== 'system';
+    const groupedWithNext =
+      next &&
+      next.senderId === message.senderId &&
+      isSameDay(next.createdAt, message.createdAt) &&
+      next.createdAt - message.createdAt < 5 * 60_000 &&
+      next.kind !== 'system' &&
+      message.kind !== 'system';
+    const dayStart = !prev || !isSameDay(prev.message.createdAt, message.createdAt);
+    rows.push({
+      message,
+      mine,
+      groupStart: !groupedWithPrev,
+      groupEnd: !groupedWithNext,
+      dayStart,
+    });
+  }
+  return rows;
+}
 
 export function ChatPanel({
   messages,
@@ -16,25 +130,55 @@ export function ChatPanel({
   onAction,
   onEmote,
   onReact,
-}: {
-  messages: ChatMessage[];
-  myId: string;
-  typing: boolean;
-  onSend: (text: string, kind: 'text' | 'sticker') => void;
-  onTyping: (typing: boolean) => void;
-  onAction: (action: InteractionAction) => void;
-  onEmote?: (emote: EmoteType) => void;
-  onReact: (messageId: string, emoji: string) => void;
-}) {
+  onDelete,
+  partner,
+  onClose,
+  className = '',
+}: ChatPanelProps) {
   const [draft, setDraft] = useState('');
   const [tracker] = useState(() => new InteractionTracker());
+  const [picker, setPicker] = useState<PickerTab | null>(null);
+  const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
+  const [menuFor, setMenuFor] = useState<string | null>(null);
+  const [burst, setBurst] = useState<{ id: string; key: number } | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [chatError, setChatError] = useState('');
+  const [atBottom, setAtBottom] = useState(true);
+  const [newCount, setNewCount] = useState(0);
+  const [isTouch, setIsTouch] = useState(false);
+
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
   const typingSent = useRef(false);
+  const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const detachRef = useRef<(() => void) | null>(null);
+  const lastTap = useRef<{ id: string; at: number }>({ id: '', at: 0 });
+  const longPress = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const firstScroll = useRef(true);
+
+  const byId = useMemo(() => new Map(messages.map((message) => [message.id, message])), [messages]);
+  const rows = useMemo(() => groupRows(messages, myId), [messages, myId]);
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    setIsTouch(window.matchMedia?.('(pointer: coarse)').matches ?? false);
+  }, []);
+
+  useEffect(() => {
+    if (firstScroll.current) {
+      firstScroll.current = false;
+      endRef.current?.scrollIntoView({ block: 'end' });
+      return;
+    }
+    if (atBottom) {
+      endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+      setNewCount(0);
+    } else {
+      setNewCount((count) => count + 1);
+    }
+    // Only react to new messages, not to every re-render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messages.length]);
 
   useEffect(() => {
@@ -47,200 +191,709 @@ export function ChatPanel({
     };
   }, [tracker, onAction]);
 
-  function handleChange(value: string) {
-    setDraft(value);
+  useEffect(() => {
+    const element = inputRef.current;
+    if (!element) return;
+    element.style.height = 'auto';
+    element.style.height = `${Math.min(element.scrollHeight, 132)}px`;
+  }, [draft]);
+
+  useEffect(
+    () => () => {
+      if (typingTimer.current) clearTimeout(typingTimer.current);
+      if (longPress.current) clearTimeout(longPress.current);
+    },
+    [],
+  );
+
+  // Mobile drawer: follow the visual viewport so the composer stays above the
+  // Android keyboard (the layout viewport does not shrink on Chrome).
+  useEffect(() => {
+    if (!onClose || typeof window === 'undefined' || !window.visualViewport) return;
+    const viewport = window.visualViewport;
+    const root = document.documentElement;
+    const apply = () => {
+      root.style.setProperty('--luminova-viewport-height', `${Math.round(viewport.height)}px`);
+      root.style.setProperty('--luminova-viewport-top', `${Math.round(viewport.offsetTop)}px`);
+    };
+    apply();
+    viewport.addEventListener('resize', apply);
+    viewport.addEventListener('scroll', apply);
+    return () => {
+      viewport.removeEventListener('resize', apply);
+      viewport.removeEventListener('scroll', apply);
+      root.style.removeProperty('--luminova-viewport-height');
+      root.style.removeProperty('--luminova-viewport-top');
+    };
+  }, [onClose]);
+
+  const signalTyping = useCallback(() => {
     if (!typingSent.current) {
       typingSent.current = true;
       onTyping(true);
     }
+    if (typingTimer.current) clearTimeout(typingTimer.current);
+    typingTimer.current = setTimeout(() => {
+      typingSent.current = false;
+      onTyping(false);
+    }, 3500);
+  }, [onTyping]);
+
+  const stopTyping = useCallback(() => {
+    if (typingTimer.current) clearTimeout(typingTimer.current);
+    if (typingSent.current) {
+      typingSent.current = false;
+      onTyping(false);
+    }
+  }, [onTyping]);
+
+  const insertAtCursor = useCallback(
+    (text: string) => {
+      const element = inputRef.current;
+      if (!element) {
+        setDraft((value) => value + text);
+        return;
+      }
+      const start = element.selectionStart ?? draft.length;
+      const end = element.selectionEnd ?? start;
+      const next = draft.slice(0, start) + text + draft.slice(end);
+      setDraft(next);
+      requestAnimationFrame(() => {
+        element.focus();
+        const caret = start + text.length;
+        element.setSelectionRange(caret, caret);
+      });
+    },
+    [draft],
+  );
+
+  const sendPayload = useCallback(
+    (text: string, kind: SendableKind) => {
+      const value = text.trim();
+      if (!value) return;
+      let finalKind = kind;
+      if (kind === 'text') {
+        if (isGifUrl(value)) finalKind = 'gif';
+        else if (IMAGE_URL_RE.test(value) && !value.includes(' ')) finalKind = 'image';
+      }
+      onSend(value, finalKind, replyTo?.id ?? null);
+      if (finalKind === 'text') {
+        const mood = classifyMood(value);
+        const emote = moodToEmote(mood);
+        if (emote && onEmote) onEmote(emote);
+        else onAction(moodToAction(mood));
+      } else {
+        onAction(finalKind === 'sticker' ? 'HEART_EMOJI' : 'TAP');
+      }
+      setReplyTo(null);
+      setDraft('');
+      stopTyping();
+    },
+    [onSend, replyTo, onEmote, onAction, stopTyping],
+  );
+
+  function handleChange(value: string) {
+    setDraft(value);
+    if (value.trim()) signalTyping();
+    else stopTyping();
   }
 
-  function send() {
-    const text = draft.trim();
-    if (!text) return;
-    onSend(text, 'text');
-    // Classify mood: cute/caring/flirty/loving words make the avatar emote.
-    const mood = classifyMood(text);
-    const emote = moodToEmote(mood);
-    if (emote && onEmote) onEmote(emote);
-    else onAction(moodToAction(mood));
-    setDraft('');
-    onTyping(false);
-    typingSent.current = false;
+  async function uploadPhoto(file: File) {
+    setUploading(true);
+    setChatError('');
+    try {
+      const res = await fetch('/api/uploads', {
+        method: 'POST',
+        headers: {
+          'content-type': file.type || 'image/jpeg',
+          'x-file-name': encodeURIComponent(file.name || 'photo.jpg'),
+        },
+        body: file,
+      });
+      const data = (await res.json()) as { ok?: boolean; url?: string; error?: string };
+      if (!res.ok || !data.url) throw new Error(data.error ?? `Upload failed (${res.status})`);
+      onSend(data.url, 'image', null);
+      onAction('TAP');
+    } catch (error) {
+      setChatError(error instanceof Error ? error.message : 'Could not upload that photo.');
+    } finally {
+      setUploading(false);
+      if (fileRef.current) fileRef.current.value = '';
+    }
   }
 
-  function quickEmoji(emoji: string) {
-    setDraft((prev) => prev + emoji);
-    inputRef.current?.focus();
+  function react(messageId: string, emoji: string) {
+    onReact(messageId, emoji);
+    setMenuFor(null);
+    if (emoji === '❤️') {
+      setBurst({ id: messageId, key: Date.now() });
+      setTimeout(() => setBurst((current) => (current?.id === messageId ? null : current)), 900);
+    }
+    if (navigator.vibrate) navigator.vibrate(12);
   }
 
-  const formatTime = (timestamp: number) => {
-    return new Date(timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  };
+  function onBubbleTap(message: ChatMessage) {
+    const now = Date.now();
+    if (lastTap.current.id === message.id && now - lastTap.current.at < 320) {
+      react(message.id, '❤️');
+      lastTap.current = { id: '', at: 0 };
+    } else {
+      lastTap.current = { id: message.id, at: now };
+    }
+  }
+
+  function startLongPress(message: ChatMessage) {
+    if (!isTouch) return;
+    if (longPress.current) clearTimeout(longPress.current);
+    longPress.current = setTimeout(() => {
+      setMenuFor(message.id);
+      if (navigator.vibrate) navigator.vibrate(18);
+    }, 420);
+  }
+
+  function cancelLongPress() {
+    if (longPress.current) clearTimeout(longPress.current);
+  }
+
+  const partnerName = partner?.name ?? 'your love';
+  const status = typing ? 'typing…' : partner?.online ? 'Active now' : partner ? 'Offline' : 'Waiting for your love';
 
   return (
-    <div className="flex h-full min-h-0 flex-col rounded-3xl border border-white/15 bg-white/[0.04] backdrop-blur-xl">
-      <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
-        <div>
-          <h3 className="font-heading text-lg font-semibold">Our chat</h3>
-          <p className="text-xs text-white/45">everything you type shows up on them too</p>
+    <div
+      className={`relative flex h-full min-h-0 flex-col overflow-hidden rounded-3xl border border-white/15 bg-[#140b22]/90 backdrop-blur-xl ${className}`}
+    >
+      {/* ------------------------------------------------------------ header */}
+      <header className="flex items-center gap-3 border-b border-white/10 px-3 py-2.5 sm:px-4">
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-lg text-white/80 transition hover:bg-white/10"
+            aria-label="Close chat"
+          >
+            ‹
+          </button>
+        )}
+        <div className="relative shrink-0">
+          <div
+            className="grid h-10 w-10 place-items-center rounded-full text-base font-bold text-white shadow-lg"
+            style={{
+              background: partner?.accent
+                ? `linear-gradient(135deg, ${partner.accent}, #FF5CF0)`
+                : 'linear-gradient(135deg, #FF4D67, #FF5CF0)',
+            }}
+            aria-hidden
+          >
+            {partnerName.slice(0, 1).toUpperCase()}
+          </div>
+          <span
+            className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-[#140b22] ${
+              partner?.online ? 'bg-emerald-400' : 'bg-white/30'
+            }`}
+          />
         </div>
-        <div className="flex gap-1.5">
-          {['❤️', '😂', '🥺'].map((emoji) => (
-            <button
-              key={emoji}
-              onClick={() => quickEmoji(emoji)}
-              className="rounded-xl bg-white/10 px-2 py-1 text-lg transition hover:scale-110"
-              aria-label={`Add ${emoji} emoji`}
-            >
-              {emoji}
-            </button>
-          ))}
+        <div className="min-w-0 flex-1">
+          <h3 className="truncate text-sm font-semibold">{partnerName}</h3>
+          <p className={`truncate text-[11px] ${typing ? 'text-[#FF8FAB]' : 'text-white/45'}`}>
+            {status}
+            {partner?.online && !typing ? ' · you two are connected' : ''}
+          </p>
         </div>
-      </div>
+        <button
+          type="button"
+          onClick={() => setPicker((value) => (value === 'emoji' ? null : 'emoji'))}
+          className="grid h-9 w-9 place-items-center rounded-full text-lg transition hover:bg-white/10"
+          aria-label="Open emoji and stickers"
+          title="Emoji, stickers and GIFs"
+        >
+          😊
+        </button>
+      </header>
 
-      <div className="scroll-thin flex-1 space-y-3 overflow-y-auto px-5 py-4">
+      {/* ---------------------------------------------------------- messages */}
+      <div
+        ref={listRef}
+        className="scroll-thin relative flex-1 overflow-y-auto overscroll-contain px-3 py-3 sm:px-4"
+        onScroll={(event) => {
+          const element = event.currentTarget;
+          const near = element.scrollHeight - element.scrollTop - element.clientHeight < 90;
+          setAtBottom(near);
+          if (near) setNewCount(0);
+        }}
+        onClick={() => setMenuFor(null)}
+      >
+        {rows.length === 0 && (
+          <div className="flex h-full flex-col items-center justify-center gap-2 py-10 text-center">
+            <span className="text-4xl">💌</span>
+            <p className="text-sm font-medium text-white/70">Say hi to {partnerName}</p>
+            <p className="max-w-[240px] text-xs text-white/40">
+              Everything here is private to the two of you, and your characters act it out.
+            </p>
+          </div>
+        )}
+
         <AnimatePresence initial={false}>
-          {messages.map((message) => {
-            const mine = message.senderId === myId;
-            const moodIcon = moodEmoji(classifyMood(message.text));
+          {rows.map(({ message, mine, groupStart, groupEnd, dayStart }) => {
+            const deleted = Boolean(message.deletedAt);
+            const quoted = message.replyToId ? byId.get(message.replyToId) : null;
+            const sticker =
+              message.kind === 'sticker'
+                ? resolveSticker(message.text) ?? { emoji: '✨', label: message.text }
+                : null;
+            const showImage = !deleted && (message.kind === 'gif' || message.kind === 'image');
+            const menuOpen = menuFor === message.id;
             return (
-              <motion.div
-                key={message.id}
-                initial={{ opacity: 0, y: 12, scale: 0.96 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                transition={{ type: 'spring', stiffness: 380, damping: 26 }}
-                className={`flex ${mine ? 'justify-end' : 'justify-start'}`}
-              >
-                <div
-                  className="group relative max-w-[85%] rounded-2xl px-4 py-2.5 shadow-lg"
-                  style={{
-                    background: mine
-                      ? 'linear-gradient(135deg, rgba(255,77,103,0.85), rgba(255,92,240,0.65))'
-                      : 'rgba(255,255,255,0.11)',
-                    border: '1px solid rgba(255,255,255,0.18)',
-                  }}
+              <div key={message.id}>
+                {dayStart && (
+                  <div className="my-3 flex items-center gap-3">
+                    <span className="h-px flex-1 bg-white/10" />
+                    <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[10px] uppercase tracking-wider text-white/50">
+                      {dayLabel(message.createdAt)}
+                    </span>
+                    <span className="h-px flex-1 bg-white/10" />
+                  </div>
+                )}
+
+                <motion.div
+                  initial={{ opacity: 0, y: 10, scale: 0.97 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  transition={{ type: 'spring', stiffness: 420, damping: 30 }}
+                  className={`group relative flex items-end gap-2 ${mine ? 'flex-row-reverse' : 'flex-row'} ${
+                    groupStart ? 'mt-2.5' : 'mt-0.5'
+                  }`}
                 >
                   {!mine && (
-                    <span className="block text-[10px] font-semibold uppercase tracking-wider text-white/60">
-                      {message.senderName}
-                    </span>
+                    <div className="w-6 shrink-0 self-end">
+                      {groupEnd && (
+                        <div
+                          className="grid h-6 w-6 place-items-center rounded-full text-[10px] font-bold text-white"
+                          style={{ background: partner?.accent ?? '#7B2CBF' }}
+                          aria-hidden
+                        >
+                          {message.senderName.slice(0, 1).toUpperCase()}
+                        </div>
+                      )}
+                    </div>
                   )}
-                  <span className="whitespace-pre-wrap break-words text-sm leading-relaxed">{message.text}</span>
-                  <div className="mt-1 flex items-center justify-end gap-1.5">
-                    <span className="text-[10px] text-white/50">
-                      {formatTime(message.createdAt)}
-                    </span>
-                    {moodIcon && <span className="rounded-full bg-black/20 px-1.5 text-[10px]" title="Avatar mood">{moodIcon}</span>}
-                    {Object.entries(message.reactions ?? {}).map(([emoji, count]) => (
-                      <span key={emoji} className="rounded-full bg-black/20 px-1.5 text-[10px]">
-                        {emoji} {count}
-                      </span>
-                    ))}
-                    <button
-                      onClick={() => onReact(message.id, '❤️')}
-                      className="opacity-0 transition group-hover:opacity-100"
-                      aria-label="React with heart"
+
+                  <div className={`relative max-w-[82%] sm:max-w-[78%] ${mine ? 'items-end' : 'items-start'}`}>
+                    {groupStart && !mine && (
+                      <p className="mb-0.5 pl-1 text-[10px] font-semibold uppercase tracking-wider text-white/45">
+                        {message.senderName}
+                      </p>
+                    )}
+
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      onDoubleClick={() => react(message.id, '❤️')}
+                      onClick={() => onBubbleTap(message)}
+                      onTouchStart={() => startLongPress(message)}
+                      onTouchEnd={cancelLongPress}
+                      onTouchMove={cancelLongPress}
+                      onContextMenu={(event) => {
+                        event.preventDefault();
+                        setMenuFor(message.id);
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') setMenuFor(message.id);
+                      }}
+                      className={`relative cursor-pointer select-text px-3.5 py-2 text-sm leading-relaxed shadow-lg transition ${
+                        mine
+                          ? 'rounded-[20px] text-white'
+                          : 'rounded-[20px] border border-white/10 bg-white/[0.09] text-white/95'
+                      } ${groupStart ? (mine ? 'rounded-tr-md' : 'rounded-tl-md') : ''} ${
+                        groupEnd ? (mine ? 'rounded-br-md' : 'rounded-bl-md') : ''
+                      } ${deleted ? 'italic opacity-70' : ''}`}
+                      style={
+                        mine
+                          ? {
+                              background: deleted
+                                ? 'rgba(255,255,255,0.08)'
+                                : 'linear-gradient(135deg, rgba(255,77,103,0.92), rgba(255,92,240,0.8))',
+                            }
+                          : undefined
+                      }
                     >
-                      ♡
+                      {quoted && (
+                        <div className="mb-1.5 rounded-xl border-l-2 border-white/50 bg-black/20 px-2 py-1 text-[11px]">
+                          <p className="font-semibold text-white/80">{quoted.senderName}</p>
+                          <p className="truncate text-white/60">
+                            {quoted.deletedAt
+                              ? 'message deleted'
+                              : quoted.kind === 'sticker'
+                                ? '✨ sticker'
+                                : quoted.kind === 'gif' || quoted.kind === 'image'
+                                  ? '📷 media'
+                                  : quoted.text}
+                          </p>
+                        </div>
+                      )}
+
+                      {deleted ? (
+                        <span className="text-xs text-white/55">🚫 message deleted</span>
+                      ) : showImage ? (
+                        <a href={message.text} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={message.text}
+                            alt={message.kind === 'gif' ? 'GIF' : 'Photo'}
+                            loading="lazy"
+                            className="max-h-64 w-auto max-w-full rounded-xl object-contain"
+                          />
+                        </a>
+                      ) : sticker ? (
+                        <span className="flex flex-col items-center gap-0.5 py-1" title={sticker.label}>
+                          <span className="text-5xl leading-none drop-shadow-[0_6px_16px_rgba(255,92,240,0.35)]">
+                            {sticker.emoji}
+                          </span>
+                        </span>
+                      ) : message.kind === 'system' ? (
+                        <span className="text-xs uppercase tracking-wide text-white/55">{message.text}</span>
+                      ) : (
+                        <span className="whitespace-pre-wrap break-words">
+                          {linkify(message.text).map((part, index) =>
+                            typeof part === 'string' ? (
+                              <span key={index}>{part}</span>
+                            ) : (
+                              <a
+                                key={index}
+                                href={part.href}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="underline decoration-white/40 underline-offset-2 hover:decoration-white"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                {part.href}
+                              </a>
+                            ),
+                          )}
+                        </span>
+                      )}
+
+                      <div className={`mt-1 flex items-center gap-1.5 ${mine ? 'justify-end' : 'justify-start'}`}>
+                        <span className="text-[10px] text-white/45">{formatTime(message.createdAt)}</span>
+                        {mine && (
+                          <span className="text-[10px] text-white/55" title={partner?.online ? 'They are online' : 'Sent'}>
+                            {partner?.online ? '✓✓' : '✓'}
+                          </span>
+                        )}
+                      </div>
+
+                      <AnimatePresence>
+                        {burst?.id === message.id && (
+                          <motion.span
+                            key={burst.key}
+                            initial={{ opacity: 1, scale: 0.4, y: 0 }}
+                            animate={{ opacity: 0, scale: 1.8, y: -46 }}
+                            exit={{ opacity: 0 }}
+                            transition={{ duration: 0.85 }}
+                            className="pointer-events-none absolute -top-3 left-1/2 -translate-x-1/2 text-2xl"
+                          >
+                            ❤️
+                          </motion.span>
+                        )}
+                      </AnimatePresence>
+                    </div>
+
+                    {/* reaction chips */}
+                    {Object.keys(message.reactions ?? {}).length > 0 && (
+                      <div className={`-mt-1 flex flex-wrap gap-1 px-1 ${mine ? 'justify-end' : 'justify-start'}`}>
+                        {Object.entries(message.reactions).map(([emoji, count]) => (
+                          <button
+                            key={emoji}
+                            type="button"
+                            onClick={() => react(message.id, emoji)}
+                            className="rounded-full border border-white/15 bg-[#22152f] px-1.5 py-0.5 text-[11px] shadow transition hover:scale-110"
+                            title={`React ${emoji}`}
+                          >
+                            {emoji} {count}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* hover / long-press actions */}
+                    <button
+                      type="button"
+                      aria-label="Message actions"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        setMenuFor((value) => (value === message.id ? null : message.id));
+                      }}
+                      className={`absolute top-1/2 -translate-y-1/2 rounded-full bg-black/30 px-1.5 py-0.5 text-xs text-white/70 opacity-0 transition group-hover:opacity-100 focus:opacity-100 ${
+                        mine ? '-left-8' : '-right-8'
+                      }`}
+                    >
+                      ⋯
                     </button>
                   </div>
-                </div>
-              </motion.div>
+                </motion.div>
+
+                <AnimatePresence>
+                  {menuOpen && (
+                    <motion.div
+                      initial={{ opacity: 0, y: 6, scale: 0.96 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: 4, scale: 0.97 }}
+                      transition={{ duration: 0.14 }}
+                      className={`relative z-10 mb-1 flex flex-wrap items-center gap-1 rounded-2xl border border-white/15 bg-[#1d1229] p-1.5 shadow-2xl ${
+                        mine ? 'ml-auto mr-8 w-fit' : 'ml-8 w-fit'
+                      }`}
+                      onClick={(event) => event.stopPropagation()}
+                    >
+                      {QUICK_REACTIONS.map((emoji) => (
+                        <button
+                          key={emoji}
+                          type="button"
+                          onClick={() => react(message.id, emoji)}
+                          className="grid h-8 w-8 place-items-center rounded-full text-lg transition hover:scale-125 hover:bg-white/10"
+                          aria-label={`React ${emoji}`}
+                        >
+                          {emoji}
+                        </button>
+                      ))}
+                      <span className="mx-0.5 h-5 w-px bg-white/15" />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReplyTo(message);
+                          setMenuFor(null);
+                          inputRef.current?.focus();
+                        }}
+                        className="rounded-full px-2 py-1 text-xs text-white/75 transition hover:bg-white/10"
+                      >
+                        Reply
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(message.text).catch(() => undefined);
+                          setMenuFor(null);
+                        }}
+                        className="rounded-full px-2 py-1 text-xs text-white/75 transition hover:bg-white/10"
+                      >
+                        Copy
+                      </button>
+                      {mine && !deleted && onDelete && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onDelete(message.id);
+                            setMenuFor(null);
+                          }}
+                          className="rounded-full px-2 py-1 text-xs text-[#FF8FAB] transition hover:bg-white/10"
+                        >
+                          Delete
+                        </button>
+                      )}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
             );
           })}
         </AnimatePresence>
-        {typing && (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-xs text-white/50">
-            they're typing… <span className="animate-pulse">●●●</span>
-          </motion.div>
-        )}
+
+        <AnimatePresence>
+          {typing && (
+            <motion.div
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
+              className="mt-2 flex items-center gap-2 pl-8"
+            >
+              <div className="flex items-center gap-1 rounded-full border border-white/10 bg-white/[0.08] px-3 py-2">
+                {[0, 1, 2].map((dot) => (
+                  <motion.span
+                    key={dot}
+                    className="h-1.5 w-1.5 rounded-full bg-white/60"
+                    animate={{ y: [0, -3, 0], opacity: [0.4, 1, 0.4] }}
+                    transition={{ duration: 0.9, repeat: Infinity, delay: dot * 0.15 }}
+                  />
+                ))}
+              </div>
+              <span className="text-[10px] text-white/40">{partnerName} is typing…</span>
+            </motion.div>
+          )}
+        </AnimatePresence>
         <div ref={endRef} />
       </div>
 
-      <div className="border-t border-white/10 p-3">
+      {/* jump to latest */}
+      <AnimatePresence>
+        {(!atBottom || newCount > 0) && (
+          <motion.button
+            type="button"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 8 }}
+            onClick={() => {
+              endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+              setAtBottom(true);
+              setNewCount(0);
+            }}
+            className="absolute bottom-[168px] left-1/2 z-10 -translate-x-1/2 rounded-full border border-white/20 bg-[#241534]/95 px-3 py-1.5 text-[11px] font-medium text-white shadow-xl backdrop-blur"
+          >
+            {newCount > 0 ? `${newCount} new message${newCount > 1 ? 's' : ''}` : 'Latest'} ↓
+          </motion.button>
+        )}
+      </AnimatePresence>
+
+      {/* ------------------------------------------------------- picker sheet */}
+      <AnimatePresence initial={false}>
+        {picker && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 236, opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            className="overflow-hidden border-t border-white/10 bg-[#170d26]"
+          >
+            <div className="flex items-center gap-1 px-3 pt-2">
+              {(
+                [
+                  ['emoji', '😊', 'Emoji'],
+                  ['stickers', '✨', 'Stickers'],
+                  ['gifs', '🎞️', 'GIFs'],
+                ] as const
+              ).map(([tab, icon, label]) => (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => setPicker(tab)}
+                  className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
+                    picker === tab ? 'bg-white/20 text-white' : 'text-white/55 hover:bg-white/10'
+                  }`}
+                >
+                  {icon} {label}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => setPicker(null)}
+                className="ml-auto grid h-7 w-7 place-items-center rounded-full text-white/60 transition hover:bg-white/10"
+                aria-label="Close picker"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="flex h-[196px] flex-col">
+              {picker === 'emoji' && <EmojiPicker onPick={(emoji) => insertAtCursor(emoji)} />}
+              {picker === 'stickers' && (
+                <StickerPicker
+                  onPick={(sticker) => {
+                    sendPayload(sticker, 'sticker');
+                    setPicker(null);
+                  }}
+                />
+              )}
+              {picker === 'gifs' && (
+                <GifPicker
+                  onPick={(url) => {
+                    sendPayload(url, 'gif');
+                    setPicker(null);
+                  }}
+                />
+              )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* ---------------------------------------------------------- composer */}
+      <div
+        className="border-t border-white/10 p-2.5 sm:p-3"
+        style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
+      >
+        <AnimatePresence>
+          {replyTo && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              className="mb-2 flex items-center gap-2 overflow-hidden rounded-xl border-l-2 border-[#FF5CF0] bg-white/[0.07] px-3 py-1.5 text-xs"
+            >
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold text-white/80">Replying to {replyTo.senderName}</p>
+                <p className="truncate text-white/50">{replyTo.text || 'media'}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReplyTo(null)}
+                className="grid h-6 w-6 place-items-center rounded-full text-white/60 hover:bg-white/10"
+                aria-label="Cancel reply"
+              >
+                ✕
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {chatError && <p className="mb-2 text-xs text-[#FF8FAB]">{chatError}</p>}
+
         <div className="flex items-end gap-2">
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/*"
+            hidden
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file) void uploadPhoto(file);
+            }}
+          />
+          <button
+            type="button"
+            onClick={() => fileRef.current?.click()}
+            disabled={uploading}
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/10 bg-white/[0.06] text-base transition hover:bg-white/15 disabled:opacity-40"
+            aria-label="Send a photo"
+            title="Send a photo"
+          >
+            {uploading ? '⏳' : '📷'}
+          </button>
           <textarea
             ref={inputRef}
             rows={1}
-            className="input max-h-28 min-h-[46px] flex-1 resize-none"
+            className="input max-h-[132px] min-h-[40px] flex-1 resize-none !rounded-[22px] !py-2.5 text-sm"
             style={{ fontFamily: fonts.body }}
             value={draft}
-            onChange={(e) => handleChange(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault();
-                send();
+            onChange={(event) => handleChange(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.shiftKey && !isTouch) {
+                event.preventDefault();
+                sendPayload(draft, 'text');
               }
             }}
-            onBlur={() => {
-              onTyping(false);
-              typingSent.current = false;
-            }}
-            placeholder="Say something sweet…"
+            onBlur={stopTyping}
+            placeholder={replyTo ? `Reply to ${replyTo.senderName}…` : `Message ${partnerName}…`}
+            maxLength={2000}
           />
-          <button
-            onClick={send}
-            className="flex h-[46px] w-[46px] items-center justify-center rounded-2xl text-xl text-white shadow-lg transition hover:scale-105"
-            style={{ background: 'linear-gradient(135deg, #FF4D67, #FF5CF0)' }}
-            aria-label="Send message"
-          >
-            ↑
-          </button>
+          {draft.trim() ? (
+            <button
+              type="button"
+              onClick={() => sendPayload(draft, 'text')}
+              className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-lg text-white shadow-lg transition hover:scale-105 active:scale-95"
+              style={{ background: 'linear-gradient(135deg, #FF4D67, #FF5CF0)' }}
+              aria-label="Send message"
+            >
+              ➤
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setPicker((value) => (value ? null : 'emoji'))}
+              className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/10 bg-white/[0.06] text-base transition hover:bg-white/15"
+              aria-label="Open picker"
+            >
+              ✨
+            </button>
+          )}
         </div>
-        <p className="mt-2 text-center text-[10px] text-white/35">
-          your character wiggles while you type · hearts pop when you send ❤️
+        <p className="mt-1.5 hidden text-center text-[10px] text-white/30 sm:block">
+          Enter sends · Shift+Enter adds a line · double-tap a message to love it
         </p>
-        <div className="mt-2 flex gap-1 flex-wrap items-center">
-          <span className="text-[9px] uppercase tracking-wider text-white/30 mr-0.5">mood check-in</span>
-          {[
-            ['😊', 'happy'], ['🥰', 'in love'], ['😴', 'sleepy'], ['🥺', 'need a hug'], ['😢', 'sad today'], ['😤', 'grumpy'],
-          ].map(([emoji, label]) => (
-            <button
-              key={emoji}
-              type="button"
-              title={`Mood: ${label}`}
-              aria-label={`Mood check-in ${label}`}
-              onClick={() => {
-                onSend(`${emoji} mood check-in: ${label}`, 'text');
-                const emote = moodToEmote(classifyMood(label));
-                if (emote && onEmote) onEmote(emote);
-                else onAction('HEART_EMOJI');
-              }}
-              className="grid h-8 w-8 place-items-center rounded-full bg-white/10 text-lg transition hover:scale-110 hover:bg-white/20"
-            >
-              {emoji}
-            </button>
-          ))}
-        </div>
-        <div className="mt-2 flex gap-1 flex-wrap items-center">
-          <span className="text-[9px] uppercase tracking-wider text-white/30 mr-0.5">say it for me</span>
-          {[
-            ['miss you 💌', 'kiss'],
-            ['proud of you 🤍', 'blush'],
-            ['come here 🤗', 'hug'],
-            ['thinking of you 🌙', 'love'],
-            ['you look cute today 🥺', 'blush'],
-          ].map(([phrase, emote]) => (
-            <button
-              key={phrase}
-              type="button"
-              onClick={() => {
-                onSend(phrase, 'text');
-                if (onEmote) onEmote(emote as EmoteType);
-                else onAction('HEART_EMOJI');
-              }}
-              className="rounded-full bg-white/10 px-2 py-1 text-[10px] text-white/70 transition hover:bg-white/20 hover:text-white"
-            >
-              {phrase}
-            </button>
-          ))}
-        </div>
-        <div className="mt-1.5 flex gap-1 flex-wrap">
-          {['loving','cute','caring','flirty','bold','shy','laugh'].map((m) => (
-            <span key={m} className="rounded-full bg-white/10 px-2 py-1 text-[9px] capitalize text-white/50 hover:bg-white/20 transition" title={m}>{m}</span>
-          ))}
-        </div>
       </div>
     </div>
   );

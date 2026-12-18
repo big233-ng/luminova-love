@@ -14,6 +14,8 @@ export const maxDuration = 300;
 const ALLOWED_EXT = new Set([
   'mp4', 'm4v', 'webm', 'mov', 'mkv', 'avi', 'mpg', 'mpeg', 'ts', 'wmv', 'flv', '3gp', 'ogv', 'ogg',
   'mp3', 'm4a', 'wav', 'flac', 'aac', 'opus',
+  // Chat media (photo / GIF messages).
+  'jpg', 'jpeg', 'png', 'webp', 'gif',
 ]);
 
 const MAX_BYTES = 4 * 1024 * 1024 * 1024; // 4 GB
@@ -40,6 +42,12 @@ function extFor(file: File): string {
   const fromName = file.name.includes('.') ? file.name.split('.').pop()?.toLowerCase() ?? '' : '';
   if (ALLOWED_EXT.has(fromName)) return fromName;
   const type = (file.type || '').toLowerCase();
+  if (type.startsWith('image/')) {
+    if (type.includes('png')) return 'png';
+    if (type.includes('webp')) return 'webp';
+    if (type.includes('gif')) return 'gif';
+    return 'jpg';
+  }
   if (type.startsWith('audio/')) {
     if (type.includes('mpeg')) return 'mp3';
     if (type.includes('mp4') || type.includes('m4a')) return 'm4a';

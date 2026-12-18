@@ -18,6 +18,8 @@ export const Events = {
   // chat
   CHAT_SEND: 'chat:send',
   CHAT_NEW: 'chat:new',
+  CHAT_DELETE: 'chat:delete',
+  CHAT_DELETED: 'chat:deleted',
   CHAT_REACTION_UPDATE: 'chat:reaction:update',
   CHAT_TYPING: 'chat:typing',
 
