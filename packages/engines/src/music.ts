@@ -6,6 +6,7 @@ export interface ParsedMusicUrl {
   kind: MusicProvider;
   url: string;
   youtubeVideoId?: string;
+  youtubePlaylistId?: string;
 }
 
 const YOUTUBE_HOSTS = new Set([
@@ -31,6 +32,12 @@ export function parseMusicUrl(input: string): ParsedMusicUrl | null {
     const host = url.hostname.toLowerCase();
     if (YOUTUBE_HOSTS.has(host)) {
       const segments = url.pathname.split('/').filter(Boolean);
+      const playlistId = url.searchParams.get('list');
+      const validPlaylist = playlistId && /^[\w-]{10,}$/.test(playlistId) ? playlistId : undefined;
+      // YouTube Music playlist links (/playlist?list=…) have no video id.
+      if (url.pathname === '/playlist') {
+        return validPlaylist ? { kind: 'youtube', url: url.href, youtubePlaylistId: validPlaylist } : null;
+      }
       const videoId = host === 'youtu.be'
         ? segments[0]
         : url.pathname === '/watch'
@@ -40,7 +47,12 @@ export function parseMusicUrl(input: string): ParsedMusicUrl | null {
             : null;
 
       if (!videoId || !/^[\w-]{11}$/.test(videoId)) return null;
-      return { kind: 'youtube', url: url.href, youtubeVideoId: videoId };
+      return {
+        kind: 'youtube',
+        url: url.href,
+        youtubeVideoId: videoId,
+        ...(validPlaylist ? { youtubePlaylistId: validPlaylist } : {}),
+      };
     }
 
     if (host === 'open.spotify.com') {

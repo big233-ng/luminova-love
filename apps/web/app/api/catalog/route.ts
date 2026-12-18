@@ -114,7 +114,21 @@ function summarise(value: string | string[] | undefined, max = 320): string {
   return `${cut.slice(0, lastSpace > 0 ? lastSpace : max)}…`;
 }
 
-function archiveQuery(term: string, lane = ''): string {
+function archiveQuery(term: string, lane = '', kind: 'movie' | 'anime' = 'movie'): string {
+  const cleanTerm = (value: string) =>
+    value
+      .replace(/[^\p{L}\p{N}\s'-]/gu, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 80);
+  if (kind === 'anime') {
+    // Open anime films/episodes on the archive (public-domain or CC uploads).
+    const clean = cleanTerm(term);
+    return (
+      'mediatype:movies AND format:(MPEG4 OR "h.264") AND (subject:anime OR title:anime)' +
+      (clean ? ` AND (${clean})` : '')
+    );
+  }
   const base = 'collection:feature_films AND mediatype:movies AND format:(MPEG4 OR "h.264")';
   const laneTerms: Record<string, string> = {
     romance: 'romance OR romantic OR love OR wedding',
@@ -125,11 +139,7 @@ function archiveQuery(term: string, lane = ''): string {
     open: 'romance OR drama OR comedy',
     latest: 'romance OR love OR drama OR comedy',
   };
-  const clean = term
-    .replace(/[^\p{L}\p{N}\s'-]/gu, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 80);
+  const clean = cleanTerm(term);
   // Latest / Hollywood describe *recent* cinema. Without a year bound the
   // open catalogue (mostly public-domain classics) floods those lanes, so ask
   // the archive for modern uploads only.
@@ -142,7 +152,7 @@ function archiveQuery(term: string, lane = ''): string {
 
 /** Keep the shared screen date-night safe. */
 const ADULT_TERMS =
-  /\b(sex|sexy|nude|naked|nudist|nudity|erotic|erotica|porn|porno|xxx|stripper|striptease|prostitut|brothel|orgy|nymphomania|incest|fetish|molest\w*|nazi|holocaust|concentration camp|snuff|gore)\b/i;
+  /\b(sex|sexy|nude|naked|nudist|nudity|erotic|erotica|porn|porno|xxx|stripper|striptease|prostitut|brothel|orgy|nymphomania|incest|fetish|hentai|ecchi|rule ?34|molest\w*|nazi|holocaust|concentration camp|snuff|gore)\b/i;
 
 function familyFriendly(...fields: Array<string | null | undefined>): boolean {
   return !ADULT_TERMS.test(fields.filter(Boolean).join(' '));
@@ -157,8 +167,8 @@ function dedupeKey(title: string): string {
     .trim();
 }
 
-async function searchArchive(term: string, lane = ''): Promise<CatalogItem[]> {
-  const query = archiveQuery(term, lane);
+async function searchArchive(term: string, lane = '', kind: 'movie' | 'anime' = 'movie'): Promise<CatalogItem[]> {
+  const query = archiveQuery(term, lane, kind);
   const url =
     'https://archive.org/advancedsearch.php?q=' +
     encodeURIComponent(query) +
@@ -176,7 +186,7 @@ async function searchArchive(term: string, lane = ''): Promise<CatalogItem[]> {
       return {
         id: `archive:${doc.identifier}`,
         source: 'archive',
-        kind: 'movie',
+        kind,
         title,
         year: Number.isFinite(year) ? year : null,
         poster: `https://archive.org/services/img/${encodeURIComponent(doc.identifier)}`,
@@ -197,17 +207,23 @@ async function searchArchive(term: string, lane = ''): Promise<CatalogItem[]> {
         trailerOnly: false,
       };
     })
-    // Compilations, serials and reels are not a single feature film.
-    .filter(
-      (item) =>
-        !/collection|festival|compilation|box ?set|episodes?|shorts?|cartoons?|volumes?|serials?|newsreel/i.test(
-          item.title,
-        ),
+    // Compilations, serials and reels are not a single feature film. Anime
+    // uploads are often series episodes, so only drop true junk there.
+    .filter((item) =>
+      kind === 'anime'
+        ? !/collection|festival|compilation|box ?set|volumes?|serials?|newsreel|trailer|clip|vtuber|fyp|amv|meme|reaction|review|opening|ending|\bost\b|soundtrack|shorts?|abridged|\blist\b|index|nsfw|slideshow/i.test(
+            item.title,
+          )
+        : !/collection|festival|compilation|box ?set|episodes?|shorts?|cartoons?|volumes?|serials?|newsreel/i.test(
+            item.title,
+          ),
     )
     // A plausible release year keeps the grid curated to real features.
-    .filter(
-      (item) =>
-        item.year !== null && item.year >= 1900 && item.year <= new Date().getFullYear() + 1,
+    // Archive anime uploads frequently omit the year, so keep those too.
+    .filter((item) =>
+      kind === 'anime'
+        ? item.year === null || (item.year >= 1900 && item.year <= new Date().getFullYear() + 1)
+        : item.year !== null && item.year >= 1900 && item.year <= new Date().getFullYear() + 1,
     )
     .filter((item) => familyFriendly(item.title, item.overview))
     // One card per film, even when the archive has several uploads of it.
@@ -919,15 +935,30 @@ async function loadCatalogItems(kind: CatalogKind, lane: string, query: string):
   // an anime/movie that is not trailer-only.
   const isWatchable = (item: CatalogItem) => Boolean(item.playUrl) || !item.trailerOnly;
   if (kind === 'anime') {
+    // Real, full-length anime on the archive (public-domain / CC uploads) so
+    // the anime room is not trailer-only. Merged after the AniList metadata.
+    const openAnime = searchArchive(query || lane, lane, 'anime')
+      .then((items) => items.filter((item) => Boolean(item.archiveId)))
+      .catch(() => [] as CatalogItem[]);
     try {
       const items = await searchAniList(query, lane);
       const playable = query.trim() ? items : items.filter(isWatchable);
-      if (playable.length) return { items: playable, source: 'anilist' };
+      const open = (await openAnime).slice(0, 6);
+      if (playable.length || open.length) {
+        return {
+          items: dedupeItems([...playable, ...open]),
+          source: open.length && playable.length ? 'mixed' : open.length ? 'archive' : 'anilist',
+        };
+      }
     } catch (error) {
       console.error('[catalog] AniList unavailable, falling back to Kitsu', error);
     }
     const kitsu = await searchKitsu(query);
-    return { items: query.trim() ? kitsu : kitsu.filter(isWatchable), source: 'kitsu' };
+    const open = await openAnime;
+    return {
+      items: dedupeItems([...(query.trim() ? kitsu : kitsu.filter(isWatchable)), ...open]),
+      source: open.length ? 'mixed' : 'kitsu',
+    };
   }
 
   if (lane === 'kdrama' || lane === 'cdrama') {

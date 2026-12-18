@@ -38,7 +38,7 @@ interface YouTubeApi {
   Player: new (
     element: HTMLElement,
     options: {
-      videoId: string;
+      videoId?: string;
       playerVars: Record<string, string | number>;
       events: {
         onReady: (event: YouTubeEvent) => void;
@@ -96,11 +96,13 @@ function loadYouTubeApi(): Promise<YouTubeApi> {
 
 function YouTubePlayerView({
   videoId,
+  playlistId,
   onReady,
   onStateChange,
   onError,
 }: {
-  videoId: string;
+  videoId?: string;
+  playlistId?: string;
   onReady: (player: YouTubePlayer) => void;
   onStateChange: (player: YouTubePlayer, state: number) => void;
   onError: (code: number) => void;
@@ -120,8 +122,14 @@ function YouTubePlayerView({
       .then((api) => {
         if (disposed || !containerRef.current) return;
         player = new api.Player(containerRef.current, {
-          videoId,
-          playerVars: { playsinline: 1, controls: 1, rel: 0, origin: window.location.origin },
+          ...(videoId ? { videoId } : {}),
+          playerVars: {
+            playsinline: 1,
+            controls: 1,
+            rel: 0,
+            origin: window.location.origin,
+            ...(playlistId ? { listType: 'playlist', list: playlistId } : {}),
+          },
           events: {
             onReady: (event) => {
               if (!disposed) callbacksRef.current.onReady(event.target);
@@ -146,7 +154,7 @@ function YouTubePlayerView({
       disposed = true;
       player?.destroy();
     };
-  }, [videoId]);
+  }, [videoId, playlistId]);
 
   return <div ref={containerRef} className="h-full w-full rounded-2xl" />;
 }
@@ -619,10 +627,11 @@ export function MusicPanel({
             allow="autoplay"
             title="SoundCloud shared music"
           />
-        ) : parsedTrack?.youtubeVideoId ? (
+        ) : parsedTrack && (parsedTrack.youtubeVideoId || parsedTrack.youtubePlaylistId) ? (
           <YouTubePlayerView
-            key={parsedTrack.youtubeVideoId}
+            key={parsedTrack.youtubeVideoId ?? parsedTrack.youtubePlaylistId}
             videoId={parsedTrack.youtubeVideoId}
+            playlistId={parsedTrack.youtubePlaylistId}
             onReady={handleYouTubeReady}
             onStateChange={handleYouTubeStateChange}
             onError={handleYouTubeError}
@@ -772,12 +781,37 @@ export function MusicPanel({
           />
           <button className="btn-primary" onClick={load}>Play together</button>
         </div>
+        {url.trim() && (
+          <p className="mt-2 text-xs text-white/50">
+            {(() => {
+              const parsed = parseMusicUrl(url.trim());
+              if (!parsed) {
+                return 'Not a playable link yet — use a YouTube/YouTube Music video or playlist, Spotify track/album/playlist, SoundCloud track, or a direct audio file.';
+              }
+              const label =
+                parsed.kind === 'youtube'
+                  ? parsed.youtubePlaylistId && !parsed.youtubeVideoId
+                    ? 'YouTube Music playlist'
+                    : parsed.youtubePlaylistId
+                      ? 'YouTube video (continues the playlist)'
+                      : 'YouTube video'
+                  : parsed.kind === 'spotify'
+                    ? 'Spotify embed'
+                    : parsed.kind === 'soundcloud'
+                      ? 'SoundCloud track'
+                      : 'Direct audio file';
+              return `▶ ${label} · plays together in the shared player`;
+            })()}
+          </p>
+        )}
         {error && <p className="mt-2 text-sm text-[#FF8FAB]" role="alert">{error}</p>}
         {visualizerError && (
           <p className="mt-2 text-xs text-white/45" role="status">{visualizerError}</p>
         )}
         <p className="mt-2 text-xs text-white/40">
-          Playback uses official provider embeds. Account libraries, provider restrictions, ads, and unavailable tracks remain controlled by each music service.
+          Full songs play in-app from YouTube / YouTube Music (video or playlist links), SoundCloud,
+          Spotify embeds and direct audio files. Signing in to Spotify or YouTube (account linking)
+          needs OAuth app keys on the server; until then, paste the track or playlist link here.
         </p>
       </div>
     </div>
