@@ -215,3 +215,34 @@ html[data-touch='1'] .scroll-thin::-webkit-scrollbar {
   overflow-wrap: anywhere;
   word-break: break-word;
 }
+
+/* Momentum scrolling inside the WebView. */
+.scroll-thin {
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Small phones: tighten page gutters so content uses the full width. */
+html[data-screen='xs'] main {
+  padding-left: 12px;
+  padding-right: 12px;
+}
+
+/* Activity tabs: emoji-only chips on tiny screens so more tabs fit. */
+html[data-screen='xs'] .activity-label {
+  display: none;
+}
+
+/* Chat drawer: respect the status bar at the top. */
+.chat-viewport {
+  padding-top: var(--safe-top);
+}
+
+/* Landscape phones: the player and chat must not overflow the short height. */
+html[data-orientation='landscape'][data-screen='xs'] .chat-drawer-body {
+  max-height: calc(100dvh - 8px);
+}
+
+/* Range sliders and selects keep a thumb-friendly size everywhere. */
+input[type='range'] {
+  min-height: 28px;
+}

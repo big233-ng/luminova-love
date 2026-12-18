@@ -875,7 +875,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
   );
 
   return (
-    <main className="relative mx-auto max-w-[1500px] px-4 py-5 sm:px-7">
+    <main className="relative mx-auto max-w-[1500px] px-3 py-4 sm:px-7 sm:py-5">
       <div className="pointer-events-none fixed inset-0 overflow-hidden">
         <motion.div
           className="absolute -left-24 -top-32 h-[420px] w-[420px] rounded-full bg-[#FF5CF0]/20 blur-3xl"
@@ -1182,7 +1182,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
             height: 'var(--luminova-viewport-height, 100dvh)',
           }}
         >
-          <div className="min-h-0 flex-1">{renderChat('drawer')}</div>
+          <div className="chat-viewport min-h-0 flex-1">{renderChat('drawer')}</div>
         </div>
       )}
     </main>

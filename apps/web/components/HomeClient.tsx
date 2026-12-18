@@ -277,7 +277,7 @@ export default function HomeClient() {
   }, [busy, mode, create, join]);
 
   return (
-    <main className="relative min-h-screen overflow-hidden px-5 py-10 sm:px-10">
+    <main className="relative min-h-screen overflow-hidden px-4 py-8 sm:px-10 sm:py-10">
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
         {Array.from({ length: 14 }).map((_, i) => (
           <motion.span
@@ -390,7 +390,7 @@ export default function HomeClient() {
               )}
             </div>
             <h1
-              className="mt-6 text-5xl font-bold leading-tight sm:text-6xl"
+              className="mt-6 text-[clamp(2.1rem,9vw,3.75rem)] font-bold leading-[1.08]"
               style={{ fontFamily: "'Poppins', sans-serif" }}
             >
               Closer,{' '}
@@ -398,7 +398,7 @@ export default function HomeClient() {
                 together.
               </span>
             </h1>
-            <p className="mt-4 max-w-lg text-lg text-white/70">
+            <p className="mt-4 max-w-lg text-base text-white/70 sm:text-lg">
               A shared room for the two of you. Watch real movies together, chat, play, and let your
               little characters mirror everything you do — even from thousands of miles apart.
             </p>

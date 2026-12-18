@@ -51,7 +51,7 @@ export function ActivityBar({
             aria-controls="activity-panel"
           >
             <span className="text-lg" aria-hidden="true">{item.emoji}</span>
-            {item.label}
+            <span className="activity-label">{item.label}</span>
           </motion.button>
         );
       })}

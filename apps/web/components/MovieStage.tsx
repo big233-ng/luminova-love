@@ -1440,7 +1440,7 @@ export function MovieStage({
                 </div>
               )}
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <ControlButton label={playing ? 'Pause' : 'Play'} onClick={togglePlay}>
                   <span className="text-base">{playing ? '⏸' : '▶'}</span>
                 </ControlButton>
@@ -1458,7 +1458,7 @@ export function MovieStage({
                   )}
                 </span>
 
-                <div className="ml-auto flex items-center gap-1.5">
+                <div className="ml-auto flex flex-wrap items-center gap-1.5">
                   <select
                     value={rate}
                     onChange={(event) => setRate(Number(event.target.value))}
