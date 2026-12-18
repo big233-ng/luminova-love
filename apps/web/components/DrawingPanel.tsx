@@ -20,6 +20,7 @@ export function DrawingPanel({
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const drawingRef = useRef(false);
+  const pointerRef = useRef<number | null>(null);
   const pointsRef = useRef<DrawingPoint[]>([]);
   const [color, setColor] = useState(colors[0]);
   const [width, setWidth] = useState(4);
@@ -55,7 +56,18 @@ export function DrawingPanel({
   useEffect(() => {
     render();
     window.addEventListener('resize', render);
-    return () => window.removeEventListener('resize', render);
+    // The panel also changes size without a window resize (tabs, chat drawer,
+    // rotation on split-screen) - redraw whenever the canvas box changes so the
+    // bitmap never stretches into a blurry drawing.
+    const observer =
+      typeof ResizeObserver !== 'undefined' && canvasRef.current
+        ? new ResizeObserver(() => render())
+        : null;
+    if (observer && canvasRef.current) observer.observe(canvasRef.current);
+    return () => {
+      window.removeEventListener('resize', render);
+      observer?.disconnect();
+    };
   }, [render]);
 
   const pointFromEvent = useCallback((event: React.PointerEvent<HTMLCanvasElement>): DrawingPoint => {
@@ -67,6 +79,9 @@ export function DrawingPanel({
   }, []);
 
   const start = useCallback((event: React.PointerEvent<HTMLCanvasElement>) => {
+    // One pen at a time: a second finger would mix two stroke paths.
+    if (pointerRef.current !== null) return;
+    pointerRef.current = event.pointerId;
     try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* synthetic or already-released pointer */ }
     drawingRef.current = true;
     pointsRef.current = [pointFromEvent(event)];
@@ -74,7 +89,7 @@ export function DrawingPanel({
   }, [onAction, pointFromEvent]);
 
   const move = useCallback((event: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!drawingRef.current) return;
+    if (!drawingRef.current || event.pointerId !== pointerRef.current) return;
     const point = pointFromEvent(event);
     pointsRef.current.push(point);
     const canvas = canvasRef.current;
@@ -93,8 +108,9 @@ export function DrawingPanel({
   }, [color, pointFromEvent, width]);
 
   const finish = useCallback((event: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!drawingRef.current) return;
+    if (!drawingRef.current || event.pointerId !== pointerRef.current) return;
     drawingRef.current = false;
+    pointerRef.current = null;
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
@@ -157,7 +173,7 @@ export function DrawingPanel({
       </div>
       <canvas
         ref={canvasRef}
-        className="min-h-[430px] flex-1 touch-none rounded-3xl border border-white/15 bg-[#120B22]/80"
+        className="min-h-[320px] flex-1 touch-none rounded-3xl border border-white/15 bg-[#120B22]/80 sm:min-h-[430px]"
         onPointerDown={start}
         onPointerMove={move}
         onPointerUp={finish}

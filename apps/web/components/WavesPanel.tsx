@@ -371,7 +371,7 @@ export function WavesPanel({
         ))}
       </div>
 
-      <div className="scroll-thin grid gap-3 overflow-y-auto md:grid-cols-2 xl:grid-cols-3">
+      <div className="scroll-thin grid min-h-0 flex-1 gap-3 overflow-y-auto md:grid-cols-2 xl:grid-cols-3">
         {visible.map((wave) => {
           const state = waveStateOf(waves, wave.id);
           const active = Boolean(state?.state.active);
@@ -736,7 +736,15 @@ export function WavesPanel({
                 />
                 <button
                   className="btn-ghost text-xs"
-                  onClick={() => update(wave.id, { note })}
+                  onClick={() => {
+                    update(wave.id, { note });
+                    // Drop the local draft so the partner's next edit shows up.
+                    setNoteDrafts((prev) => {
+                      const next = { ...prev };
+                      delete next[wave.id];
+                      return next;
+                    });
+                  }}
                 >
                   Save
                 </button>
