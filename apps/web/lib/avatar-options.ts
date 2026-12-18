@@ -1,8 +1,10 @@
 import type {
   AccessoryId,
   BodyShape,
+  BrowStyle,
   Character,
   FaceShape,
+  LashStyle,
   PersonalityId,
   Presentation,
   StylePackId,
@@ -89,12 +91,29 @@ export const OUTFITS: OutfitOption[] = [
 export const ACCESSORIES: { id: AccessoryId; label: string; emoji: string }[] = [
   { id: 'none', label: 'None', emoji: '·' },
   { id: 'glasses', label: 'Glasses', emoji: '👓' },
+  { id: 'sunglasses', label: 'Shades', emoji: '🕶️' },
   { id: 'bow', label: 'Bow', emoji: '🎀' },
   { id: 'flower', label: 'Flower', emoji: '🌸' },
   { id: 'headphones', label: 'Headphones', emoji: '🎧' },
   { id: 'cap', label: 'Cap', emoji: '🧢' },
+  { id: 'beanie', label: 'Beanie', emoji: '🧶' },
+  { id: 'crown', label: 'Crown', emoji: '👑' },
+  { id: 'earrings', label: 'Earrings', emoji: '💎' },
   { id: 'tie', label: 'Tie', emoji: '👔' },
+  { id: 'scarf', label: 'Scarf', emoji: '🧣' },
   { id: 'pacifier', label: 'Paci', emoji: '🍼' },
+];
+
+export const BROW_STYLES: { id: BrowStyle; label: string; emoji: string }[] = [
+  { id: 'soft', label: 'Soft', emoji: '〰️' },
+  { id: 'bold', label: 'Bold', emoji: '➖' },
+  { id: 'arched', label: 'Arched', emoji: '⌒' },
+];
+
+export const LASH_STYLES: { id: LashStyle; label: string; emoji: string }[] = [
+  { id: 'natural', label: 'Natural', emoji: 'ᵕ' },
+  { id: 'glam', label: 'Glam', emoji: '⁂' },
+  { id: 'none', label: 'None', emoji: '·' },
 ];
 
 export const PERSONALITIES: {

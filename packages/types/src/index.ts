@@ -112,7 +112,10 @@ export type SfxId =
 
 export type Presentation = 'feminine' | 'masculine' | 'neutral';
 export type FaceShape = 'round' | 'oval' | 'heart' | 'square';
-export type AccessoryId = 'none' | 'glasses' | 'bow' | 'flower' | 'headphones' | 'cap' | 'tie' | 'pacifier';
+export type AccessoryId = 'none' | 'glasses' | 'bow' | 'flower' | 'headphones' | 'cap' | 'tie' | 'pacifier'
+  | 'earrings' | 'sunglasses' | 'beanie' | 'crown' | 'scarf';
+export type BrowStyle = 'soft' | 'bold' | 'arched';
+export type LashStyle = 'natural' | 'glam' | 'none';
 export type PersonalityId = 'sunny' | 'shy' | 'sassy' | 'dreamy' | 'calm';
 
 export interface Character {
@@ -135,6 +138,11 @@ export interface Character {
   personality?: PersonalityId;
   bodyShape?: BodyShape;
   shoeColor?: string;
+  /** Extra face details for both masc and fem looks. */
+  freckles?: boolean;
+  beautyMark?: boolean;
+  browStyle?: BrowStyle;
+  lashStyle?: LashStyle;
 }
 
 export interface AnimatedCharacter extends Character {

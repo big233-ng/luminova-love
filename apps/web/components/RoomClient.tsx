@@ -985,6 +985,16 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
         setActivity(next);
         getSocket().emit(Events.ROOM_ACTIVITY, { roomId: roomIdRef.current, activity: next });
         emitAction('TAP');
+        // Auto-open / scroll to whatever the selected tab shows. On phones the
+        // chat lives in a drawer, so choosing "Just talk" opens it directly.
+        const isPhone =
+          typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches;
+        if (next === 'chat' && isPhone) setChatOpen(true);
+        if (isPhone) {
+          window.requestAnimationFrame(() => {
+            document.getElementById('activity-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          });
+        }
       }} />
 
       <div className="mt-4 grid gap-4 xl:grid-cols-[1fr_360px]">

@@ -1077,6 +1077,13 @@ export function MovieStage({
         detail: { url: target, mode: inApp ? 'player' : 'external' },
       }),
     );
+    // Drop the link into the chat too, so the partner can open the exact same
+    // page/title even if their player is on another tab.
+    window.dispatchEvent(
+      new CustomEvent('luminova:share-to-chat', {
+        detail: { text: target, title: inApp ? 'Watch together:' : 'Watch party page:' },
+      }),
+    );
     onAction('TAP');
   }, [state?.url, source?.supportsSync, playing, onSync, localTime, onAction]);
 

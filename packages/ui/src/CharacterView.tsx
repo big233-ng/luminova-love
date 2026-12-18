@@ -593,6 +593,47 @@ function accessoryLayer(id: string | undefined, accent: string) {
           <circle cx={0} cy={0} r={4} fill="#FFE1EC" />
         </g>
       );
+    case 'earrings':
+      return (
+        <g>
+          <circle cx={49} cy={127} r={3.4} fill="#FFD93D" stroke="#C9A227" strokeWidth={1} />
+          <circle cx={151} cy={127} r={3.4} fill="#FFD93D" stroke="#C9A227" strokeWidth={1} />
+        </g>
+      );
+    case 'sunglasses':
+      return (
+        <g>
+          <path d="M 62 112 H 138" stroke="#1F1620" strokeWidth={5} strokeLinecap="round" />
+          <rect x={64} y={109} width={32} height={21} rx={9} fill="#1F1620" opacity={0.94} />
+          <rect x={104} y={109} width={32} height={21} rx={9} fill="#1F1620" opacity={0.94} />
+          <path d="M 70 113 L 78 127" stroke="#FFFFFF" strokeWidth={2} opacity={0.32} strokeLinecap="round" />
+          <path d="M 110 113 L 118 127" stroke="#FFFFFF" strokeWidth={2} opacity={0.32} strokeLinecap="round" />
+        </g>
+      );
+    case 'beanie':
+      return (
+        <g>
+          <path d="M 52 74 C 52 44 74 30 100 30 C 126 30 148 44 148 74 Z" fill={accent} />
+          <rect x={48} y={70} width={104} height={14} rx={7} fill={shade(accent, -22)} />
+          <circle cx={100} cy={27} r={7} fill={shade(accent, 18)} />
+        </g>
+      );
+    case 'crown':
+      return (
+        <g transform="translate(100 44)">
+          <path d="M -22 10 L -26 -8 L -12 0 L 0 -14 L 12 0 L 26 -8 L 22 10 Z" fill="#FFD93D" stroke="#C9A227" strokeWidth={1.5} />
+          <circle cx={0} cy={2} r={2.6} fill="#FF5CF0" />
+          <circle cx={-14} cy={4} r={2} fill="#4DA6FF" />
+          <circle cx={14} cy={4} r={2} fill="#4DA6FF" />
+        </g>
+      );
+    case 'scarf':
+      return (
+        <g>
+          <path d="M 78 170 Q 100 182 122 170 L 124 180 Q 100 192 76 180 Z" fill={accent} />
+          <path d="M 118 178 L 128 204 L 116 208 L 110 182 Z" fill={shade(accent, -18)} />
+        </g>
+      );
     default:
       return null;
   }
@@ -879,16 +920,23 @@ export function CharacterView({
           {bangs(hair, hairColor, presentation)}
 
           {/* brows */}
-          <g stroke={shade(hairColor, -12)} strokeWidth={2.6} strokeLinecap="round">
-            <path
-              d={`M ${74} ${103 - look.brows * 2} Q ${81} ${99 - look.brows * 3} ${89} ${102 - look.brows * 2}`}
-              fill="none"
-            />
-            <path
-              d={`M ${111} ${102 - look.brows * 2} Q ${119} ${99 - look.brows * 3} ${126} ${103 - look.brows * 2}`}
-              fill="none"
-            />
-          </g>
+          {(() => {
+            const brow = character?.browStyle ?? 'soft';
+            const weight = brow === 'bold' ? 3.8 : brow === 'arched' ? 2.4 : 2.2;
+            const arch = brow === 'arched' ? -4 : 0;
+            return (
+              <g stroke={shade(hairColor, -12)} strokeWidth={weight} strokeLinecap="round">
+                <path
+                  d={`M ${74} ${103 - look.brows * 2} Q ${81} ${99 - look.brows * 3 + arch} ${89} ${102 - look.brows * 2}`}
+                  fill="none"
+                />
+                <path
+                  d={`M ${111} ${102 - look.brows * 2} Q ${119} ${99 - look.brows * 3 + arch} ${126} ${103 - look.brows * 2}`}
+                  fill="none"
+                />
+              </g>
+            );
+          })()}
 
           {/* eyes */}
           <g>
@@ -896,26 +944,44 @@ export function CharacterView({
             {eyeGeometry(look.eyes, 119, 119, 1)}
           </g>
 
-          {/* lashes for feminine presentation */}
-          {presentation === 'feminine' && look.eyes !== 'happy' && look.eyes !== 'sleepy' && (
-            <g stroke="#33202E" strokeWidth={2} strokeLinecap="round" opacity={0.85}>
-              <path d="M 72 112 L 68 108" />
-              <path d="M 128 112 L 132 108" />
-            </g>
-          )}
+          {/* lashes - natural by default for feminine, glam adds a second line */}
+          {(character?.lashStyle ?? (presentation === 'feminine' ? 'natural' : 'none')) !== 'none' &&
+            look.eyes !== 'happy' &&
+            look.eyes !== 'sleepy' && (
+              <g
+                stroke="#33202E"
+                strokeWidth={character?.lashStyle === 'glam' ? 2.6 : 2}
+                strokeLinecap="round"
+                opacity={0.85}
+              >
+                <path d="M 72 112 L 68 108" />
+                <path d="M 128 112 L 132 108" />
+                {character?.lashStyle === 'glam' && (
+                  <>
+                    <path d="M 75 116 L 70 114" />
+                    <path d="M 125 116 L 130 114" />
+                  </>
+                )}
+              </g>
+            )}
 
           {/* blush */}
           <ellipse cx={72} cy={136} rx={12} ry={8} fill="url(#blushGrad)" opacity={look.blush} />
           <ellipse cx={128} cy={136} rx={12} ry={8} fill="url(#blushGrad)" opacity={look.blush} />
 
           {/* freckles */}
-          {personality === 'sunny' && (
+          {(character?.freckles ?? personality === 'sunny') && (
             <g fill={skinShadow} opacity={0.5}>
               <circle cx={62} cy={130} r={1.2} />
               <circle cx={68} cy={134} r={1.1} />
               <circle cx={138} cy={130} r={1.2} />
               <circle cx={132} cy={134} r={1.1} />
             </g>
+          )}
+
+          {/* beauty mark */}
+          {character?.beautyMark && (
+            <circle cx={130} cy={133} r={1.7} fill={shade(skinShadow, -40)} opacity={0.85} />
           )}
 
           {/* nose */}

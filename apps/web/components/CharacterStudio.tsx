@@ -9,10 +9,12 @@ import {
   ACCESSORIES,
   ACCENTS,
   BODY_SHAPES,
+  BROW_STYLES,
   EYE_COLORS,
   FACE_SHAPES,
   HAIR_COLORS,
   HAIR_OPTIONS,
+  LASH_STYLES,
   OUTFIT_COLORS,
   OUTFITS,
   PERSONALITIES,
@@ -334,6 +336,48 @@ export function CharacterStudio({
                   label={`Hair colour ${color}`}
                 />
               ))}
+            </div>
+          </Section>
+
+          <div className="grid gap-3.5 sm:grid-cols-2">
+            <Section label="Brows">
+              <div className="flex flex-wrap gap-1.5">
+                {BROW_STYLES.map((item) => (
+                  <Chip
+                    key={item.id}
+                    emoji={item.emoji}
+                    active={(value.browStyle ?? 'soft') === item.id}
+                    onClick={() => onChange({ browStyle: item.id })}
+                  >
+                    {item.label}
+                  </Chip>
+                ))}
+              </div>
+            </Section>
+            <Section label="Lashes">
+              <div className="flex flex-wrap gap-1.5">
+                {LASH_STYLES.map((item) => (
+                  <Chip
+                    key={item.id}
+                    emoji={item.emoji}
+                    active={(value.lashStyle ?? (presentation === 'feminine' ? 'natural' : 'none')) === item.id}
+                    onClick={() => onChange({ lashStyle: item.id })}
+                  >
+                    {item.label}
+                  </Chip>
+                ))}
+              </div>
+            </Section>
+          </div>
+
+          <Section label="Face details" hint="little marks that make the face yours">
+            <div className="flex flex-wrap gap-1.5">
+              <Chip emoji="✨" active={Boolean(value.freckles)} onClick={() => onChange({ freckles: !value.freckles })}>
+                Freckles
+              </Chip>
+              <Chip emoji="·" active={Boolean(value.beautyMark)} onClick={() => onChange({ beautyMark: !value.beautyMark })}>
+                Beauty mark
+              </Chip>
             </div>
           </Section>
 
