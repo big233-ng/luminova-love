@@ -71,8 +71,8 @@ model User {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  rooms          RoomMember[]
-  sentMessages   ChatMessage[]
+  rooms       RoomMember[]
+  sentMessages ChatMessage[]
   drawingStrokes DrawingStroke[]
   waveUpdates    WaveState[]
   aiResponses    AiResponse[]
@@ -107,6 +107,7 @@ model Room {
   aiResponses AiResponse[]
   samples     BiometricSample[]
   checkouts   BillingCheckout[]
+  shelf       MediaShelfEntry[]
 }
 
 model RoomMember {
@@ -277,6 +278,31 @@ model BiometricSample {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([roomId, sampledAt])
+}
+
+/// Titles/songs imported from the couple's other apps (YouTube, YT Music,
+/// Spotify, MovieBox, Netflix, pasted links) so they can continue together.
+model MediaShelfEntry {
+  id          String   @id
+  roomId      String
+  addedBy     String
+  addedByName String   @default("")
+  source      String   @default("link")
+  kind        String   @default("link")
+  title       String
+  url         String
+  note        String   @default("")
+  status      String   @default("wanted")
+  progress    Float    @default(0)
+  positionSec Float    @default(0)
+  durationSec Float    @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, url])
+  @@index([roomId, updatedAt])
 }
 
 model BillingCheckout {

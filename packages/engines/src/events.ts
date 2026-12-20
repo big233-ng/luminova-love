@@ -76,6 +76,13 @@ export const Events = {
   // watch-together invitations
   WATCH_INVITE: 'watch:invite',
 
+  // shared media shelf (imported from YouTube / Spotify / MovieBox / …)
+  SHELF_REQUEST: 'shelf:request',
+  SHELF_STATE: 'shelf:state',
+  SHELF_IMPORT: 'shelf:import',
+  SHELF_UPDATE: 'shelf:update',
+  SHELF_REMOVE: 'shelf:remove',
+
   // calls (WebRTC signalling relayed through the room)
   CALL_SIGNAL: 'call:signal',
   CALL_HANGUP: 'call:hangup',

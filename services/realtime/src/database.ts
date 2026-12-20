@@ -98,6 +98,15 @@ const jsonDbAsync = {
   addSubscription: async (record: PushSubscriptionRecord) => record,
   removeSubscription: async (_endpoint: string) => undefined,
   subscriptions: async (): Promise<PushSubscriptionRecord[]> => [],
+  shelf: async (roomId: string) => jsonDb.shelf(roomId),
+  addShelfEntries: async (roomId: string, entries: Parameters<typeof jsonDb.addShelfEntries>[1]) =>
+    jsonDb.addShelfEntries(roomId, entries),
+  updateShelfEntry: async (
+    roomId: string,
+    id: string,
+    patch: Parameters<typeof jsonDb.updateShelfEntry>[2],
+  ) => jsonDb.updateShelfEntry(roomId, id, patch),
+  removeShelfEntry: async (roomId: string, id: string) => jsonDb.removeShelfEntry(roomId, id),
 };
 
 export const dbMode: 'postgres' | 'json' = process.env.DATABASE_URL ? 'postgres' : 'json';

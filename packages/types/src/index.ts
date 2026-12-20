@@ -211,6 +211,44 @@ export interface Presence {
   lastSeen: number;
 }
 
+/** Where a saved title came from when the couple imports their other apps. */
+export type ShelfSource =
+  | 'youtube'
+  | 'youtube-music'
+  | 'spotify'
+  | 'moviebox'
+  | 'netflix'
+  | 'archive'
+  | 'soundcloud'
+  | 'link';
+
+export type ShelfKind = 'video' | 'music' | 'link';
+export type ShelfStatus = 'wanted' | 'watching' | 'finished';
+
+/**
+ * A title/song imported from another app (YouTube & YT Music history,
+ * Spotify, MovieBox, Netflix, pasted links) and kept in the couple's
+ * shared DB-backed shelf so both partners can continue it together.
+ */
+export interface MediaShelfEntry {
+  id: string;
+  roomId: string;
+  addedBy: string;
+  addedByName: string;
+  source: ShelfSource;
+  kind: ShelfKind;
+  title: string;
+  url: string;
+  note: string;
+  status: ShelfStatus;
+  /** 0..1 watched/listened fraction. */
+  progress: number;
+  positionSec: number;
+  durationSec: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface MovieSyncState {
   roomId: string;
   url: string;

@@ -211,8 +211,17 @@ type DeezerTrack = {
   album: { title: string; cover_medium?: string };
   preview: string;
   duration: number;
-  /** Whole song (Internet Archive) instead of a 30s catalogue preview. */
+  /** Whole song (Internet Archive / YouTube) instead of a 30s catalogue preview. */
   full?: boolean;
+  /** YouTube video id, when the full song comes from YouTube. */
+  youtubeId?: string;
+  kind?: 'preview' | 'archive' | 'youtube';
+};
+
+type MusicSearchResult = {
+  tracks: DeezerTrack[];
+  source: 'deezer' | 'itunes' | 'archive' | 'youtube' | 'unknown';
+  error?: string;
 };
 
 const MUSIC_SHELVES = [
@@ -237,13 +246,22 @@ const MUSIC_SHELVES = [
   { id: 'throwbacks', label: 'Throwbacks', query: '2000s 90s throwback love songs' },
 ] as const;
 
-async function searchDeezer(query: string, source: 'preview' | 'archive' = 'preview'): Promise<DeezerTrack[]> {
+async function searchDeezer(query: string, source: 'preview' | 'archive' = 'preview'): Promise<MusicSearchResult> {
   const response = await fetch(
     `/api/music?q=${encodeURIComponent(query)}&limit=12${source === 'archive' ? '&source=archive' : ''}`,
   );
-  const data = (await response.json().catch(() => null)) as { ok?: boolean; tracks?: DeezerTrack[] } | null;
-  if (!response.ok || !data?.ok) throw new Error('Music search failed');
-  return (data.tracks ?? []).filter((track) => track.preview);
+  const data = (await response.json().catch(() => null)) as {
+    ok?: boolean;
+    tracks?: DeezerTrack[];
+    source?: MusicSearchResult['source'];
+    error?: string;
+  } | null;
+  if (!data) throw new Error('Music search failed');
+  return {
+    tracks: (data.tracks ?? []).filter((track) => track.preview),
+    source: data.source ?? 'unknown',
+    error: data.ok ? undefined : data.error,
+  };
 }
 
 export function MusicPanel({
@@ -269,8 +287,11 @@ export function MusicPanel({
   const [musicSource, setMusicSource] = useState<'preview' | 'archive'>('preview');
   const [shelfTracks, setShelfTracks] = useState<DeezerTrack[]>([]);
   const [shelfLoading, setShelfLoading] = useState(false);
+  const [shelfNote, setShelfNote] = useState('');
   const [musicSearch, setMusicSearch] = useState('');
   const [selectedDeezer, setSelectedDeezer] = useState<DeezerTrack | null>(null);
+  const [resolving, setResolving] = useState(false);
+  const resolveTokenRef = useRef(0);
   const audioRef = useRef<HTMLAudioElement>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const soundcloudWidgetRef = useRef<SoundCloudWidget | null>(null);
@@ -290,14 +311,19 @@ export function MusicPanel({
 
   const loadShelf = useCallback(async (query: string) => {
     setShelfLoading(true);
+    setShelfNote('');
     try {
-      const tracks = await searchDeezer(query, musicSource);
-      setShelfTracks(tracks);
-      if (tracks.length === 0) {
+      const result = await searchDeezer(query, musicSource);
+      setShelfTracks(result.tracks);
+      if (result.source === 'youtube' && musicSource === 'archive') {
+        setShelfNote('No match in the open archive — these full songs come from YouTube.');
+      }
+      if (result.tracks.length === 0) {
         setError(
-          musicSource === 'archive'
-            ? 'No full songs matched that search. Try the artist name, or paste a track link below.'
-            : 'No 30-second previews matched that search. Try “Full songs” for complete tracks.',
+          result.error
+            ?? (musicSource === 'archive'
+              ? 'No full songs matched that search. Try the artist name, or paste a track link below.'
+              : 'No 30-second previews matched that search. Try “Full songs” for complete tracks.'),
         );
       }
     } catch {
@@ -313,11 +339,40 @@ export function MusicPanel({
     if (info) void loadShelf(info.query);
   }, [loadShelf, shelf]);
 
-  const playDeezerTrack = useCallback((track: DeezerTrack) => {
+  const playDeezerTrack = useCallback(async (track: DeezerTrack) => {
     setSelectedDeezer(track);
     setError('');
     setUrl('');
-    onLoad(track.preview, 'audio');
+    const token = ++resolveTokenRef.current;
+    let youtubeId = track.youtubeId;
+    if (!youtubeId && !track.full) {
+      // A catalogue entry is only a 30s sample: fetch the full song from
+      // YouTube first and fall back to the preview only if it has no match.
+      setResolving(true);
+      try {
+        const params = new URLSearchParams({
+          q: `${track.title} ${track.artist.name}`.trim(),
+          resolve: '1',
+          title: track.title,
+          artist: track.artist.name,
+          duration: String(track.duration || 0),
+        });
+        const response = await fetch(`/api/music?${params.toString()}`);
+        const data = (await response.json().catch(() => null)) as { ok?: boolean; youtubeId?: string } | null;
+        if (data?.ok && data.youtubeId) youtubeId = data.youtubeId;
+      } catch {
+        // Keep the 30s preview when YouTube cannot be reached.
+      } finally {
+        if (token === resolveTokenRef.current) setResolving(false);
+      }
+      if (token !== resolveTokenRef.current) return;
+    }
+    if (youtubeId) {
+      onLoad(`https://music.youtube.com/watch?v=${youtubeId}`, 'youtube');
+      setShelfNote('Playing the full song on YouTube together.');
+    } else {
+      onLoad(track.preview, 'audio');
+    }
     // Server loads music paused; start it for both of you right away.
     onSync(true, 0);
     onAction('MUSIC_PLAY');
@@ -663,7 +718,7 @@ export function MusicPanel({
           <div>
             <p className="font-hand text-2xl leading-none text-white/60">our songs</p>
             <h3 className="mt-1 font-heading text-lg font-semibold">Love catalogue {selectedDeezer ? `· ${selectedDeezer.title}` : ''}</h3>
-            <p className="mt-1 text-xs text-white/50">Deezer 30-second previews play together here; paste a full YouTube/SoundCloud track below for the full song.</p>
+            <p className="mt-1 text-xs text-white/50">Previews are 30 seconds; the full song is fetched from YouTube automatically when it is not in the open archive.</p>
           </div>
           <div className="flex gap-2">
             <input
@@ -698,8 +753,8 @@ export function MusicPanel({
           ))}
           <span className="text-[10px] text-white/35">
             {musicSource === 'archive'
-              ? 'complete tracks from the Internet Archive'
-              : 'Deezer/iTunes samples · pick “Full songs” for whole tracks'}
+              ? 'complete tracks from open archives · YouTube when nothing matches'
+              : 'Deezer/iTunes samples · full songs are fetched from YouTube on play'}
           </span>
         </div>
         <div className="mt-3 flex flex-wrap gap-1.5">
@@ -717,7 +772,13 @@ export function MusicPanel({
         {shelfLoading ? (
           <p className="py-6 text-center text-sm text-white/50">Finding songs…</p>
         ) : shelfTracks.length ? (
-          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
+          <>
+            {(shelfNote || resolving) && (
+              <p className="mt-3 text-[11px] text-emerald-200/80" role="status">
+                {resolving ? 'Finding the full song on YouTube…' : shelfNote}
+              </p>
+            )}
+            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
             {shelfTracks.map((track) => (
               <button
                 key={track.id}
@@ -736,11 +797,12 @@ export function MusicPanel({
                 </div>
                 <div className="p-2">
                   <p className="line-clamp-2 text-[11px] font-semibold leading-snug text-white/90">{track.title}</p>
-                  <p className="mt-0.5 truncate text-[10px] text-white/45">{track.artist.name} · {track.full ? 'full song' : '30s preview'}</p>
+                  <p className="mt-0.5 truncate text-[10px] text-white/45">{track.artist.name} · {track.youtubeId ? 'full song · YouTube' : track.full ? 'full song' : '30s preview'}</p>
                 </div>
               </button>
             ))}
-          </div>
+            </div>
+          </>
         ) : (
           <p className="py-6 text-center text-sm text-white/50">No previews loaded yet. Try another shelf or search.</p>
         )}

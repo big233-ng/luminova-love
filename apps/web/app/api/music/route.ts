@@ -11,6 +11,9 @@ type MusicTrack = {
   duration: number;
   /** True when `preview` is the whole song, not a 30s sample. */
   full?: boolean;
+  /** YouTube video id when the full song is served from YouTube. */
+  youtubeId?: string;
+  kind?: 'preview' | 'archive' | 'youtube';
 };
 
 async function fetchJson<T>(url: string): Promise<T> {
@@ -41,6 +44,7 @@ async function searchDeezer(query: string, limit: number): Promise<MusicTrack[]>
       album: { title: track.album?.title ?? '', cover_medium: track.album?.cover_medium },
       preview: track.preview as string,
       duration: track.duration ?? 30,
+      kind: 'preview',
     }));
 }
 
@@ -119,6 +123,7 @@ async function resolveArchiveAudio(doc: {
     preview: `https://archive.org/download/${encodeURIComponent(identifier)}/${encodeURIComponent(file.name)}`,
     duration: parseArchiveLength(file.length),
     full: true,
+    kind: 'archive',
   };
 }
 
@@ -143,31 +148,200 @@ async function searchITunes(query: string, limit: number): Promise<MusicTrack[]>
       },
       preview: track.previewUrl as string,
       duration: track.trackTimeMillis ? Math.round(track.trackTimeMillis / 1000) : 30,
+      kind: 'preview',
     }));
+}
+
+type YouTubeHit = { videoId: string; title: string; channel: string; duration: number; thumb?: string };
+
+function parseClock(raw?: string): number {
+  if (!raw) return 0;
+  return raw.split(':').reduce((total, part) => total * 60 + (Number(part) || 0), 0);
+}
+
+/**
+ * Search YouTube for the full song. Uses the official Data API when a key is
+ * configured and otherwise reads the public results page (no key needed).
+ */
+async function searchYouTubeVideos(query: string, limit: number): Promise<YouTubeHit[]> {
+  const key = process.env.YOUTUBE_API_KEY;
+  if (key) {
+    try {
+      const params = new URLSearchParams({
+        key,
+        part: 'snippet',
+        type: 'video',
+        maxResults: String(limit),
+        q: query,
+        videoEmbeddable: 'true',
+      });
+      const payload = await fetchJson<{ items?: Array<{ id?: { videoId?: string }; snippet?: { title?: string; channelTitle?: string; thumbnails?: { high?: { url?: string } } } }> }>(
+        `https://www.googleapis.com/youtube/v3/search?${params.toString()}`,
+      );
+      const hits = (payload.items ?? [])
+        .filter((item) => item.id?.videoId && item.snippet?.title)
+        .map<YouTubeHit>((item) => ({
+          videoId: item.id?.videoId as string,
+          title: item.snippet?.title as string,
+          channel: item.snippet?.channelTitle ?? '',
+          duration: 0,
+          thumb: item.snippet?.thumbnails?.high?.url,
+        }));
+      if (hits.length) return hits;
+    } catch {
+      // Fall through to the public results page.
+    }
+  }
+  return scrapeYouTubeSearch(query, limit);
+}
+
+async function scrapeYouTubeSearch(query: string, limit: number): Promise<YouTubeHit[]> {
+  const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}&hl=en&gl=US&sp=EgIQAQ%3D%3D`;
+  const response = await fetch(url, {
+    headers: {
+      'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36',
+      'accept-language': 'en-US,en;q=0.9',
+      // Skips the EU consent interstitial.
+      cookie: 'SOCS=CAI; CONSENT=YES+',
+    },
+    signal: AbortSignal.timeout(15000),
+    cache: 'no-store',
+  });
+  if (!response.ok) throw new Error(`YouTube responded ${response.status}`);
+  const html = await response.text();
+  const match = html.match(/ytInitialData\s*=\s*(\{[\s\S]*?\});<\/script>/);
+  if (!match) return [];
+  const data = JSON.parse(match[1]) as unknown;
+  const hits: YouTubeHit[] = [];
+  const walk = (node: unknown) => {
+    if (!node || typeof node !== 'object' || hits.length >= limit) return;
+    if (Array.isArray(node)) {
+      node.forEach(walk);
+      return;
+    }
+    const record = node as Record<string, unknown>;
+    const renderer = record.videoRenderer as {
+      videoId?: string;
+      title?: { runs?: Array<{ text?: string }> };
+      ownerText?: { runs?: Array<{ text?: string }> };
+      longBylineText?: { runs?: Array<{ text?: string }> };
+      lengthText?: { simpleText?: string };
+      thumbnail?: { thumbnails?: Array<{ url?: string }> };
+    } | undefined;
+    if (renderer?.videoId) {
+      hits.push({
+        videoId: renderer.videoId,
+        title: renderer.title?.runs?.[0]?.text ?? '',
+        channel: renderer.ownerText?.runs?.[0]?.text ?? renderer.longBylineText?.runs?.[0]?.text ?? '',
+        duration: parseClock(renderer.lengthText?.simpleText),
+        thumb: renderer.thumbnail?.thumbnails?.slice(-1)?.[0]?.url,
+      });
+      return;
+    }
+    Object.values(record).forEach(walk);
+  };
+  walk(data);
+  return hits.filter((hit) => hit.title);
+}
+
+function youtubeTrack(hit: YouTubeHit): MusicTrack {
+  return {
+    id: archiveTrackId(hit.videoId),
+    title: hit.title,
+    artist: { name: hit.channel || 'YouTube' },
+    album: { title: 'YouTube', cover_medium: hit.thumb },
+    preview: `https://music.youtube.com/watch?v=${hit.videoId}`,
+    duration: hit.duration,
+    full: true,
+    youtubeId: hit.videoId,
+    kind: 'youtube',
+  };
+}
+
+/** Keeps the best-matching search hit: title words, duration and "official" uploads. */
+function scoreYouTubeHit(hit: YouTubeHit, title: string, artist: string, duration: number): number {
+  const haystack = `${hit.title} ${hit.channel}`.toLowerCase();
+  const tokens = `${title} ${artist}`.toLowerCase().split(/\s+/).filter((token) => token.length > 1);
+  let score = tokens.reduce((total, token) => total + (haystack.includes(token) ? 2 : 0), 0);
+  if (duration > 0 && hit.duration > 0) {
+    const diff = Math.abs(hit.duration - duration);
+    score += diff < 10 ? 4 : diff < 30 ? 2 : diff > duration * 0.6 ? -4 : 0;
+  }
+  if (/official|audio|lyrics?|topic/i.test(hit.title)) score += 1;
+  if (/short|clip/i.test(hit.title) && duration > 0 && hit.duration < duration * 0.5) score -= 2;
+  return score;
 }
 
 export async function GET(request: NextRequest) {
   const query = (request.nextUrl.searchParams.get('q') ?? '').trim().slice(0, 120);
   const limit = Math.min(24, Math.max(1, Number.parseInt(request.nextUrl.searchParams.get('limit') ?? '12', 10) || 12));
-  const source = request.nextUrl.searchParams.get('source') === 'archive' ? 'archive' : 'preview';
+  const source = request.nextUrl.searchParams.get('source') === 'archive'
+    ? 'archive'
+    : request.nextUrl.searchParams.get('source') === 'youtube'
+      ? 'youtube'
+      : 'preview';
   if (!query) {
     return NextResponse.json({ ok: false, error: 'A search term is required.' }, { status: 400 });
+  }
+
+  // Resolve one track to its full YouTube version (used when a catalogue entry
+  // only has a 30-second preview).
+  if (request.nextUrl.searchParams.get('resolve') === '1') {
+    const title = request.nextUrl.searchParams.get('title') ?? query;
+    const artist = request.nextUrl.searchParams.get('artist') ?? '';
+    const duration = Number.parseInt(request.nextUrl.searchParams.get('duration') ?? '0', 10) || 0;
+    try {
+      const hits = await searchYouTubeVideos(`${title} ${artist}`.trim(), 6);
+      const best = hits
+        .map((hit) => ({ hit, score: scoreYouTubeHit(hit, title, artist, duration) }))
+        .sort((a, b) => b.score - a.score)[0];
+      if (!best) return NextResponse.json({ ok: false, error: 'No YouTube match found.' }, { status: 404 });
+      return NextResponse.json({
+        ok: true,
+        youtubeId: best.hit.videoId,
+        title: best.hit.title,
+        artist: best.hit.channel,
+        duration: best.hit.duration,
+        url: `https://music.youtube.com/watch?v=${best.hit.videoId}`,
+      });
+    } catch {
+      return NextResponse.json({ ok: false, error: 'YouTube search is unavailable right now.' }, { status: 502 });
+    }
+  }
+
+  if (source === 'youtube') {
+    try {
+      const hits = await searchYouTubeVideos(query, limit);
+      if (hits.length) return NextResponse.json({ ok: true, source: 'youtube', tracks: hits.map(youtubeTrack) });
+      return NextResponse.json(
+        { ok: false, source: 'youtube', tracks: [], error: 'No YouTube matches found. Try the artist name or paste a link.' },
+        { status: 404 },
+      );
+    } catch {
+      return NextResponse.json(
+        { ok: false, source: 'youtube', tracks: [], error: 'YouTube search is unavailable right now.' },
+        { status: 502 },
+      );
+    }
   }
 
   if (source === 'archive') {
     try {
       const tracks = await searchArchiveAudio(query, limit);
       if (tracks.length) return NextResponse.json({ ok: true, source: 'archive', tracks });
-      return NextResponse.json(
-        { ok: false, source: 'archive', tracks: [], error: 'No full songs matched that search. Try the artist name, or paste a track link.' },
-        { status: 404 },
-      );
     } catch {
-      return NextResponse.json(
-        { ok: false, source: 'archive', tracks: [], error: 'The Internet Archive music search is unavailable right now.' },
-        { status: 502 },
-      );
+      // Fall through to YouTube so "Full songs" still plays something complete.
     }
+    try {
+      const hits = await searchYouTubeVideos(query, limit);
+      if (hits.length) return NextResponse.json({ ok: true, source: 'youtube', tracks: hits.map(youtubeTrack) });
+    } catch {
+      // Report the archive failure below.
+    }
+    return NextResponse.json(
+      { ok: false, source: 'archive', tracks: [], error: 'No full songs matched that search. Try the artist name, or paste a track link.' },
+      { status: 404 },
+    );
   }
 
   try {

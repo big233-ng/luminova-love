@@ -386,7 +386,7 @@ export function WavesPanel({
             <motion.article
               key={wave.id}
               layout
-              className="rounded-3xl border border-white/12 bg-white/[0.055] p-4"
+              className="rounded-3xl border border-white/[0.12] bg-white/[0.055] p-4"
             >
               <div className="flex items-start justify-between gap-3">
                 <div>

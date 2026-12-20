@@ -25,6 +25,7 @@ import type {
   DrawingPoint,
   DrawingStroke,
   GameState,
+  MediaShelfEntry,
   MusicState,
   MediaCategory,
   MediaType,
@@ -65,6 +66,42 @@ function jsonRecord(value: Prisma.JsonValue): Record<string, unknown> {
 
 function toCharacter(value: Prisma.JsonValue): Character {
   return JSON.parse(JSON.stringify(value)) as Character;
+}
+
+function toShelfEntry(row: {
+  id: string;
+  roomId: string;
+  addedBy: string;
+  addedByName: string;
+  source: string;
+  kind: string;
+  title: string;
+  url: string;
+  note: string;
+  status: string;
+  progress: number;
+  positionSec: number;
+  durationSec: number;
+  createdAt: Date;
+  updatedAt: Date;
+}): MediaShelfEntry {
+  return {
+    id: row.id,
+    roomId: row.roomId,
+    addedBy: row.addedBy,
+    addedByName: row.addedByName,
+    source: row.source as MediaShelfEntry['source'],
+    kind: row.kind as MediaShelfEntry['kind'],
+    title: row.title,
+    url: row.url,
+    note: row.note,
+    status: row.status as MediaShelfEntry['status'],
+    progress: row.progress,
+    positionSec: row.positionSec,
+    durationSec: row.durationSec,
+    createdAt: row.createdAt.getTime(),
+    updatedAt: row.updatedAt.getTime(),
+  };
 }
 
 function toRoom(row: RoomWithMembers): Room {
@@ -417,6 +454,73 @@ export const prismaDb = {
     const row = await prisma.room.findUnique({ where: { id: roomId } });
     const value = (row as unknown as { queue?: unknown } | null)?.queue;
     return Array.isArray(value) ? (value as MovieQueueItem[]) : [];
+  },
+
+  // shared media shelf -------------------------------------------------------
+  async shelf(roomId: string): Promise<MediaShelfEntry[]> {
+    const rows = await prisma.mediaShelfEntry.findMany({
+      where: { roomId },
+      orderBy: { updatedAt: 'desc' },
+      take: 300,
+    });
+    return rows.map(toShelfEntry);
+  },
+
+  async addShelfEntries(roomId: string, entries: MediaShelfEntry[]): Promise<MediaShelfEntry[]> {
+    for (const entry of entries) {
+      await prisma.mediaShelfEntry.upsert({
+        where: { roomId_url: { roomId, url: entry.url } },
+        create: {
+          id: entry.id,
+          roomId,
+          addedBy: entry.addedBy,
+          addedByName: entry.addedByName,
+          source: entry.source,
+          kind: entry.kind,
+          title: entry.title,
+          url: entry.url,
+          note: entry.note,
+          status: entry.status,
+          progress: entry.progress,
+          positionSec: entry.positionSec,
+          durationSec: entry.durationSec,
+          createdAt: new Date(entry.createdAt),
+          updatedAt: new Date(entry.updatedAt),
+        },
+        update: {
+          addedBy: entry.addedBy,
+          addedByName: entry.addedByName,
+          ...(entry.title ? { title: entry.title } : {}),
+          ...(entry.note ? { note: entry.note } : {}),
+          updatedAt: new Date(entry.updatedAt),
+        },
+      });
+    }
+    const rows = await prisma.mediaShelfEntry.findMany({
+      where: { roomId },
+      orderBy: { updatedAt: 'desc' },
+      take: 300,
+    });
+    return rows.map(toShelfEntry);
+  },
+
+  async updateShelfEntry(
+    roomId: string,
+    id: string,
+    patch: Partial<Pick<MediaShelfEntry, 'title' | 'note' | 'status' | 'progress' | 'positionSec' | 'durationSec'>>,
+  ): Promise<MediaShelfEntry | null> {
+    const existing = await prisma.mediaShelfEntry.findFirst({ where: { id, roomId } });
+    if (!existing) return null;
+    const row = await prisma.mediaShelfEntry.update({
+      where: { id },
+      data: { ...patch, updatedAt: new Date() },
+    });
+    return toShelfEntry(row);
+  },
+
+  async removeShelfEntry(roomId: string, id: string): Promise<boolean> {
+    const result = await prisma.mediaShelfEntry.deleteMany({ where: { id, roomId } });
+    return result.count > 0;
   },
 
   async addMessage(message: ChatMessage): Promise<ChatMessage> {

@@ -17,6 +17,7 @@ import type {
   MediaCategory,
   MediaType,
   GameState,
+  MediaShelfEntry,
   MovieQueueItem,
   User,
   WaveId,
@@ -48,9 +49,10 @@ import {
 } from '@/lib/e2ee';
 import type { CharacterUpdate, RoomState } from '@/lib/types';
 import { GlassPanel, CharacterView } from '@luminova/ui';
-import { playSfx } from '@luminova/engines';
+import { parseMediaUrl, parseMusicUrl, playSfx } from '@luminova/engines';
 import dynamic from 'next/dynamic';
 import { ActivityBar } from './ActivityBar';
+import { MediaShelf } from './MediaShelf';
 import { CharacterStage } from './CharacterStage';
 import { CharacterStudio } from './CharacterStudio';
 import { keywordEmote } from '@/lib/chat-mood';
@@ -119,6 +121,18 @@ const emptyRoom: RoomState = {
   members: [],
 };
 
+const ACTIVITY_META: Record<ActivityType, { emoji: string; label: string; sub: string; tint: string }> = {
+  movie: { emoji: '🎬', label: 'Movie night', sub: 'Pick a film and press play in sync', tint: '#FF4D67' },
+  anime: { emoji: '🌸', label: 'Anime night', sub: 'Open anime, fillers, films and more', tint: '#FF8FAB' },
+  games: { emoji: '🎮', label: 'Our games', sub: 'Dares, trivia, boards and custom games', tint: '#8A2BE2' },
+  music: { emoji: '🎵', label: 'Music room', sub: 'Shared queue, playlists and reactions', tint: '#34D399' },
+  drawing: { emoji: '🎨', label: 'Draw together', sub: 'One canvas, two brushes', tint: '#4DA6FF' },
+  world: { emoji: '🌍', label: 'Our world', sub: 'Decorate the little place you share', tint: '#FFD93D' },
+  characters: { emoji: '🧸', label: 'Avatars', sub: 'Restyle the two of you, live', tint: '#FF5CF0' },
+  chat: { emoji: '💬', label: 'Just talk', sub: 'Chat, voice notes, stickers and GIFs', tint: '#FF4D67' },
+  waves: { emoji: '🌊', label: 'Waves', sub: '70 little rituals for two', tint: '#22D3EE' },
+};
+
 interface SocketResponse<T = unknown> {
   ok: boolean;
   error?: string;
@@ -140,6 +154,12 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
   const [partnerSeenId, setPartnerSeenId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [activity, setActivity] = useState<ActivityType>('movie');
+  // Phone layout switches between the "Together" stage view and the selected
+  // panel view; choosing any tab opens its panel automatically.
+  const [panelView, setPanelView] = useState(false);
+  const [narrow, setNarrow] = useState(false);
+  // Tracks where the partner currently is so we can jump straight to their panel.
+  const [partnerActivity, setPartnerActivity] = useState<ActivityType | null>(null);
   const [selectedGame, setSelectedGame] = useState('glow-sync');
   const [promptOffset, setPromptOffset] = useState(0);
   const [emotePop, setEmotePop] = useState<{ emote: EmoteType; name: string; isMe: boolean; key: number } | null>(null);
@@ -168,6 +188,39 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
   const lastInteractionRef = useRef(0);
   const sfxEnabledRef = useRef(true);
   const autoMirrorRef = useRef(true);
+
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 767px)');
+    const update = () => {
+      setNarrow(mq.matches);
+      if (!mq.matches) setPanelView(false);
+    };
+    update();
+    mq.addEventListener('change', update);
+    return () => mq.removeEventListener('change', update);
+  }, []);
+
+  // Switch the visible view to whatever was chosen: a full panel takeover on
+  // phones (no manual scrolling) and a smooth scroll + focus on larger screens.
+  const focusActivity = useCallback((next: ActivityType) => {
+    if (typeof window === 'undefined') return;
+    const isPhone = window.matchMedia('(max-width: 767px)').matches;
+    if (next === 'chat') {
+      if (isPhone) {
+        setChatOpen(true);
+        setPanelView(true);
+      }
+      return;
+    }
+    if (isPhone) {
+      setPanelView(true);
+      window.requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: 'smooth' }));
+      return;
+    }
+    window.requestAnimationFrame(() => {
+      document.getElementById('activity-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }, []);
 
   useEffect(() => {
     const wave48 = state.waves.find((w) => w.waveId === 48);
@@ -448,7 +501,11 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
 
     const onDrawingClear = () => setState((prev) => ({ ...prev, drawing: [] }));
 
-    const onActivity = (payload: { activity: ActivityType }) => setActivity(payload.activity);
+    const onActivity = (payload: { activity: ActivityType }) => {
+      setPartnerActivity(payload.activity);
+      setActivity(payload.activity);
+      focusActivity(payload.activity);
+    };
 
     const onWaveState = (wave: WaveState) =>
       setState((prev) => ({
@@ -747,6 +804,70 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
     getSocket().emit(Events.QUEUE_UPDATE, { roomId: roomIdRef.current, queue });
   }, []);
 
+  const gotoActivity = useCallback((next: ActivityType) => {
+    setActivity(next);
+    if (roomIdRef.current) {
+      getSocket().emit(Events.ROOM_ACTIVITY, { roomId: roomIdRef.current, activity: next });
+    }
+    focusActivity(next);
+    emitAction('TAP');
+  }, [emitAction, focusActivity]);
+
+  // Ask YouTube for the full version of a track when a source only offers a
+  // preview or an embed. Returns null when nothing matches.
+  const resolveFullSong = useCallback(async (title: string, artist = '') => {
+    if (!title.trim()) return null;
+    try {
+      const params = new URLSearchParams({ q: `${title} ${artist}`.trim(), resolve: '1', title, artist });
+      const response = await fetch(`/api/music?${params.toString()}`);
+      const data = (await response.json().catch(() => null)) as { ok?: boolean; youtubeId?: string } | null;
+      return data?.ok && data.youtubeId ? data.youtubeId : null;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  // Continue-together shelf: open an imported title/song in the right shared
+  // player, switching the whole room (both partners) to that activity.
+  const openShelfEntry = useCallback(async (entry: MediaShelfEntry) => {
+    const wantsMusic =
+      entry.kind === 'music' ||
+      entry.source === 'spotify' ||
+      entry.source === 'soundcloud' ||
+      entry.source === 'youtube-music' ||
+      entry.url.includes('music.youtube.com');
+    if (wantsMusic) {
+      let playUrl = entry.url;
+      // A URL-only import has a placeholder title ("Spotify track · 4cOdK…");
+      // searching YouTube with that would pick a random video, so only resolve
+      // when the shelf entry carries a real title.
+      const genericTitle =
+        /^https?:/i.test(entry.title) ||
+        /^(spotify|youtube|soundcloud|moviebox|netflix)\s+(track|video|song)\b/i.test(entry.title);
+      if (entry.source === 'spotify' && !genericTitle) {
+        // Spotify embeds can be preview-only: prefer the full song on YouTube.
+        const youtubeId = await resolveFullSong(entry.title);
+        if (youtubeId) playUrl = `https://music.youtube.com/watch?v=${youtubeId}`;
+      }
+      const music = parseMusicUrl(playUrl);
+      if (music) {
+        gotoActivity('music');
+        loadMusic(music.url, music.kind);
+        return;
+      }
+    }
+    const source = parseMediaUrl(entry.url);
+    if (source && source.mode === 'embed') {
+      const next: ActivityType = /anime/i.test(entry.title) ? 'anime' : 'movie';
+      gotoActivity(next);
+      loadMedia(source.embedUrl ?? entry.url, 'movie', 'other', entry.title);
+      return;
+    }
+    // Services that do not allow embedded playback: open their own site/app.
+    window.open(entry.url, '_blank', 'noopener,noreferrer');
+    emitAction('TAP');
+  }, [emitAction, gotoActivity, loadMedia, loadMusic, resolveFullSong]);
+
   const copyInvite = useCallback(async () => {
     if (!state.room) return;
     const key = secureRef.current?.b64 ?? recallKey(state.room.code);
@@ -874,8 +995,161 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
     />
   );
 
+  const activeRoomId = state.room?.id ?? (roomIdRef.current || null);
+  const currentMeta = ACTIVITY_META[activity] ?? ACTIVITY_META.movie;
+  const partnerOnlineNow = Boolean(partner && online[partner.id]);
+  const partnerHere = Boolean(partner && partnerActivity === activity);
+  const panelContent = (
+    <>
+              {activity === 'movie' || activity === 'anime' ? (
+                <div className="space-y-4">
+                  <MediaShelf roomId={activeRoomId} userId={session.id} defaultKind="video" onPlay={openShelfEntry} onAction={emitAction} />
+                  <MovieStage
+                  mode={activity}
+                  state={state.movie}
+                  queue={state.queue}
+                  onQueue={updateQueue}
+                  onSync={syncMovie}
+                  onLoad={loadMedia}
+                  onReaction={(emoji) => {
+                    getSocket().emit(Events.REACTION_SEND, { roomId: roomIdRef.current, emoji });
+                  }}
+                  onAction={emitAction}
+                  />
+                </div>
+              ) : activity === 'music' ? (
+                <div className="space-y-4">
+                  <MediaShelf roomId={activeRoomId} userId={session.id} defaultKind="music" onPlay={openShelfEntry} onAction={emitAction} />
+                  <MusicPanel
+                  state={state.music}
+                  userId={session.id}
+                  onLoad={loadMusic}
+                  onSync={syncMusic}
+                  onAction={emitAction}
+                  />
+                </div>
+              ) : activity === 'drawing' ? (
+                <DrawingPanel
+                  strokes={state.drawing}
+                  prompt={state.game?.game === 'pictionary' ? PICTIONARY_PROMPTS[Math.abs(Number(state.game.state.idx ?? 0) || 0) % PICTIONARY_PROMPTS.length] : undefined}
+                  onStroke={(stroke) => {
+                    getSocket().emit(Events.DRAWING_STROKE, { roomId: roomIdRef.current, stroke });
+                  }}
+                  onClear={() => {
+                    getSocket().emit(Events.DRAWING_CLEAR, { roomId: roomIdRef.current });
+                  }}
+                  onAction={emitAction}
+                />
+              ) : activity === 'games' ? (
+                <GamesPanel
+                  game={state.game}
+                  myId={session.id}
+                  partnerId={partner?.id ?? null}
+                  selected={selectedGame}
+                  onSelect={(id) => { setSelectedGame(id); emitAction('TAP'); }}
+                  onAction={emitAction}
+                  onGameAction={(game, action, patch) => {
+                    getSocket().emit(Events.GAME_ACTION, { roomId: roomIdRef.current, game, action, patch });
+                  }}
+                />
+              ) : activity === 'world' ? (
+                <WorldPanel
+                  world={state.world}
+                  onUpdate={(patch) => {
+                    getSocket().emit(Events.WORLD_UPDATE, { roomId: roomIdRef.current, patch });
+                  }}
+                  onAction={emitAction}
+                />
+              ) : activity === 'waves' ? (
+                <WavesPanel
+                  waves={state.waves}
+                  world={state.world}
+                  stylePack={session.character.stylePack}
+                  onUpdate={(waveId, patch) => {
+                    updateWave(waveId, patch);
+                  }}
+                  onWorldUpdate={(patch) => {
+                    getSocket().emit(Events.WORLD_UPDATE, { roomId: roomIdRef.current, patch });
+                  }}
+                  onAction={emitAction}
+                  onAI={(prompt) =>
+                    request<{ ok: boolean; response?: { text?: string }; error?: string }>(
+                      Events.AI_REQUEST,
+                      { roomId: roomIdRef.current, prompt },
+                    )
+                  }
+                  onBiometric={(sample) => {
+                    getSocket().emit(Events.BIOMETRIC_SAMPLE, {
+                      roomId: roomIdRef.current,
+                      sample,
+                    });
+                  }}
+                  onCheckout={checkout}
+                  userId={session.id}
+                  userName={session.name}
+                  partnerId={partner?.id ?? null}
+                  characterId={session.character.id}
+                  onSendSticker={(sticker) => {
+                    sendMessage(sticker, 'sticker');
+                  }}
+                />
+              ) : activity === 'characters' ? (
+                <div className="space-y-4">
+                  <div className="text-center">
+                    <p className="font-hand text-4xl">two little versions of us ♡</p>
+                    <p className="mx-auto max-w-md text-sm text-white/60">
+                      Restyle yourself right here — every change appears for your partner instantly, wherever they are.
+                    </p>
+                  </div>
+                  <CharacterStudio
+                    value={session.character}
+                    onChange={updateCharacter}
+                    onRecommendPair={partner ? () => updateCharacter({ accent: partnerCharacter.accent, outfitColor: partnerCharacter.outfitColor }) : undefined}
+                  />
+                  <div className="flex flex-wrap justify-center gap-2">
+                    {(['HEART_EMOJI', 'SHY_STICKER', 'LAUGH_EMOJI', 'MUSIC_PLAY', 'CUDDLE'] as InteractionAction[]).map((action) => (
+                      <button key={action} className="btn-ghost text-sm capitalize" onClick={() => emitAction(action)}>
+                        {action.toLowerCase().replaceAll('_', ' ')}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="flex min-h-[400px] flex-col items-center justify-center gap-4 text-center">
+                  <span className="text-6xl">💬</span>
+                  <p className="font-hand text-3xl">just us</p>
+                  <button type="button" className="btn-primary px-5 py-2.5 text-sm md:hidden" onClick={() => setChatOpen(true)}>Open our chat</button>
+                  <div className="w-full max-w-md rounded-3xl border border-[#FF5CF0]/25 bg-gradient-to-br from-[#FF5CF0]/10 to-white/[0.03] p-5">
+                    <p className="text-[10px] uppercase tracking-[0.25em] text-white/40">Tonight&apos;s prompt</p>
+                    <p className="mt-2 text-lg font-medium leading-snug text-pink-50">
+                      {TONIGHT_PROMPTS[Math.abs(Math.floor(Date.now() / 86400000) + promptOffset) % TONIGHT_PROMPTS.length]}
+                    </p>
+                    <div className="mt-4 flex flex-wrap justify-center gap-2">
+                      <button
+                        type="button"
+                        className="btn-primary px-4 py-2 text-sm"
+                        onClick={() => {
+                          const prompt = TONIGHT_PROMPTS[Math.abs(Math.floor(Date.now() / 86400000) + promptOffset) % TONIGHT_PROMPTS.length];
+                          sendMessage(`Tonight's prompt: ${prompt}`, 'text');
+                          emitEmote('love');
+                        }}
+                      >
+                        Send to my love 💌
+                      </button>
+                      <button type="button" className="btn-ghost px-4 py-2 text-sm" onClick={() => setPromptOffset((v) => v + 1)}>
+                        Another prompt
+                      </button>
+                    </div>
+                  </div>
+                  <p className="max-w-sm text-sm text-white/55">Use the chat on the right. Your characters will act out every message — cute, caring, flirty, all of it.</p>
+                </div>
+              )}
+  
+    </>
+  );
+
   return (
-    <main className="relative mx-auto max-w-[1500px] px-3 py-4 sm:px-7 sm:py-5">
+    <main className={`relative mx-auto max-w-[1500px] ${narrow && panelView ? 'px-3 pb-28 pt-3' : 'px-3 pb-24 pt-4 sm:px-7 sm:pt-5 md:pb-6'}`}>
       <div className="pointer-events-none fixed inset-0 overflow-hidden">
         <motion.div
           className="absolute -left-24 -top-32 h-[420px] w-[420px] rounded-full bg-[#FF5CF0]/20 blur-3xl"
@@ -947,226 +1221,164 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
         )}
       </AnimatePresence>
 
-      <header className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p className="font-hand text-2xl text-white/70">our space</p>
-          <h1 className="font-heading text-2xl font-semibold">{state.room?.name}</h1>
+      <header className="room-topbar mb-3 flex flex-wrap items-center justify-between gap-2.5 rounded-[24px] border border-white/10 bg-white/[0.05] px-3 py-2.5 shadow-[0_12px_40px_-18px_rgba(0,0,0,0.8)] backdrop-blur-xl sm:mb-4 sm:px-4">
+        <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+          <span
+            className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl text-lg font-black text-white shadow-lg shadow-[#FF4D67]/30"
+            style={{ background: 'linear-gradient(135deg,#FF4D67,#FF5CF0 58%,#8A2BE2)' }}
+            aria-hidden="true"
+          >
+            ♥
+          </span>
+          <div className="min-w-0">
+            <p className="font-hand text-lg leading-none text-[#FFB3C7] sm:text-xl">our space</p>
+            <h1 className="truncate font-heading text-sm font-semibold sm:text-base">{state.room?.name}</h1>
+          </div>
+          <span
+            className={`ml-1 hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium sm:inline-flex ${
+              partnerOnlineNow
+                ? 'border-emerald-300/30 bg-emerald-300/10 text-emerald-100'
+                : 'border-white/10 bg-white/5 text-white/50'
+            }`}
+          >
+            <span className={`h-1.5 w-1.5 rounded-full ${partnerOnlineNow ? 'animate-pulse bg-emerald-300' : 'bg-white/30'}`} />
+            {partnerOnlineNow ? `${partner?.name ?? 'Partner'} is here` : 'waiting for them'}
+          </span>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           <CallPanel
             roomId={state.room?.id ?? null}
             myId={session.id}
             partnerId={partner?.id ?? null}
             partnerName={partner?.name ?? null}
-            partnerOnline={Boolean(partner && online[partner.id])}
+            partnerOnline={partnerOnlineNow}
           />
           <PushSetup />
           <PermissionsPanel />
-          <button className="btn-ghost text-sm" onClick={copyInvite}>
-            {copied ? '✓ copied' : 'Copy invite link'}
+          <button className="btn-ghost !rounded-full px-3 py-1.5 text-xs" onClick={copyInvite}>
+            {copied ? '✓ copied' : 'Copy invite'}
           </button>
-          <span className="rounded-full border border-white/15 bg-white/10 px-3 py-1.5 font-mono text-xs tracking-widest">
+          <span className="rounded-full border border-white/15 bg-white/10 px-2.5 py-1.5 font-mono text-[11px] tracking-[0.22em]">
             {state.room?.code}
           </span>
           {secure && (
             <span
-              className="rounded-full border border-emerald-300/30 bg-emerald-300/10 px-3 py-1.5 text-xs text-emerald-100"
+              className="rounded-full border border-emerald-300/30 bg-emerald-300/10 px-2.5 py-1.5 text-[11px] text-emerald-100"
               title={`End-to-end encrypted · key fingerprint ${secure.fingerprint}`}
             >
               🔒 e2ee
             </span>
           )}
-          <span className="text-xs text-white/50">{partner && online[partner.id] ? '● together' : '○ waiting'}</span>
         </div>
-        {copyError && <p className="basis-full text-right text-xs text-[#FF8FAB]" role="alert">{copyError}</p>}
+        {copyError && <p className="basis-full text-left text-xs text-[#FF8FAB] sm:text-right" role="alert">{copyError}</p>}
       </header>
 
-      <ActivityBar active={activity} onChange={(next) => {
-        setActivity(next);
-        getSocket().emit(Events.ROOM_ACTIVITY, { roomId: roomIdRef.current, activity: next });
-        emitAction('TAP');
-        // Auto-open / scroll to whatever the selected tab shows. On phones the
-        // chat lives in a drawer, so choosing "Just talk" opens it directly.
-        const isPhone =
-          typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches;
-        if (next === 'chat' && isPhone) setChatOpen(true);
-        if (isPhone) {
-          window.requestAnimationFrame(() => {
-            document.getElementById('activity-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-          });
-        }
-      }} />
+      <div className="sticky top-0 z-30 -mx-3 mb-3 bg-gradient-to-b from-[#0d0818]/95 via-[#0d0818]/80 to-transparent px-3 pb-2.5 pt-2 backdrop-blur-md sm:-mx-7 sm:px-7">
+        <ActivityBar active={activity} partnerActivity={partnerActivity} onChange={gotoActivity} />
+      </div>
 
-      <div className="mt-4 grid gap-4 xl:grid-cols-[1fr_360px]">
-        <div className="min-w-0 space-y-4">
-          <CharacterStage
-            me={session.character}
-            partner={partnerCharacter}
-            partnerOnline={Boolean(partner && online[partner.id])}
-            partnerTyping={partnerTyping}
-            myUpdate={animations[session.id] ?? null}
-            partnerUpdate={partner ? animations[partner.id] ?? null : null}
-            onCuddle={() => emitAction('CUDDLE')}
-            onEmote={emitEmote}
-            partnerLiveWeights={partnerLive}
-            onLiveFaceWeights={(weights) => {
-              const now = Date.now();
-              if (now - lastLiveSentRef.current < 120 || !roomIdRef.current) return;
-              lastLiveSentRef.current = now;
-              getSocket().emit(Events.LIVE_FACE, {
-                roomId: roomIdRef.current,
-                weights: { jaw: weights.jaw, smile: weights.smile, blink: weights.blink, brow: weights.brow, rotX: weights.rotX, rotY: weights.rotY },
-              });
-            }}
-          />
-
-          <GlassPanel padded className="min-h-[440px]" id="activity-panel">
-            {activity === 'movie' || activity === 'anime' ? (
-              <MovieStage
-                mode={activity}
-                state={state.movie}
-                queue={state.queue}
-                onQueue={updateQueue}
-                onSync={syncMovie}
-                onLoad={loadMedia}
-                onReaction={(emoji) => {
-                  getSocket().emit(Events.REACTION_SEND, { roomId: roomIdRef.current, emoji });
-                }}
-                onAction={emitAction}
-              />
-            ) : activity === 'music' ? (
-              <MusicPanel
-                state={state.music}
-                userId={session.id}
-                onLoad={loadMusic}
-                onSync={syncMusic}
-                onAction={emitAction}
-              />
-            ) : activity === 'drawing' ? (
-              <DrawingPanel
-                strokes={state.drawing}
-                prompt={state.game?.game === 'pictionary' ? PICTIONARY_PROMPTS[Math.abs(Number(state.game.state.idx ?? 0) || 0) % PICTIONARY_PROMPTS.length] : undefined}
-                onStroke={(stroke) => {
-                  getSocket().emit(Events.DRAWING_STROKE, { roomId: roomIdRef.current, stroke });
-                }}
-                onClear={() => {
-                  getSocket().emit(Events.DRAWING_CLEAR, { roomId: roomIdRef.current });
-                }}
-                onAction={emitAction}
-              />
-            ) : activity === 'games' ? (
-              <GamesPanel
-                game={state.game}
-                myId={session.id}
-                partnerId={partner?.id ?? null}
-                selected={selectedGame}
-                onSelect={(id) => { setSelectedGame(id); emitAction('TAP'); }}
-                onAction={emitAction}
-                onGameAction={(game, action, patch) => {
-                  getSocket().emit(Events.GAME_ACTION, { roomId: roomIdRef.current, game, action, patch });
-                }}
-              />
-            ) : activity === 'world' ? (
-              <WorldPanel
-                world={state.world}
-                onUpdate={(patch) => {
-                  getSocket().emit(Events.WORLD_UPDATE, { roomId: roomIdRef.current, patch });
-                }}
-                onAction={emitAction}
-              />
-            ) : activity === 'waves' ? (
-              <WavesPanel
-                waves={state.waves}
-                world={state.world}
-                stylePack={session.character.stylePack}
-                onUpdate={(waveId, patch) => {
-                  updateWave(waveId, patch);
-                }}
-                onWorldUpdate={(patch) => {
-                  getSocket().emit(Events.WORLD_UPDATE, { roomId: roomIdRef.current, patch });
-                }}
-                onAction={emitAction}
-                onAI={(prompt) =>
-                  request<{ ok: boolean; response?: { text?: string }; error?: string }>(
-                    Events.AI_REQUEST,
-                    { roomId: roomIdRef.current, prompt },
-                  )
-                }
-                onBiometric={(sample) => {
-                  getSocket().emit(Events.BIOMETRIC_SAMPLE, {
-                    roomId: roomIdRef.current,
-                    sample,
-                  });
-                }}
-                onCheckout={checkout}
-                userId={session.id}
-                userName={session.name}
-                partnerId={partner?.id ?? null}
-                characterId={session.character.id}
-                onSendSticker={(sticker) => {
-                  sendMessage(sticker, 'sticker');
-                }}
-              />
-            ) : activity === 'characters' ? (
-              <div className="space-y-4">
-                <div className="text-center">
-                  <p className="font-hand text-4xl">two little versions of us ♡</p>
-                  <p className="mx-auto max-w-md text-sm text-white/60">
-                    Restyle yourself right here — every change appears for your partner instantly, wherever they are.
-                  </p>
-                </div>
-                <CharacterStudio
-                  value={session.character}
-                  onChange={updateCharacter}
-                  onRecommendPair={partner ? () => updateCharacter({ accent: partnerCharacter.accent, outfitColor: partnerCharacter.outfitColor }) : undefined}
-                />
-                <div className="flex flex-wrap justify-center gap-2">
-                  {(['HEART_EMOJI', 'SHY_STICKER', 'LAUGH_EMOJI', 'MUSIC_PLAY', 'CUDDLE'] as InteractionAction[]).map((action) => (
-                    <button key={action} className="btn-ghost text-sm capitalize" onClick={() => emitAction(action)}>
-                      {action.toLowerCase().replaceAll('_', ' ')}
-                    </button>
-                  ))}
-                </div>
+      {narrow && panelView ? (
+        <div className="mx-auto w-full max-w-4xl">
+          <div className="mb-2.5 flex items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setPanelView(false);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className="flex items-center gap-1.5 rounded-full border border-white/[0.12] bg-white/[0.06] px-3.5 py-2 text-xs font-semibold text-white/80 backdrop-blur transition active:scale-95"
+            >
+              <span aria-hidden="true">‹</span> Together
+            </button>
+            <div className="flex min-w-0 items-center gap-2 text-right">
+              <span className="text-lg" aria-hidden="true">{currentMeta.emoji}</span>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold text-white">{currentMeta.label}</p>
+                <p className="truncate text-[11px] text-white/45">
+                  {partnerHere ? 'you are both in here ♥' : currentMeta.sub}
+                </p>
               </div>
-            ) : (
-              <div className="flex min-h-[400px] flex-col items-center justify-center gap-4 text-center">
-                <span className="text-6xl">💬</span>
-                <p className="font-hand text-3xl">just us</p>
-                <div className="w-full max-w-md rounded-3xl border border-[#FF5CF0]/25 bg-gradient-to-br from-[#FF5CF0]/10 to-white/[0.03] p-5">
-                  <p className="text-[10px] uppercase tracking-[0.25em] text-white/40">Tonight&apos;s prompt</p>
-                  <p className="mt-2 text-lg font-medium leading-snug text-pink-50">
-                    {TONIGHT_PROMPTS[Math.abs(Math.floor(Date.now() / 86400000) + promptOffset) % TONIGHT_PROMPTS.length]}
-                  </p>
-                  <div className="mt-4 flex flex-wrap justify-center gap-2">
-                    <button
-                      type="button"
-                      className="btn-primary px-4 py-2 text-sm"
-                      onClick={() => {
-                        const prompt = TONIGHT_PROMPTS[Math.abs(Math.floor(Date.now() / 86400000) + promptOffset) % TONIGHT_PROMPTS.length];
-                        sendMessage(`Tonight's prompt: ${prompt}`, 'text');
-                        emitEmote('love');
-                      }}
-                    >
-                      Send to my love 💌
-                    </button>
-                    <button type="button" className="btn-ghost px-4 py-2 text-sm" onClick={() => setPromptOffset((v) => v + 1)}>
-                      Another prompt
-                    </button>
-                  </div>
-                </div>
-                <p className="max-w-sm text-sm text-white/55">Use the chat on the right. Your characters will act out every message — cute, caring, flirty, all of it.</p>
-              </div>
-            )}
+            </div>
+          </div>
+          <GlassPanel padded className="min-h-[calc(100dvh-270px)] !rounded-[26px]" id="activity-panel">
+            <motion.div key={activity} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.22 }}>
+              {panelContent}
+            </motion.div>
           </GlassPanel>
         </div>
+      ) : (
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
+          <div className="min-w-0 space-y-4">
+            <CharacterStage
+              me={session.character}
+              partner={partnerCharacter}
+              partnerOnline={partnerOnlineNow}
+              partnerTyping={partnerTyping}
+              myUpdate={animations[session.id] ?? null}
+              partnerUpdate={partner ? animations[partner.id] ?? null : null}
+              onCuddle={() => emitAction('CUDDLE')}
+              onEmote={emitEmote}
+              partnerLiveWeights={partnerLive}
+              onLiveFaceWeights={(weights) => {
+                const now = Date.now();
+                if (now - lastLiveSentRef.current < 120 || !roomIdRef.current) return;
+                lastLiveSentRef.current = now;
+                getSocket().emit(Events.LIVE_FACE, {
+                  roomId: roomIdRef.current,
+                  weights: { jaw: weights.jaw, smile: weights.smile, blink: weights.blink, brow: weights.brow, rotX: weights.rotX, rotY: weights.rotY },
+                });
+              }}
+            />
 
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-1">
-          <div className="hidden min-h-[520px] md:block xl:max-h-[620px]">{renderChat('dock')}</div>
-          <div className="min-h-[300px] xl:max-h-[320px]">
-            <TimelinePanel entries={state.timeline} />
+            {!narrow && (
+              <GlassPanel padded className="min-h-[440px] scroll-mt-24 !rounded-[26px]" id="activity-panel">
+                <motion.div key={activity} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.22 }}>
+                  {panelContent}
+                </motion.div>
+              </GlassPanel>
+            )}
+
+            {narrow && (
+              <GlassPanel padded className="!rounded-[26px] md:hidden">
+                <p className="font-heading text-base font-semibold">Where are we going tonight?</p>
+                <p className="mt-1 text-xs text-white/50">
+                  Tap any card and the app switches straight to that panel — no scrolling.
+                </p>
+                <div className="mt-3 grid grid-cols-2 gap-2.5">
+                  {(Object.keys(ACTIVITY_META) as ActivityType[]).map((id) => {
+                    const meta = ACTIVITY_META[id];
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => gotoActivity(id)}
+                        className="group relative overflow-hidden rounded-2xl border border-white/10 bg-white/[0.04] p-3 text-left transition active:scale-[0.97]"
+                        style={{ minHeight: 88 }}
+                      >
+                        <span
+                          className="pointer-events-none absolute -right-6 -top-6 h-20 w-20 rounded-full opacity-30 blur-2xl"
+                          style={{ background: meta.tint }}
+                          aria-hidden="true"
+                        />
+                        <span className="relative flex h-9 w-9 items-center justify-center rounded-xl bg-white/10 text-lg">{meta.emoji}</span>
+                        <span className="relative mt-2 block text-[13px] font-semibold text-white">{meta.label}</span>
+                        <span className="relative mt-0.5 block text-[11px] leading-snug text-white/50">{meta.sub}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </GlassPanel>
+            )}
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-1">
+            <div className="hidden min-h-[520px] md:block xl:max-h-[640px]">{renderChat('dock')}</div>
+            <div className="min-h-[300px] xl:max-h-[320px]">
+              <TimelinePanel entries={state.timeline} />
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* Mobile chat: full-screen drawer + launcher (Instagram-style) */}
       <button

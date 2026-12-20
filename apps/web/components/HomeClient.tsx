@@ -4,8 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { GlassPanel, NeonButton } from '@luminova/ui';
-import { colors, gradients } from '@luminova/tokens';
+import { NeonButton } from '@luminova/ui';
 import type { Character } from '@luminova/types';
 import {
   clearServerUrlOverride,
@@ -277,38 +276,83 @@ export default function HomeClient() {
   }, [busy, mode, create, join]);
 
   return (
-    <main className="relative min-h-screen overflow-hidden px-4 py-8 sm:px-10 sm:py-10">
-      <div className="pointer-events-none absolute inset-0 overflow-hidden">
-        {Array.from({ length: 14 }).map((_, i) => (
+    <main className="relative min-h-screen overflow-hidden px-4 py-6 sm:px-10 sm:py-9">
+      <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+        <div className="absolute -left-28 top-8 h-72 w-72 rounded-full bg-[#FF4D67]/20 blur-3xl" />
+        <div className="absolute -right-24 top-36 h-80 w-80 rounded-full bg-[#8A2BE2]/25 blur-3xl" />
+        <div className="absolute bottom-0 left-1/3 h-64 w-64 rounded-full bg-[#4DA6FF]/10 blur-3xl" />
+        {Array.from({ length: 12 }).map((_, i) => (
           <motion.span
             key={i}
-            className="absolute text-rose/50"
+            className="absolute text-rose/40"
             style={{ left: `${(i * 37) % 100}%`, bottom: -20, fontSize: 14 + (i % 4) * 8 }}
-            animate={{ y: [-20, -900], opacity: [0, 0.7, 0] }}
-            transition={{ duration: 12 + (i % 5) * 3, repeat: Infinity, delay: i * 0.7 }}
+            animate={{ y: [-20, -900], opacity: [0, 0.6, 0] }}
+            transition={{ duration: 14 + (i % 5) * 3, repeat: Infinity, delay: i * 0.9 }}
           >
             ♥
           </motion.span>
         ))}
       </div>
 
-      <div className="mx-auto grid max-w-6xl gap-8 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)] lg:items-start">
-        <div>
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6 }}
-          >
-            <div>
-              <span className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-1.5 text-xs uppercase tracking-[0.2em] text-white/70">
-                <span
-                  className="h-2 w-2 rounded-full"
-                  style={{ background: connected ? colors.success : connectionFailed ? colors.danger : colors.warning }}
-                />
-                {connected ? 'connected' : connectionFailed ? 'server unreachable' : 'connecting'}
-              </span>
+      <div className="relative mx-auto max-w-6xl">
+        <motion.header
+          className="mb-8 flex flex-wrap items-center justify-between gap-3"
+          initial={{ opacity: 0, y: -10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.45 }}
+        >
+          <Link href="/" className="flex items-center gap-2.5" aria-label="Luminova home">
+            <span
+              className="grid h-10 w-10 place-items-center rounded-2xl text-lg font-black text-white shadow-lg shadow-[#FF4D67]/30"
+              style={{ background: 'linear-gradient(135deg,#FF4D67,#FF5CF0 58%,#8A2BE2)' }}
+              aria-hidden="true"
+            >
+              ♥
+            </span>
+            <span>
+              <span className="block font-heading text-base font-semibold leading-none tracking-tight">Luminova</span>
+              <span className="mt-1 block text-[10px] uppercase tracking-[0.28em] text-white/40">for two</span>
+            </span>
+          </Link>
+          <div className="flex items-center gap-2">
+            <span
+              className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium ${
+                connected
+                  ? 'border-emerald-300/30 bg-emerald-300/10 text-emerald-100'
+                  : connectionFailed
+                    ? 'border-[#FF8FAB]/40 bg-[#FF8FAB]/10 text-[#FFD3DE]'
+                    : 'border-white/10 bg-white/5 text-white/60'
+              }`}
+              role="status"
+            >
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  connected ? 'animate-pulse bg-emerald-300' : connectionFailed ? 'bg-[#FF8FAB]' : 'bg-amber-300'
+                }`}
+              />
+              {connected ? 'Connected' : connectionFailed ? 'Server unreachable' : 'Connecting…'}
+            </span>
+            {androidDownloadUrl && (
+              <a
+                href={androidDownloadUrl}
+                download
+                className="hidden rounded-full border border-white/10 bg-white/5 px-3.5 py-1.5 text-xs text-white/70 transition hover:bg-white/10 sm:inline-flex"
+              >
+                Android app ↓
+              </a>
+            )}
+          </div>
+        </motion.header>
+
+        <div className="grid gap-8 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)] lg:items-start">
+          <div>
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.6 }}
+            >
               {serverUrl && (
-                <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-white/35">
+                <div className="mb-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-white/35">
                   <span className="break-all">Realtime: {serverUrl}</span>
                   <button
                     type="button"
@@ -325,13 +369,13 @@ export default function HomeClient() {
               )}
               {serverOpen && (
                 <form
-                  className="mt-3 max-w-md rounded-2xl border border-white/15 bg-black/25 p-3"
+                  className="surface-card mb-4 max-w-md p-3.5"
                   onSubmit={(event) => {
                     event.preventDefault();
                     applyServer(serverDraft);
                   }}
                 >
-                  <label htmlFor="realtime-server" className="block text-[10px] font-semibold uppercase tracking-[0.18em] text-white/45">
+                  <label htmlFor="realtime-server" className="eyebrow block">
                     Realtime server address
                   </label>
                   <div className="mt-2 flex flex-wrap gap-2">
@@ -364,7 +408,7 @@ export default function HomeClient() {
                 </form>
               )}
               {connectionFailed && !connected && (
-                <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-white/60">
+                <div className="surface-card mb-4 flex flex-wrap items-center gap-2 p-3 text-xs text-white/65">
                   <span className="break-all">Can&apos;t reach {serverUrl}</span>
                   <button
                     type="button"
@@ -388,217 +432,305 @@ export default function HomeClient() {
                   </button>
                 </div>
               )}
-            </div>
-            <h1
-              className="mt-6 text-[clamp(2.1rem,9vw,3.75rem)] font-bold leading-[1.08]"
-              style={{ fontFamily: "'Poppins', sans-serif" }}
+
+              <p className="eyebrow flex items-center gap-2">
+                <span className="h-px w-6 bg-gradient-to-r from-[#FF4D67] to-transparent" aria-hidden="true" />
+                A little universe for two
+              </p>
+              <h1
+                className="mt-3 text-[clamp(2.35rem,9vw,4.1rem)] font-bold leading-[1.02] tracking-tight"
+                style={{ fontFamily: "'Poppins', sans-serif" }}
+              >
+                Closer,
+                <br />
+                <span className="gradient-text">together.</span>
+              </h1>
+              <p className="mt-4 max-w-lg text-base leading-relaxed text-white/65 sm:text-lg">
+                A shared room for the two of you. Watch movies in perfect sync, chat, call, play games
+                that learn how you love, queue music — and let your little characters live it all with you.
+              </p>
+              <div className="mt-5 flex flex-wrap gap-2">
+                {['🎬 Watch in sync', '💬 Chat & calls', '🎮 Couple games', '🎵 Shared music'].map((label) => (
+                  <span key={label} className="chip">{label}</span>
+                ))}
+              </div>
+            </motion.div>
+
+            <motion.section
+              className="surface-card glow-rose mt-7 p-5 sm:p-6"
+              initial={{ opacity: 0, y: 22 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.45, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
             >
-              Closer,{' '}
-              <span style={{ background: gradients.button, WebkitBackgroundClip: 'text', color: 'transparent' }}>
-                together.
-              </span>
-            </h1>
-            <p className="mt-4 max-w-lg text-base text-white/70 sm:text-lg">
-              A shared room for the two of you. Watch real movies together, chat, play, and let your
-              little characters mirror everything you do — even from thousands of miles apart.
+              <div className="mb-5 grid grid-cols-2 gap-1.5 rounded-2xl border border-white/10 bg-black/25 p-1.5">
+                {(['create', 'join'] as const).map((item) => (
+                  <button
+                    key={item}
+                    type="button"
+                    onClick={() => setMode(item)}
+                    aria-pressed={mode === item}
+                    className={`rounded-xl py-2.5 text-sm font-semibold transition ${
+                      mode === item
+                        ? 'bg-gradient-to-r from-[#FF4D67] to-[#FF5CF0] text-white shadow-lg shadow-[#FF4D67]/25'
+                        : 'text-white/55 hover:bg-white/5 hover:text-white'
+                    }`}
+                  >
+                    {item === 'create' ? '✨ Create a room' : '💌 Join with invite'}
+                  </button>
+                ))}
+              </div>
+
+              <label htmlFor="home-nickname" className="eyebrow mb-1.5 block">Your nickname</label>
+              <input
+                id="home-nickname"
+                className="input"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                onKeyDown={handleKeyDown}
+                placeholder="What should your partner call you?"
+                maxLength={40}
+              />
+
+              <AnimatePresence mode="wait">
+                {mode === 'join' && (
+                  <motion.div
+                    key="join"
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: 'auto' }}
+                    exit={{ opacity: 0, height: 0 }}
+                    className="mt-4 space-y-3 overflow-hidden"
+                  >
+                    <div>
+                      <label htmlFor="home-invite" className="eyebrow mb-1.5 block">Invite link</label>
+                      <input
+                        id="home-invite"
+                        className="input"
+                        value={inviteLink}
+                        onChange={(e) => setInviteLink(e.target.value)}
+                        onKeyDown={handleKeyDown}
+                        placeholder="Paste the invite link they sent you"
+                        aria-label="Invite link"
+                      />
+                    </div>
+                    <div className="flex items-center gap-3 text-[11px] uppercase tracking-[0.2em] text-white/30">
+                      <span className="h-px flex-1 bg-white/10" />
+                      or enter manually
+                      <span className="h-px flex-1 bg-white/10" />
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <input
+                        className="input uppercase tracking-widest"
+                        value={code}
+                        onChange={(e) => setCode(e.target.value)}
+                        onKeyDown={handleKeyDown}
+                        placeholder="Room code"
+                        maxLength={12}
+                        aria-label="Room code"
+                      />
+                      <input
+                        className="input"
+                        value={token}
+                        onChange={(e) => setToken(e.target.value)}
+                        onKeyDown={handleKeyDown}
+                        placeholder="Invite token"
+                        aria-label="Invite token"
+                      />
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              {error && (
+                <p className="mt-4 rounded-xl border border-[#FF8FAB]/25 bg-[#FF8FAB]/10 px-3 py-2 text-sm text-[#FFC7D5]" role="alert">
+                  {error}
+                </p>
+              )}
+
+              <div className="mt-6 flex flex-wrap items-center gap-3">
+                <NeonButton onClick={mode === 'create' ? create : join} disabled={busy || !connected}>
+                  {busy ? 'One moment…' : mode === 'create' ? 'Create our room →' : 'Join them →'}
+                </NeonButton>
+                <span className="text-xs text-white/45">No signup. Just the two of you.</span>
+              </div>
+
+              <div className="mt-5 grid grid-cols-3 gap-2 text-center text-[11px] text-white/50">
+                {[
+                  { step: '1', copy: 'Name & avatar' },
+                  { step: '2', copy: 'Get a room code' },
+                  { step: '3', copy: 'Send the invite' },
+                ].map((item) => (
+                  <div key={item.step} className="rounded-xl border border-white/10 bg-white/[0.03] px-2 py-2.5">
+                    <span className="mx-auto grid h-5 w-5 place-items-center rounded-full bg-white/10 text-[10px] font-bold text-white/80">
+                      {item.step}
+                    </span>
+                    <span className="mt-1.5 block leading-snug">{item.copy}</span>
+                  </div>
+                ))}
+              </div>
+            </motion.section>
+
+            {spaces.length > 0 && (
+              <motion.div
+                className="surface-card mt-5 p-4 sm:p-5"
+                initial={{ opacity: 0, y: 16 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.4, delay: 0.15 }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="font-heading text-sm font-semibold">Your spaces</h2>
+                  <span className="text-[10px] uppercase tracking-wider text-white/35">saved on this device</span>
+                </div>
+                <ul className="mt-3 space-y-2">
+                  {spaces.map((room) => (
+                    <li
+                      key={room.code}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/10 bg-white/[0.03] p-3 transition hover:border-white/20 hover:bg-white/[0.06]"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium">{room.name || 'Our room'}</p>
+                        <p className="mt-1 flex flex-wrap items-center gap-1.5 font-mono text-[11px] tracking-widest text-white/40">
+                          <span className="rounded-md bg-white/10 px-1.5 py-0.5 text-white/70">{room.code}</span>
+                          · {room.key ? '🔒 encrypted' : 'not encrypted'}
+                        </p>
+                      </div>
+                      <div className="flex gap-2">
+                        <button
+                          className="btn-primary px-4 py-2 text-xs"
+                          onClick={() => {
+                            if (room.key) rememberKey(room.code, room.key);
+                            rememberRoom({ ...room });
+                            router.push(
+                              withKey(`/room/${room.code}?token=${encodeURIComponent(room.token)}`, room.key ?? null),
+                            );
+                          }}
+                        >
+                          Open
+                        </button>
+                        <button
+                          className="btn-ghost px-3 py-2 text-xs text-white/45"
+                          aria-label={`Forget ${room.name || room.code}`}
+                          onClick={() => {
+                            forgetRoom(room.code);
+                            setSpaces(listRooms());
+                          }}
+                        >
+                          Forget
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </motion.div>
+            )}
+
+            <div className="mt-5">
+              <div className="surface-card flex flex-wrap items-center justify-between gap-3 p-4">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="icon-tile" aria-hidden="true">📱</span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold">Take Luminova with you</p>
+                    <p className="mt-0.5 text-[11px] text-white/45">Install the Android app — it wraps this same room.</p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {androidDownloadUrl ? (
+                    <a
+                      className="btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs"
+                      href={androidDownloadUrl}
+                      download
+                    >
+                      Download the Android app <span aria-hidden="true">↓</span>
+                    </a>
+                  ) : (
+                    <Link
+                      className="btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs"
+                      href="/download"
+                    >
+                      Get the Android app <span aria-hidden="true">↓</span>
+                    </Link>
+                  )}
+                  <Link href="/download" className="btn-ghost px-3.5 py-2 text-xs">
+                    Install guide
+                  </Link>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <motion.div
+            className="flex flex-col items-center lg:sticky lg:top-6"
+            initial={{ opacity: 0, scale: 0.96 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ duration: 0.7, delay: 0.15 }}
+          >
+            <div className="mb-3 flex w-full items-center justify-between gap-3">
+              <p className="font-hand text-2xl text-[#FFB3C7]">make them yours ♡</p>
+              <span className="chip">✨ Live preview</span>
+            </div>
+            <div className="surface-card glow-violet w-full overflow-hidden p-2 sm:p-3">
+              <div className="rounded-[22px] border border-white/10 bg-black/25 p-2 sm:p-3">
+                <CharacterStudio value={{ ...look, name: name.trim() || 'You' }} onChange={updateLook} />
+              </div>
+            </div>
+            <p className="mt-3 max-w-sm text-center text-xs leading-relaxed text-white/45">
+              Your character is saved with your session and shows up in the room instantly — your partner
+              sees every change live.
             </p>
           </motion.div>
+        </div>
 
-          <GlassPanel className="mt-8" delay={0.1}>
-            <div className="mb-5 flex gap-2 rounded-2xl bg-black/20 p-1.5">
-              {(['create', 'join'] as const).map((item) => (
-                <button
-                  key={item}
-                  onClick={() => setMode(item)}
-                  className={`flex-1 rounded-xl py-2.5 text-sm font-semibold transition ${
-                    mode === item ? 'bg-white/15 text-white' : 'text-white/55 hover:text-white'
-                  }`}
-                >
-                  {item === 'create' ? 'Create a room' : 'Join with invite'}
-                </button>
-              ))}
+        <section className="mt-12">
+          <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
+            <div>
+              <p className="eyebrow">Made for the distance</p>
+              <h2 className="mt-1 font-heading text-xl font-semibold sm:text-2xl">
+                Everything you two need to <span className="gradient-text">feel close</span>
+              </h2>
             </div>
-
-            <label className="mb-1.5 block text-xs uppercase tracking-wider text-white/55">Your nickname</label>
-            <input
-              className="input"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              onKeyDown={handleKeyDown}
-              placeholder="What should your partner call you?"
-              maxLength={40}
-            />
-
-            <AnimatePresence mode="wait">
-              {mode === 'join' && (
-                <motion.div
-                  key="join"
-                  initial={{ opacity: 0, height: 0 }}
-                  animate={{ opacity: 1, height: 'auto' }}
-                  exit={{ opacity: 0, height: 0 }}
-                  className="mt-4 space-y-3"
-                >
-                  <input
-                    className="input"
-                    value={inviteLink}
-                    onChange={(e) => setInviteLink(e.target.value)}
-                    onKeyDown={handleKeyDown}
-                    placeholder="Paste the invite link they sent you"
-                    aria-label="Invite link"
-                  />
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <input
-                      className="input uppercase"
-                      value={code}
-                      onChange={(e) => setCode(e.target.value)}
-                      onKeyDown={handleKeyDown}
-                      placeholder="or room code"
-                      maxLength={12}
-                      aria-label="Room code"
-                    />
-                    <input
-                      className="input"
-                      value={token}
-                      onChange={(e) => setToken(e.target.value)}
-                      onKeyDown={handleKeyDown}
-                      placeholder="or invite token"
-                      aria-label="Invite token"
-                    />
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-
-            {error && (
-              <p className="mt-4 text-sm text-[#FF8FAB]" role="alert">
-                {error}
-              </p>
-            )}
-
-            <div className="mt-6 flex flex-wrap items-center gap-3">
-              <NeonButton onClick={mode === 'create' ? create : join} disabled={busy || !connected}>
-                {busy ? 'One moment…' : mode === 'create' ? 'Create our room →' : 'Join them →'}
-              </NeonButton>
-              <span className="text-xs text-white/45">No signup. Just the two of you.</span>
-            </div>
-          </GlassPanel>
-
-          {spaces.length > 0 && (
-            <div className="mt-5 rounded-2xl border border-white/10 bg-white/[0.04] p-4">
-              <div className="flex items-center justify-between">
-                <h2 className="font-heading text-sm font-semibold">Your spaces</h2>
-                <span className="text-[10px] uppercase tracking-wider text-white/35">saved on this device</span>
-              </div>
-              <ul className="mt-3 space-y-2">
-                {spaces.map((room) => (
-                  <li key={room.code} className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium">{room.name || 'Our room'}</p>
-                      <p className="font-mono text-[11px] tracking-widest text-white/40">
-                        {room.code} · {room.key ? 'encrypted' : 'not encrypted'}
-                      </p>
-                    </div>
-                    <div className="flex gap-2">
-                      <button
-                        className="btn-ghost text-xs"
-                        onClick={() => {
-                          if (room.key) rememberKey(room.code, room.key);
-                          rememberRoom({ ...room });
-                          router.push(
-                            withKey(`/room/${room.code}?token=${encodeURIComponent(room.token)}`, room.key ?? null),
-                          );
-                        }}
-                      >
-                        Open
-                      </button>
-                      <button
-                        className="btn-ghost text-xs text-white/40"
-                        aria-label={`Forget ${room.name || room.code}`}
-                        onClick={() => {
-                          forgetRoom(room.code);
-                          setSpaces(listRooms());
-                        }}
-                      >
-                        Forget
-                      </button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          <div className="mt-5">
-            {androidDownloadUrl ? (
-              <a
-                className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-white/15"
-                href={androidDownloadUrl}
-                download
-              >
-                Download the Android app <span aria-hidden="true">↓</span>
-              </a>
-            ) : (
-              <div>
-                <Link
-                  className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-white/15"
-                  href="/download"
-                >
-                  Get the Android app <span aria-hidden="true">↓</span>
-                </Link>
-                <p className="mt-2 text-xs text-white/40">
-                  Install as a PWA right now, or grab the APK from the download page once it is published.
-                </p>
-              </div>
-            )}
+            <span className="text-xs text-white/40">Works in the browser and the Android app</span>
           </div>
-        </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {[
+              { icon: '🎬', title: 'Watch together', copy: 'Real movie & anime catalogs, one shared player, perfectly in sync — plus your imported watch shelf.', tint: 'from-[#FF4D67]/30 to-[#FF5CF0]/10' },
+              { icon: '💬', title: 'Chat that feels alive', copy: 'Instagram-style chat with replies, reactions, edits, voice notes, stickers and GIFs.', tint: 'from-[#FF5CF0]/30 to-[#8A2BE2]/10' },
+              { icon: '🎮', title: 'Couple games', copy: 'Adaptive truth-or-dare, question ladder, boards and your own invented games — no repeats.', tint: 'from-[#8A2BE2]/30 to-[#4DA6FF]/10' },
+              { icon: '🎵', title: 'Music room', copy: 'Queue songs and playlists together, take turns DJ-ing, and react in real time.', tint: 'from-[#34D399]/30 to-[#4DA6FF]/10' },
+              { icon: '🧸', title: 'Living avatars', copy: 'Cuddle modes, reactions and animations that mirror everything you both do.', tint: 'from-[#FFD93D]/25 to-[#FF4D67]/10' },
+              { icon: '🌍', title: 'A world of your own', copy: 'Decorate a shared space, keep a journal, send video notes and collect 70 little waves.', tint: 'from-[#4DA6FF]/30 to-[#8A2BE2]/10' },
+            ].map((card, i) => (
+              <motion.div
+                key={card.title}
+                initial={{ opacity: 0, y: 18 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true, amount: 0.3 }}
+                transition={{ duration: 0.4, delay: i * 0.05 }}
+                className="surface-card card-lift p-4 sm:p-5"
+              >
+                <span className={`grid h-11 w-11 place-items-center rounded-2xl border border-white/10 bg-gradient-to-br text-xl ${card.tint}`} aria-hidden="true">
+                  {card.icon}
+                </span>
+                <h3 className="mt-3 font-heading text-base font-semibold">{card.title}</h3>
+                <p className="mt-1.5 text-sm leading-relaxed text-white/55">{card.copy}</p>
+              </motion.div>
+            ))}
+          </div>
+        </section>
 
-        <motion.div
-          className="flex flex-col items-center"
-          initial={{ opacity: 0, scale: 0.96 }}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={{ duration: 0.7, delay: 0.15 }}
-        >
-          <p className="mb-2 self-start font-hand text-2xl text-white/70">make them yours ♡</p>
-          <CharacterStudio value={{ ...look, name: name.trim() || 'You' }} onChange={updateLook} />
-          <p className="mt-3 text-center text-xs text-white/40">
-            Your character is saved with your session and shows up in the room instantly.
-          </p>
-        </motion.div>
+        <footer className="mt-12 flex flex-col items-center gap-2 border-t border-white/10 pt-5 text-center text-xs text-white/40">
+          <p className="font-hand text-lg text-white/55">Made for two people who are tired of missing each other.</p>
+          <nav className="flex flex-wrap items-center justify-center gap-3" aria-label="Legal">
+            <Link href="/legal" className="text-white/55 underline-offset-4 transition hover:text-white hover:underline">
+              Privacy &amp; terms
+            </Link>
+            <span aria-hidden="true" className="text-white/20">·</span>
+            <span>Messages stay end-to-end encrypted</span>
+            <span aria-hidden="true" className="text-white/20">·</span>
+            <Link href="/download" className="text-white/55 underline-offset-4 transition hover:text-white hover:underline">
+              Android app
+            </Link>
+          </nav>
+        </footer>
       </div>
-
-      <div className="mx-auto mt-10 max-w-6xl">
-        <div className="grid gap-3 sm:grid-cols-3">
-          {[
-            { icon: '🎬', title: 'Watch together', copy: 'Real movie & anime catalogs, one shared player, perfectly in sync.' },
-            { icon: '🤗', title: 'Cuddle mode', copy: 'Tap cuddle and your two avatars snuggle up in the middle.' },
-            { icon: '💌', title: 'Little moments', copy: 'Chat, journal, games and 70 shared waves — kept just for you.' },
-          ].map((card) => (
-            <div
-              key={card.title}
-              className="rounded-2xl border border-white/10 bg-white/[0.04] p-4"
-            >
-              <span className="text-2xl" aria-hidden="true">{card.icon}</span>
-              <h3 className="mt-2 font-heading text-sm font-semibold">{card.title}</h3>
-              <p className="mt-1 text-xs leading-relaxed text-white/55">{card.copy}</p>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Keeps the layout stable on very short screens. */}
-      <div className="h-4" />
-
-      <footer className="mt-6 flex flex-col items-center gap-2 border-t border-white/10 pt-5 text-center text-xs text-white/40">
-        <p>Made for two people who are tired of missing each other.</p>
-        <nav className="flex items-center gap-4" aria-label="Legal">
-          <Link href="/legal" className="text-white/55 underline-offset-4 transition hover:text-white hover:underline">
-            Privacy &amp; terms
-          </Link>
-          <span aria-hidden="true" className="text-white/20">·</span>
-          <span>Messages stay end-to-end encrypted</span>
-        </nav>
-      </footer>
     </main>
   );
 }

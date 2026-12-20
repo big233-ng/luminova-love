@@ -19,6 +19,7 @@ import type {
   EmoteType,
   InteractionAction,
   MediaCategory,
+  MediaShelfEntry,
   MediaType,
   MovieQueueItem,
   MusicState,
@@ -453,12 +454,16 @@ function validateCharacter(value: unknown, fallback: Character): Character {
     faceShape: pick(raw.faceShape, ['round', 'oval', 'heart', 'square'] as const, fallback.faceShape ?? 'round'),
     outfit: pick(raw.outfit, ['cozy-hoodie', 'sweater', 'dress', 'shirt', 'boss-suit'] as const, fallback.outfit),
     outfitColor: color(raw.outfitColor, fallback.outfitColor ?? '#5A2A4A'),
-    accessory: pick(raw.accessory, ['none', 'glasses', 'bow', 'flower', 'headphones', 'cap', 'tie', 'pacifier'] as const, fallback.accessory ?? 'none'),
+    accessory: pick(raw.accessory, ['none', 'glasses', 'sunglasses', 'bow', 'flower', 'headphones', 'cap', 'beanie', 'crown', 'earrings', 'tie', 'scarf', 'pacifier'] as const, fallback.accessory ?? 'none'),
     personality: pick(raw.personality, ['sunny', 'shy', 'sassy', 'dreamy', 'calm'] as const, fallback.personality ?? 'sunny'),
     stylePack: validateStylePack(raw.stylePack),
     accent: color(raw.accent, fallback.accent),
     bodyShape: pick(raw.bodyShape, ['chibi', 'classic', 'tall'] as const, fallback.bodyShape ?? 'chibi'),
     shoeColor: color(raw.shoeColor, fallback.shoeColor ?? '#2A1622'),
+    ...(typeof raw.freckles === 'boolean' ? { freckles: raw.freckles } : {}),
+    ...(typeof raw.beautyMark === 'boolean' ? { beautyMark: raw.beautyMark } : {}),
+    ...(raw.browStyle ? { browStyle: pick(raw.browStyle, ['soft', 'bold', 'arched'] as const, 'soft') } : {}),
+    ...(raw.lashStyle ? { lashStyle: pick(raw.lashStyle, ['natural', 'glam', 'none'] as const, 'none') } : {}),
   };
 }
 
@@ -796,6 +801,154 @@ io.on('connection', (socket) => {
       }
     },
   );
+
+  // ---------------------------------------------------- shared media shelf --
+  // Titles and songs imported from the couple's other apps (YouTube & YT Music
+  // history, Spotify, MovieBox, Netflix, pasted links) and kept in Postgres so
+  // both partners can pick up where they left off on any device.
+  const shelfSources = new Set([
+    'youtube', 'youtube-music', 'spotify', 'moviebox', 'netflix', 'archive', 'soundcloud', 'link',
+  ]);
+  const shelfKinds = new Set(['video', 'music', 'link']);
+  const shelfStatuses = new Set(['wanted', 'watching', 'finished']);
+  const isHttpUrl = (value: string) => /^https?:\/\//i.test(value);
+
+  socket.on(Events.SHELF_REQUEST, async (payload: { roomId?: string }, ack) => {
+    try {
+      const roomId = validateString(payload?.roomId, 64, '');
+      const room = await resolveRoom(socket, roomId);
+      if (!room) return;
+      const entries = await db.shelf(room.id);
+      ack?.({ ok: true, entries });
+      socket.emit(Events.SHELF_STATE, { entries });
+    } catch (error) {
+      ack?.({ ok: false, error: 'Could not load your saved shelf.' });
+      console.error('[shelf:request] Error:', error);
+    }
+  });
+
+  socket.on(Events.SHELF_IMPORT, async (payload: { roomId?: string; items?: unknown }, ack) => {
+    try {
+      const user = await requireUser(socket, ack);
+      if (!user) return;
+      const roomId = validateString(payload?.roomId, 64, '');
+      const room = await resolveRoom(socket, roomId, ack);
+      if (!room) return;
+      const rawItems = Array.isArray(payload?.items) ? payload.items.slice(0, 80) : [];
+      if (rawItems.length === 0) {
+        ack?.({ ok: false, error: 'Nothing to import.' });
+        return;
+      }
+      const now = Date.now();
+      const entries: MediaShelfEntry[] = [];
+      for (const raw of rawItems) {
+        const item = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+        const url = validateString(item.url, 2000, '');
+        if (!url || !isHttpUrl(url)) continue;
+        const title = validateString(item.title, 180, url);
+        const source = shelfSources.has(String(item.source)) ? (String(item.source) as MediaShelfEntry['source']) : 'link';
+        const kind = shelfKinds.has(String(item.kind)) ? (String(item.kind) as MediaShelfEntry['kind']) : 'link';
+        entries.push({
+          id: randomUUID(),
+          roomId: room.id,
+          addedBy: user.id,
+          addedByName: user.name,
+          source,
+          kind,
+          title,
+          url,
+          note: validateString(item.note, 240, ''),
+          status: 'wanted',
+          progress: 0,
+          positionSec: 0,
+          durationSec: 0,
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+      if (entries.length === 0) {
+        ack?.({ ok: false, error: 'No valid http(s) links found in that import.' });
+        return;
+      }
+      const shelf = await db.addShelfEntries(room.id, entries);
+      ack?.({ ok: true, entries: shelf, added: entries.length });
+      io.to(room.id).emit(Events.SHELF_STATE, { entries: shelf, updatedBy: user.id });
+      void notifyAll({
+        title: `${user.name} linked something new for you two`,
+        body: `${entries.length} title${entries.length === 1 ? '' : 's'} from ${entries[0].source.replace('-', ' ')} — open them together`,
+        url: `/room/${room.code}?token=${room.inviteToken}`,
+        tag: 'shelf',
+      });
+    } catch (error) {
+      ack?.({ ok: false, error: 'Could not import into your shared shelf.' });
+      console.error('[shelf:import] Error:', error);
+    }
+  });
+
+  socket.on(
+    Events.SHELF_UPDATE,
+    async (payload: { roomId?: string; id?: string; patch?: unknown }, ack) => {
+      try {
+        const user = await requireUser(socket, ack);
+        if (!user) return;
+        const roomId = validateString(payload?.roomId, 64, '');
+        const room = await resolveRoom(socket, roomId, ack);
+        if (!room) return;
+        const id = validateString(payload?.id, 64, '');
+        if (!id) {
+          ack?.({ ok: false, error: 'Missing shelf item.' });
+          return;
+        }
+        const raw = (payload?.patch && typeof payload.patch === 'object' && !Array.isArray(payload.patch)
+          ? payload.patch
+          : {}) as Record<string, unknown>;
+        const patch: Partial<Pick<MediaShelfEntry, 'title' | 'note' | 'status' | 'progress' | 'positionSec' | 'durationSec'>> = {};
+        if (typeof raw.title === 'string' && raw.title.trim()) patch.title = raw.title.trim().slice(0, 180);
+        if (typeof raw.note === 'string') patch.note = raw.note.slice(0, 240);
+        if (shelfStatuses.has(String(raw.status))) patch.status = String(raw.status) as MediaShelfEntry['status'];
+        if (raw.progress !== undefined) patch.progress = validateNumber(raw.progress, 0, 1, 0);
+        if (raw.positionSec !== undefined) patch.positionSec = validateNumber(raw.positionSec, 0, 86400, 0);
+        if (raw.durationSec !== undefined) patch.durationSec = validateNumber(raw.durationSec, 0, 86400, 0);
+        if (Object.keys(patch).length === 0) {
+          ack?.({ ok: false, error: 'Nothing to update.' });
+          return;
+        }
+        const updated = await db.updateShelfEntry(room.id, id, patch);
+        if (!updated) {
+          ack?.({ ok: false, error: 'That shelf item is gone.' });
+          return;
+        }
+        const shelf = await db.shelf(room.id);
+        ack?.({ ok: true, entry: updated, entries: shelf });
+        io.to(room.id).emit(Events.SHELF_STATE, { entries: shelf, updatedBy: user.id });
+      } catch (error) {
+        ack?.({ ok: false, error: 'Could not update your shelf.' });
+        console.error('[shelf:update] Error:', error);
+      }
+    },
+  );
+
+  socket.on(Events.SHELF_REMOVE, async (payload: { roomId?: string; id?: string }, ack) => {
+    try {
+      const user = await requireUser(socket, ack);
+      if (!user) return;
+      const roomId = validateString(payload?.roomId, 64, '');
+      const room = await resolveRoom(socket, roomId, ack);
+      if (!room) return;
+      const id = validateString(payload?.id, 64, '');
+      if (!id) {
+        ack?.({ ok: false, error: 'Missing shelf item.' });
+        return;
+      }
+      await db.removeShelfEntry(room.id, id);
+      const shelf = await db.shelf(room.id);
+      ack?.({ ok: true, entries: shelf });
+      io.to(room.id).emit(Events.SHELF_STATE, { entries: shelf, updatedBy: user.id });
+    } catch (error) {
+      ack?.({ ok: false, error: 'Could not remove that item.' });
+      console.error('[shelf:remove] Error:', error);
+    }
+  });
 
   socket.on(
     Events.QUEUE_UPDATE,
@@ -1181,7 +1334,7 @@ io.on('connection', (socket) => {
           // Bound payload size and only allow JSON-safe primitives/arrays/objects.
           const safe = JSON.parse(JSON.stringify(raw)) as Record<string, unknown>;
           const bytes = JSON.stringify(safe).length;
-          if (bytes > 12000) {
+          if (bytes > 32000) {
             ack?.({ ok: false, error: 'Game update is too large.' });
             return;
           }

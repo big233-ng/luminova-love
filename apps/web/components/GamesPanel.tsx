@@ -74,17 +74,26 @@ const MOODS: { id: GameDef['mood'] | 'all'; label: string }[] = [
   { id: 'all', label: 'All' }, { id: 'cozy', label: 'Cozy' }, { id: 'flirty', label: 'Flirty' }, { id: 'deep', label: 'Deep' }, { id: 'playful', label: 'Playful' },
 ];
 const QUESTION_LADDER = {
-  light: ['What is your go-to comfort meal when you have had a long day?','What song can you never skip when it comes on?','What is the funniest thing that happened to you this week?','If we could teleport anywhere for dinner tonight, where are we going?','What is a tiny habit of mine that you secretly find cute?','What movie or show could you rewatch 10 times without getting bored?'],
-  personal: ['What was your exact first impression of me?','When did you first realize you really liked me?','What is one thing I do that instantly makes you feel cared for?','What is a goal you want to achieve in the next year that we have not talked about much?','What does your ideal lazy Sunday morning look like when we are finally together?','What is one memory of us that always makes you smile when you think about it?'],
-  deep: ['What is one fear you have about relationships that you rarely share?','How do you best like to be comforted when you are stressed or overwhelmed?','What is something you are proud of yourself for overcoming?','Where do you picture the two of us five years from now?','Is there anything you have been wanting to ask me lately?'],
+  light: ['What is your go-to comfort meal when you have had a long day?','What song can you never skip when it comes on?','What is the funniest thing that happened to you this week?','If we could teleport anywhere for dinner tonight, where are we going?','What is a tiny habit of mine that you secretly find cute?','What movie or show could you rewatch 10 times without getting bored?','What made you laugh out loud this week?','What snack should we always have on a call?','What app do you open first when you wake up?','What is your perfect lazy Sunday?','What is one small thing you are looking forward to?','What is your favorite way to wind down at night?'],
+  personal: ['What was your exact first impression of me?','When did you first realize you really liked me?','What is one thing I do that instantly makes you feel cared for?','What is a goal you want to achieve in the next year that we have not talked about much?','What does your ideal lazy Sunday morning look like when we are finally together?','What is one memory of us that always makes you smile when you think about it?','What is something you wish I knew without you having to say it?','What moment made you realize I was different?','What is one thing we do that feels like home?','What is a compliment you have been holding back?','What do you brag about when you talk about us?','What is one thing you want me to ask you more often?'],
+  deep: ['What is one fear you have about relationships that you rarely share?','How do you best like to be comforted when you are stressed or overwhelmed?','What is something you are proud of yourself for overcoming?','Where do you picture the two of us five years from now?','Is there anything you have been wanting to ask me lately?','What is a dream you have quietly given up on, and why?','What do you need most from me when you are anxious?','What is one apology you have never heard?','What does commitment look like to you on a hard day?','What is a fear about the future you want us to face together?'],
 } as const;
 const TRUTH_DARE = {
-  sweet: { truths: ['What is your favorite photo of us (or of me) on your phone right now?','What is the best compliment I have ever given you?','What small thing I do makes your day better?'], dares: ['Send a 15-second voice note describing what you would do if I were sitting next to you.','Show the last photo in your camera roll — no deleting.','Give me your best 30-second hyping-up speech.'] },
-  spicy: { truths: ['What is the first physical feature of mine that caught your eye?','What outfit of mine is your absolute favorite?','When was the last time you daydreamed about me during the day?'], dares: ['Do a 15-second slow-motion wink and smirk without laughing.','Whisper your favorite thing about me close to the mic.','Deliver the cheesiest pickup line you know with a straight face.'] },
-  bold: { truths: ['What is one thing on your romantic bucket list that you want us to try together?','What is your biggest turn-on that has nothing to do with physical touch?','What is one thing you want more of when we are together?'], dares: ['Let your partner pick a flirty caption for your next post (delete after 1 hour).','Recreate a cute pose from a photo on camera right now.','Hold eye contact on video for 45 seconds — first to laugh owes two dares.'] },
+  sweet: {
+    truths: ['What is your favorite photo of us (or of me) on your phone right now?','What is the best compliment I have ever given you?','What small thing I do makes your day better?','What is the cutest thing I have ever said half-asleep?','What is your favorite memory from the first week we talked?','What is one thing about me that made you smile today?'],
+    dares: ['Send a 15-second voice note describing what you would do if I were sitting next to you.','Show the last photo in your camera roll — no deleting.','Give me your best 30-second hyping-up speech.','Send a selfie with the biggest smile you can manage right now.','Type a heart with every word of your next message.','Do your best impression of me ordering food.'],
+  },
+  spicy: {
+    truths: ['What is the first physical feature of mine that caught your eye?','What outfit of mine is your absolute favorite?','When was the last time you daydreamed about me during the day?','What is one thing I do that you find unfairly attractive?','What is a date idea you have been too shy to suggest?','What was the moment you wanted to kiss me the most?'],
+    dares: ['Do a 15-second slow-motion wink and smirk without laughing.','Whisper your favorite thing about me close to the mic.','Deliver the cheesiest pickup line you know with a straight face.','Send a voice note saying my name in your most dramatic voice.','Text me three emojis that describe how you feel right now — no explaining.','Hold a flirtatious stare at the camera for 20 seconds.'],
+  },
+  bold: {
+    truths: ['What is one thing on your romantic bucket list that you want us to try together?','What is your biggest turn-on that has nothing to do with physical touch?','What is one thing you want more of when we are together?','What is a fantasy date you would never admit to anyone but me?','What is the boldest thing you have wanted to say to me but held back?','What makes you feel most wanted by me?'],
+    dares: ['Let your partner pick a flirty caption for your next post (delete after 1 hour).','Recreate a cute pose from a photo on camera right now.','Hold eye contact on video for 45 seconds — first to laugh owes two dares.','Send the most dramatic goodnight voice note you can.','Describe our dream night together in exactly three sentences.','Let your partner choose your next ringtone from a voice note you record now.'],
+  },
 } as const;
-const KNOW_ME = ['My exact coffee/tea or favorite drink order:','My biggest pet peeve:','My dream vacation destination:','The food I would refuse to eat even for $100:','My favorite time of day:','One talent or skill I wish I had:','My go-to karaoke song:','The way I usually fall asleep (position/routine):','My favorite scent on a person:',"What I'm most likely doing if I don't text back for 2 hours:"];
-const WOULD_YOU_RATHER = [['A surprise visit tomorrow','A planned dream vacation next month'],['Cook together on call','Watch a movie together in silence'],['A long handwritten letter','A sweet voice note every morning'],['Slow dance in the kitchen','Stargaze on a rooftop'],['Matching hoodies','Matching phone wallpapers'],['A cozy rainy day in','A spontaneous city adventure'],['Re-read our old messages','Make a new memory right now'],['One long hug','A thousand little kisses']];
+const KNOW_ME = ['My exact coffee/tea or favorite drink order:','My biggest pet peeve:','My dream vacation destination:','The food I would refuse to eat even for $100:','My favorite time of day:','One talent or skill I wish I had:','My go-to karaoke song:','The way I usually fall asleep (position/routine):','My favorite scent on a person:','What I\'m most likely doing if I don\'t text back for 2 hours:','The gift I would secretly love to receive:','My most-used emoji and why:','The childhood memory I tell best:','What instantly ruins my mood:','My comfort show or movie:','The compliment I never get tired of hearing:'];
+const WOULD_YOU_RATHER = [['A surprise visit tomorrow','A planned dream vacation next month'],['Cook together on call','Watch a movie together in silence'],['A long handwritten letter','A sweet voice note every morning'],['Slow dance in the kitchen','Stargaze on a rooftop'],['Matching hoodies','Matching phone wallpapers'],['A cozy rainy day in','A spontaneous city adventure'],['Re-read our old messages','Make a new memory right now'],['One long hug','A thousand little kisses'],['A home-cooked dinner date','A fancy restaurant we dressed up for'],['Wake up early to see the sunrise together','Stay up all night talking'],['A pet we raise together','A tiny balcony garden'],['A playlist made for me','A poem written for me'],['A road trip with no plan','A weekend cabin with no signal'],['Dance in the rain','Sing badly in the car'],['Breakfast in bed','Midnight snacks together'],['A slow burn romance','A love-at-first-sight story']];
 const DATE_ROULETTE = ['Same-song slow dance on call','Order the same dessert and rate it','Build a shared playlist of 5 songs','Draw each other in 60 seconds','Plan our next real-life date minute by minute','Watch the same sunset/moon (send a pic)','Write a 4-line poem about us','Show-and-tell: one object that reminds you of us'];
 const LOVE_DICE_ACTIONS = ['compliment','confess','dare','memory','plan','flirt'];
 const LOVE_DICE_VIBES = ['sweet','silly','bold','soft','dramatic','secret'];
@@ -104,6 +113,116 @@ const TRIVIA = COUPLE_TRIVIA;
 const PILLOW_ITEMS = ['Under the blankets together', 'Lights dimmed', 'Headphones on', 'Same movie or song queued', 'Snacks/drinks ready', 'Phones on Do Not Disturb', 'One shared-home idea agreed'];
 const ESCAPE_SYMBOLS = ['♡', '☾', '✿', '★', '☁', '✦'];
 function pick<T>(arr: readonly T[], n: number) { return arr[((n % arr.length) + arr.length) % arr.length]; }
+
+/** Deterministic shuffle so both partners draw the same next prompt. */
+function shuffleSeeded<T>(arr: readonly T[], seed: number): T[] {
+  const copy = [...arr];
+  let s = (seed || 1) >>> 0;
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    const j = s % (i + 1);
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+/**
+ * Draw the next prompt the couple has not seen yet. When a deck is exhausted
+ * it shuffles a fresh cycle (reset=true) so nothing stays repetitive.
+ */
+function drawUnseen(
+  pool: readonly string[],
+  seenRaw: unknown,
+  seed: number,
+): { text: string; seen: string[]; reset: boolean; remaining: number } {
+  const clean = Array.from(new Set(pool.filter((p) => typeof p === 'string' && p.trim())));
+  if (clean.length === 0) return { text: '', seen: [], reset: false, remaining: 0 };
+  const seen = Array.isArray(seenRaw)
+    ? (seenRaw as unknown[]).filter((v): v is string => typeof v === 'string' && clean.includes(v))
+    : [];
+  let available = clean.filter((p) => !seen.includes(p));
+  let reset = false;
+  if (available.length === 0) {
+    available = clean;
+    reset = true;
+  }
+  const text = shuffleSeeded(available, seed + Math.imul(seen.length + 1, 7919))[0];
+  const nextSeen = reset ? [text] : [...seen, text];
+  return { text, seen: nextSeen, reset, remaining: Math.max(0, clean.length - nextSeen.length) };
+}
+
+function mixPool(base: readonly string[], custom: unknown): string[] {
+  const extra = Array.isArray(custom)
+    ? custom.filter((v): v is string => typeof v === 'string' && v.trim().length > 0).map((v) => v.trim())
+    : [];
+  return [...extra, ...base];
+}
+
+function cleanList(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((v): v is string => typeof v === 'string' && v.trim().length > 0).map((v) => v.trim())
+    : [];
+}
+
+const ADAPTIVE_TIP =
+  'Adaptive flow: the next prompt is chosen from what you have not seen yet, and the tier climbs as you answer more rounds together.';
+
+function PromptDeckControls({
+  label,
+  items,
+  onRemove,
+}: {
+  label: string;
+  items: string[];
+  onRemove: (text: string) => void;
+}) {
+  if (items.length === 0) return null;
+  return (
+    <div className="rounded-xl border border-white/10 bg-black/15 p-2.5">
+      <p className="text-[10px] uppercase tracking-[0.2em] text-white/40">{label} · {items.length}</p>
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {items.map((item) => (
+          <span key={item} className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-pink-300/25 bg-pink-400/10 px-2.5 py-1 text-[11px] text-pink-50">
+            <span className="truncate">{item}</span>
+            <button type="button" onClick={() => onRemove(item)} aria-label="Remove prompt" className="shrink-0 text-pink-200/60 hover:text-white">×</button>
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function AddPromptRow({
+  placeholder,
+  onAdd,
+  buttonLabel = 'Add',
+}: {
+  placeholder: string;
+  onAdd: (text: string) => void;
+  buttonLabel?: string;
+}) {
+  const [value, setValue] = useState('');
+  const submit = () => {
+    const text = value.trim();
+    if (!text) return;
+    onAdd(text);
+    setValue('');
+  };
+  return (
+    <div className="flex gap-2">
+      <input
+        className="input min-w-0 flex-1 py-2 text-sm"
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } }}
+        placeholder={placeholder}
+        aria-label={placeholder}
+        maxLength={180}
+      />
+      <SmallBtn tone="primary" onClick={submit}>{buttonLabel}</SmallBtn>
+    </div>
+  );
+}
 
 export function GamesPanel({ game, myId, partnerId, selected, onSelect, onAction, onGameAction }: { game: GameState | null; myId: string; partnerId: string | null; selected: string; onSelect: (id: string) => void; onAction: (action: InteractionAction) => void; onGameAction: (game: string, action: GameAction, patch?: Record<string, unknown>) => void; }) {
   const [mood, setMood] = useState<GameDef['mood'] | 'all'>('all');
@@ -149,7 +268,7 @@ export function GamesPanel({ game, myId, partnerId, selected, onSelect, onAction
         <div className="mt-4 space-y-4">
           {selected === 'question-ladder' && <QuestionLadder state={state} myId={myId} text={text} guess={guess} setText={setText} setGuess={setGuess} patch={patch} bump={bump} onAction={onAction} />}
           {selected === 'truth-dare' && <TruthDare state={state} myId={myId} partnerId={partnerId} patch={patch} onAction={onAction} />}
-          {selected === 'know-me' && <KnowMe state={state} myId={myId} mine={mine} theirs={theirs} text={text} guess={guess} setText={setText} setGuess={setGuess} patch={patch} bump={bump} />}
+          {selected === 'know-me' && <KnowMe state={state} myId={myId} partnerId={partnerId} text={text} guess={guess} setText={setText} setGuess={setGuess} patch={patch} bump={bump} onAction={onAction} />}
           {selected === 'story-madlibs' && <StoryGame state={state} myId={myId} partnerId={partnerId} text={text} setText={setText} patch={patch} onAction={onAction} />}
           {selected === 'compliment-duel' && <ComplimentDuel state={state} myId={myId} partnerId={partnerId} text={text} setText={setText} patch={patch} bump={bump} onAction={onAction} />}
           {selected === 'vibe-guess' && <VibeGuess state={state} myId={myId} mine={mine} theirs={theirs} text={text} guess={guess} setText={setText} setGuess={setGuess} patch={patch} bump={bump} />}
@@ -176,7 +295,7 @@ export function GamesPanel({ game, myId, partnerId, selected, onSelect, onAction
           {selected === 'love-fleet' && <LoveFleet state={state} myId={myId} partnerId={partnerId} patch={patch} bump={bump} onAction={onAction} />}
           {selected === 'typing-race' && <TypingRace state={state} myId={myId} partnerId={partnerId} patch={patch} bump={bump} onAction={onAction} />}
           {selected === 'rapid-fire' && <RapidFire state={state} myId={myId} partnerId={partnerId} patch={patch} bump={bump} onAction={onAction} />}
-          {selected === 'custom-create' && <CustomCreate state={state} myId={myId} patch={patch} bump={bump} onAction={onAction} />}
+          {selected === 'custom-create' && <CustomCreate state={state} myId={myId} partnerId={partnerId} patch={patch} bump={bump} onAction={onAction} />}
           {selected === 'reversi' && <Reversi state={state} myId={myId} partnerId={partnerId} patch={patch} bump={bump} onAction={onAction} />}
           {selected === 'wordle-duo' && <WordleDuo state={state} myId={myId} partnerId={partnerId} patch={patch} bump={bump} onAction={onAction} />}
           {selected === 'hangman' && <Hangman state={state} myId={myId} partnerId={partnerId} patch={patch} bump={bump} onAction={onAction} />}
@@ -205,52 +324,350 @@ function Prompt({ label, text }: { label: string; text: string }) {
   return <div className="rounded-xl bg-gradient-to-br from-[#FF4D67]/15 to-[#7C3AED]/15 p-4 text-sm"><p className="text-[11px] uppercase tracking-wider text-white/45">{label}</p><p className="mt-2 text-white/90">{text}</p></div>;
 }
 
+const LADDER_LEVELS = ['light', 'personal', 'deep'] as const;
+type LadderLevel = (typeof LADDER_LEVELS)[number];
+
+function suggestedLadderLevel(played: number, matched: number): LadderLevel {
+  const rate = played > 0 ? matched / (played * 2) : 0;
+  if (played >= 5 || (played >= 3 && rate >= 0.5)) return 'deep';
+  if (played >= 2 || rate >= 0.5) return 'personal';
+  return 'light';
+}
+
 function QuestionLadder({ state, myId, text, guess, setText, setGuess, patch, bump, onAction }: any) {
-  const level = (state.level as 'light' | 'personal' | 'deep') ?? 'light';
-  const idx = (state.idx as number) ?? 0;
-  const pool = QUESTION_LADDER[level];
-  const q = pool[idx % pool.length];
+  const level = (LADDER_LEVELS as readonly string[]).includes(state.level) ? (state.level as LadderLevel) : 'light';
+  const seen = (state.seen as Record<string, string[]> | undefined) ?? {};
+  const custom = cleanList(state.custom);
+  const pool = mixPool(QUESTION_LADDER[level], custom);
+  const drawn = drawUnseen(pool, seen[level], level.length * 97 + 13);
+  const q = typeof state.prompt === 'string' && state.prompt ? state.prompt : drawn.text;
+  const total = new Set(pool).size;
+  const seenCount = drawn.seen.length;
+  const stats = (state.stats as { played?: number; matched?: number } | undefined) ?? {};
+  const played = stats.played ?? 0;
+  const matched = stats.matched ?? 0;
+  const suggested = suggestedLadderLevel(played, matched);
   const round = (state.round as Record<string, any>) ?? {};
   const mine = round[myId] ?? {};
   const otherId = Object.keys(round).find((k) => k !== myId);
   const theirs = otherId ? round[otherId] : null;
   const revealed = !!(mine.answer && theirs?.answer);
+  const scored = !!round.scored;
+
+  const nextPrompt = (nextLevel: LadderLevel) => {
+    const nextPool = mixPool(QUESTION_LADDER[nextLevel], custom);
+    const nextSeen = (seen[nextLevel] ?? []) as string[];
+    const next = drawUnseen(nextPool, nextSeen, nextLevel.length * 97 + 13 + (nextSeen.length + 1) * 31);
+    patch({
+      level: nextLevel,
+      prompt: next.text,
+      seen: { ...seen, [nextLevel]: next.seen },
+      round: {},
+    });
+    setText('');
+    setGuess('');
+    if (next.reset) onAction('TAP');
+  };
+
+  const scoreRound = () => {
+    if (scored) return;
+    const norm = (value: unknown) => String(value ?? '').toLowerCase().trim();
+    const meRight = Boolean(mine.guess && theirs?.answer && norm(mine.guess) === norm(theirs.answer));
+    const theyRight = Boolean(theirs?.guess && mine.answer && norm(theirs.guess) === norm(mine.answer));
+    bump(meRight ? 1 : 0, theyRight ? 1 : 0);
+    patch({
+      round: { ...round, scored: true },
+      stats: { played: played + 1, matched: matched + (meRight ? 1 : 0) + (theyRight ? 1 : 0) },
+    });
+    onAction('CUDDLE');
+  };
+
   return <div className="space-y-3">
-    <div className="flex flex-wrap gap-2">{(['light','personal','deep'] as const).map((l) => <button key={l} onClick={() => { patch({ level: l, idx: 0, round: {} }); onAction('TAP'); }} className={`rounded-full px-3 py-1.5 text-xs capitalize ${level===l?'bg-white/20':'bg-white/5 text-white/60'}`}>{l}</button>)}<SmallBtn onClick={() => patch({ idx: idx + 1, round: {} })}>Next question</SmallBtn></div>
-    <Prompt label="Question" text={q} />
-    <p className="text-xs text-white/50">Mind-reader bet: guess their answer first. Right guess = they owe you a flirty dare. Wrong = you answer too.</p>
-    <div className="grid gap-3 sm:grid-cols-2"><Field label="Your guess about them" value={guess} onChange={setGuess} placeholder="I think you'll say..." /><Field label="Your real answer" value={text} onChange={setText} placeholder="My real answer..." /></div>
-    <div className="flex flex-wrap gap-2"><SmallBtn tone="primary" onClick={() => { if (!text.trim() && !guess.trim()) return; patch({ round: { ...round, [myId]: { guess: guess.trim(), answer: text.trim() } } }); onAction('HEART_EMOJI'); }}>Lock in</SmallBtn>{revealed && <SmallBtn onClick={() => { const meRight = mine.guess && theirs?.answer && mine.guess.toLowerCase().trim() === theirs.answer.toLowerCase().trim(); const theyRight = theirs?.guess && mine.answer && theirs.guess.toLowerCase().trim() === mine.answer.toLowerCase().trim(); bump(meRight?1:0, theyRight?1:0); onAction('CUDDLE'); }}>Score round</SmallBtn>}</div>
-    <div className="grid gap-3 sm:grid-cols-2 text-sm"><div className="rounded-xl bg-black/20 p-3"><p className="text-[11px] text-white/40 mb-1">You</p><p><span className="text-white/40">Guess:</span> {mine.guess || '—'}</p><p><span className="text-white/40">Answer:</span> {mine.answer || '—'}</p></div><div className="rounded-xl bg-black/20 p-3"><p className="text-[11px] text-white/40 mb-1">Them</p>{revealed ? <><p><span className="text-white/40">Guessed you:</span> {theirs?.guess || '—'}</p><p><span className="text-white/40">Answer:</span> {theirs?.answer || '—'}</p></> : <p className="text-white/40">Hidden until you both answer…</p>}</div></div>
+    <div className="flex flex-wrap items-center gap-2">
+      {LADDER_LEVELS.map((l) => (
+        <button
+          key={l}
+          type="button"
+          onClick={() => { if (l !== level) nextPrompt(l); onAction('TAP'); }}
+          className={`relative rounded-full px-3 py-1.5 text-xs capitalize transition ${level === l ? 'bg-white/20 text-white' : 'bg-white/5 text-white/60 hover:bg-white/10'}`}
+        >
+          {l}
+          {suggested === l && level !== l && <span className="ml-1 text-[10px] text-emerald-300">●</span>}
+        </button>
+      ))}
+      <SmallBtn onClick={() => nextPrompt(level)}>Next question →</SmallBtn>
+      {suggested !== level && (
+        <SmallBtn tone="primary" onClick={() => nextPrompt(suggested)}>Adaptive next · {suggested}</SmallBtn>
+      )}
+    </div>
+    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-white/45">
+      <span>Deck {seenCount}/{total} seen{seenCount >= total && total > 0 ? ' · fresh cycle when exhausted' : ''}</span>
+      <span>Rounds answered: {played} · {played < 2 ? `${2 - played} more to level up` : suggested === level ? 'top tier unlocked' : 'ready for the next tier'}</span>
+    </div>
+    <Prompt label={`${level} question${state.prompt && drawn.reset ? ' · fresh cycle' : ''}`} text={q} />
+    <p className="text-xs text-white/50">Mind-reader bet: guess their answer first. Right guess = they owe you a flirty dare. Wrong = you answer too. The ladder adapts to how well you read each other.</p>
+    <div className="grid gap-3 sm:grid-cols-2">
+      <Field label="Your guess about them" value={guess} onChange={setGuess} placeholder="I think you'll say..." />
+      <Field label="Your real answer" value={text} onChange={setText} placeholder="My real answer..." />
+    </div>
+    <div className="flex flex-wrap gap-2">
+      <SmallBtn tone="primary" onClick={() => { if (!text.trim() && !guess.trim()) return; patch({ round: { ...round, [myId]: { guess: guess.trim(), answer: text.trim() } } }); onAction('HEART_EMOJI'); }}>Lock in</SmallBtn>
+      {revealed && !scored && <SmallBtn onClick={scoreRound}>Score round</SmallBtn>}
+      {revealed && scored && <span className="self-center text-xs text-emerald-200/80">Scored ✓ — hit Next for a new question</span>}
+    </div>
+    <div className="grid gap-3 text-sm sm:grid-cols-2">
+      <div className="rounded-xl bg-black/20 p-3">
+        <p className="mb-1 text-[11px] text-white/40">You</p>
+        <p><span className="text-white/40">Guess:</span> {mine.guess || '—'}</p>
+        <p><span className="text-white/40">Answer:</span> {mine.answer || '—'}</p>
+      </div>
+      <div className="rounded-xl bg-black/20 p-3">
+        <p className="mb-1 text-[11px] text-white/40">Them</p>
+        {revealed ? <>
+          <p><span className="text-white/40">Guessed you:</span> {theirs?.guess || '—'}</p>
+          <p><span className="text-white/40">Answer:</span> {theirs?.answer || '—'}</p>
+        </> : <p className="text-white/40">Hidden until you both answer…</p>}
+      </div>
+    </div>
+    <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
+      <p className="text-[11px] uppercase tracking-[0.2em] text-white/40">Your own questions</p>
+      <p className="mt-1 text-xs text-white/45">Write questions only the two of you would think of — they join the deck and never repeat.</p>
+      <div className="mt-2 space-y-2">
+        <AddPromptRow
+          placeholder="Add a question for the deck…"
+          buttonLabel="Add to deck"
+          onAdd={(value) => {
+            if (custom.includes(value)) return;
+            patch({ custom: [...custom, value] });
+            onAction('TAP');
+          }}
+        />
+        <PromptDeckControls label="Added by you two" items={custom} onRemove={(item) => patch({ custom: custom.filter((entry) => entry !== item) })} />
+      </div>
+    </div>
+    <p className="text-[11px] leading-relaxed text-white/35">{ADAPTIVE_TIP}</p>
   </div>;
+}
+
+const DARE_TIERS = ['sweet', 'spicy', 'bold'] as const;
+type DareTier = (typeof DARE_TIERS)[number];
+type CustomDare = { tier: DareTier; text: string };
+
+function suggestedDareTier(rounds: number): DareTier {
+  if (rounds >= 6) return 'bold';
+  if (rounds >= 3) return 'spicy';
+  return 'sweet';
 }
 
 function TruthDare({ state, myId, partnerId, patch, onAction }: any) {
-  const tier = (state.tier as 'sweet'|'spicy'|'bold') ?? 'sweet';
-  const kind = (state.kind as 'truth'|'dare') ?? 'truth';
-  const idx = (state.idx as number) ?? 0;
-  const pool = TRUTH_DARE[tier][kind === 'truth' ? 'truths' : 'dares'];
-  const prompt = pool[idx % pool.length];
+  const tier: DareTier = (DARE_TIERS as readonly string[]).includes(state.tier) ? (state.tier as DareTier) : 'sweet';
+  const kind: 'truth' | 'dare' = state.kind === 'dare' ? 'dare' : 'truth';
+  const rounds = (state.rounds as number) ?? 0;
+  const seen = (state.seen as Record<string, string[]> | undefined) ?? {};
+  const customTruths = (Array.isArray(state.customTruths) ? state.customTruths : []).filter((item: unknown): item is CustomDare => Boolean(item && typeof item === 'object' && typeof (item as CustomDare).text === 'string')) as CustomDare[];
+  const customDares = (Array.isArray(state.customDares) ? state.customDares : []).filter((item: unknown): item is CustomDare => Boolean(item && typeof item === 'object' && typeof (item as CustomDare).text === 'string')) as CustomDare[];
+  const [addKind, setAddKind] = useState<'truth' | 'dare'>(kind);
+  const [addTier, setAddTier] = useState<DareTier>(tier);
+  const myCustom: CustomDare[] = kind === 'truth' ? customTruths : customDares;
+  const addExisting: CustomDare[] = addKind === 'truth' ? customTruths : customDares;
+  const addKey = addKind === 'truth' ? 'customTruths' : 'customDares';
+  const tierCustom = myCustom.filter((item) => item.tier === tier).map((item) => item.text);
+  const pool = mixPool(TRUTH_DARE[tier][kind === 'truth' ? 'truths' : 'dares'], tierCustom);
+  const key = `${tier}:${kind}`;
+  const drawn = drawUnseen(pool, seen[key], key.length * 53 + 7);
+  const prompt = typeof state.prompt === 'string' && state.prompt ? state.prompt : drawn.text;
+  const suggested = suggestedDareTier(rounds);
+  const total = new Set(pool).size;
+  const seenCount = drawn.seen.length;
   const veto = (state.veto as Record<string, boolean>) ?? {};
   const myVetoUsed = !!veto[myId];
+
+  const draw = (nextKind: 'truth' | 'dare', nextTier: DareTier, advance: boolean) => {
+    const nextCustom = nextKind === 'truth' ? customTruths : customDares;
+    const nextPool = mixPool(
+      TRUTH_DARE[nextTier][nextKind === 'truth' ? 'truths' : 'dares'],
+      nextCustom.filter((item) => item.tier === nextTier).map((item) => item.text),
+    );
+    const nextKey = `${nextTier}:${nextKind}`;
+    const nextSeen = (seen[nextKey] ?? []) as string[];
+    const next = drawUnseen(nextPool, nextSeen, nextKey.length * 53 + 7 + (nextSeen.length + 1) * 29);
+    patch({
+      kind: nextKind,
+      tier: nextTier,
+      prompt: next.text,
+      seen: { ...seen, [nextKey]: next.seen },
+      rounds: advance ? rounds + 1 : rounds,
+    });
+    if (nextKind === 'dare') onAction('TAP');
+  };
+
+  const addCustom = (text: string) => {
+    const clean = text.trim();
+    if (!clean) return;
+    const existing: CustomDare[] = addKind === 'truth' ? customTruths : customDares;
+    if (existing.some((item) => item.tier === addTier && item.text === clean)) return;
+    patch({ [addKind === 'truth' ? 'customTruths' : 'customDares']: [...existing, { tier: addTier, text: clean }] });
+    onAction('TAP');
+  };
+
   return <div className="space-y-3">
-    <div className="flex flex-wrap gap-2">{(['sweet','spicy','bold'] as const).map((t) => <button key={t} onClick={() => patch({ tier: t, idx: 0 })} className={`rounded-full px-3 py-1.5 text-xs capitalize ${tier===t?'bg-white/20':'bg-white/5 text-white/60'}`}>{t}</button>)}</div>
-    <div className="flex flex-wrap gap-2"><SmallBtn tone={kind==='truth'?'primary':'ghost'} onClick={() => patch({ kind: 'truth', idx: Math.floor(Math.random()*20) })}>Truth</SmallBtn><SmallBtn tone={kind==='dare'?'primary':'ghost'} onClick={() => { patch({ kind: 'dare', idx: Math.floor(Math.random()*20) }); onAction('TAP'); }}>Dare</SmallBtn><SmallBtn onClick={() => patch({ idx: idx + 1 })}>New prompt</SmallBtn></div>
+    <div className="flex flex-wrap items-center gap-2">
+      {DARE_TIERS.map((t) => (
+        <button
+          key={t}
+          type="button"
+          onClick={() => { if (t !== tier) draw(kind, t, false); onAction('TAP'); }}
+          className={`relative rounded-full px-3 py-1.5 text-xs capitalize transition ${tier === t ? 'bg-white/20 text-white' : 'bg-white/5 text-white/60 hover:bg-white/10'}`}
+        >
+          {t}
+          {suggested === t && tier !== t && <span className="ml-1 text-[10px] text-emerald-300">●</span>}
+        </button>
+      ))}
+      <span className="text-[11px] text-white/40">Rounds played: {rounds}</span>
+    </div>
+
+    <div className="flex flex-wrap gap-2">
+      <SmallBtn tone={kind === 'truth' ? 'primary' : 'ghost'} onClick={() => draw('truth', tier, true)}>Truth</SmallBtn>
+      <SmallBtn tone={kind === 'dare' ? 'primary' : 'ghost'} onClick={() => draw('dare', tier, true)}>Dare</SmallBtn>
+      <SmallBtn onClick={() => draw(kind, tier, false)}>New prompt ↻</SmallBtn>
+      {suggested !== tier && (
+        <SmallBtn tone="primary" onClick={() => draw(kind, suggested, false)}>
+          Adaptive next · {suggested} {suggestedDareTier(rounds + 1) === tier ? 'dare' : kind}
+        </SmallBtn>
+      )}
+      {suggested === tier && rounds > 0 && <span className="self-center text-[11px] text-white/40">Top tier — you two are fearless.</span>}
+    </div>
+
+    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-white/45">
+      <span>No repeats · {seenCount}/{total} seen in {tier} {kind}s{tierCustom.length > 0 ? ` (${tierCustom.length} yours)` : ''}</span>
+      <span>{rounds < 3 ? `${3 - rounds} rounds until spicy unlocks` : rounds < 6 ? `${6 - rounds} rounds until bold unlocks` : 'every tier unlocked'}</span>
+    </div>
+
     <Prompt label={`${tier} ${kind}`} text={prompt} />
-    <div className="flex flex-wrap items-center gap-2"><SmallBtn onClick={() => { patch({ veto: { ...veto, [myId]: true } }); onAction('SHY_STICKER'); }}>{myVetoUsed ? 'Veto used' : 'Use my 1 veto token'}</SmallBtn><span className="text-xs text-white/45">Veto: {myVetoUsed ? 'gone (be brave!)' : '1 left for the whole night'}{partnerId && veto[partnerId] ? ' · partner used theirs' : ''}</span></div>
+
+    <div className="flex flex-wrap items-center gap-2">
+      <SmallBtn onClick={() => { patch({ veto: { ...veto, [myId]: true } }); onAction('SHY_STICKER'); }}>{myVetoUsed ? 'Veto used' : 'Use my 1 veto token'}</SmallBtn>
+      <span className="text-xs text-white/45">Veto: {myVetoUsed ? 'gone (be brave!)' : '1 left for the whole night'}{partnerId && veto[partnerId] ? ' · partner used theirs' : ''}</span>
+    </div>
     <p className="text-xs text-white/45">No veto left? Refuse and your partner picks your lock screen/bio for 24 hours.</p>
+
+    <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
+      <p className="text-[11px] uppercase tracking-[0.2em] text-white/40">Write your own truth or dare</p>
+      <p className="mt-1 text-xs text-white/45">Add personal questions and dares — they join the {addTier} deck for both of you and never repeat.</p>
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {(['truth', 'dare'] as const).map((k) => (
+          <button key={k} type="button" onClick={() => setAddKind(k)} className={`rounded-full px-3 py-1 text-[11px] font-semibold capitalize transition ${addKind === k ? 'bg-[#FF5CF0]/30 text-white' : 'bg-white/5 text-white/55 hover:bg-white/10'}`}>{k}</button>
+        ))}
+        <span className="mx-1 self-center text-white/20">·</span>
+        {DARE_TIERS.map((t) => (
+          <button key={t} type="button" onClick={() => setAddTier(t)} className={`rounded-full px-2.5 py-1 text-[11px] capitalize transition ${addTier === t ? 'bg-white/20 text-white' : 'bg-white/5 text-white/50 hover:bg-white/10'}`}>{t}</button>
+        ))}
+      </div>
+      <div className="mt-2 space-y-2">
+        <AddPromptRow
+          placeholder={addKind === 'truth' ? 'e.g. What is something you have never told anyone?' : 'e.g. Send a voice note singing our song'}
+          buttonLabel={`Add ${addKind}`}
+          onAdd={addCustom}
+        />
+        <PromptDeckControls
+          label={`Your ${addKind}s · ${addTier}`}
+          items={addExisting.filter((item) => item.tier === addTier).map((item) => item.text)}
+          onRemove={(text) => patch({ [addKey]: addExisting.filter((item) => !(item.tier === addTier && item.text === text)) })}
+        />
+        {myCustom.some((item) => item.tier !== tier) && (
+          <p className="text-[10px] text-white/35">
+            You also have {myCustom.filter((item) => item.tier !== tier).length} custom {kind}(s) in other tiers.
+          </p>
+        )}
+      </div>
+    </div>
+    <p className="text-[11px] leading-relaxed text-white/35">{ADAPTIVE_TIP} In Truth or Dare the tier suggestion climbs every 3 rounds.</p>
   </div>;
 }
 
-function KnowMe({ state, myId, mine, theirs, text, guess, setText, setGuess, patch, bump }: any) {
-  const idx = (state.idx as number) ?? 0;
-  const q = KNOW_ME[idx % KNOW_ME.length];
-  const revealed = !!(mine.answer && theirs.answer);
+function KnowMe({ state, myId, partnerId, text, guess, setText, setGuess, patch, bump, onAction }: any) {
+  const seen = (state.seen as string[] | undefined) ?? [];
+  const custom = cleanList(state.custom);
+  const pool = mixPool(KNOW_ME, custom);
+  const drawn = drawUnseen(pool, seen, 211);
+  const q = typeof state.q === 'string' && state.q ? state.q : drawn.text;
+  const total = new Set(pool).size;
+  const seenNow = seen.length > 0 ? seen : drawn.seen;
+  const seenCount = seenNow.length;
+  const round = (state.round as Record<string, any>) ?? {};
+  const mine = round[myId] ?? {};
+  const theirs = partnerId ? round[partnerId] ?? {} : {};
+  const revealed = !!(mine.answer && theirs?.answer);
+  const scored = !!state.scored;
+  const stats = (state.stats as { rounds?: number; hits?: number } | undefined) ?? {};
+  const rounds = stats.rounds ?? 0;
+  const hits = stats.hits ?? 0;
+
+  const nextQuestion = () => {
+    const next = drawUnseen(pool, seenNow, 211 + (seenNow.length + 1) * 37);
+    const fresh = state.q && drawn.reset ? drawUnseen(pool, seenNow, 211 + (seenNow.length + 1) * 41) : next;
+    patch({ q: fresh.text, seen: fresh.seen, round: {}, scored: false });
+    setText('');
+    setGuess('');
+    if (fresh.reset) onAction('TAP');
+  };
+
+  const guessHit = (g?: string, a?: string) => {
+    const gg = String(g ?? '').toLowerCase().trim();
+    const aa = String(a ?? '').toLowerCase().trim();
+    if (!gg || !aa) return false;
+    if (aa.includes(gg) || gg.includes(aa)) return true;
+    return gg.split(/\s+/).filter((w) => w.length >= 3).some((w) => aa.includes(w));
+  };
+
+  const score = () => {
+    if (scored) return;
+    const meRight = guessHit(mine.guess, theirs?.answer);
+    const theyRight = guessHit(theirs?.guess, mine.answer);
+    bump(meRight ? 1 : 0, theyRight ? 1 : 0);
+    patch({ scored: true, stats: { rounds: rounds + 1, hits: hits + (meRight ? 1 : 0) + (theyRight ? 1 : 0) } });
+    onAction('CUDDLE');
+  };
+
   return <div className="space-y-3">
-    <div className="flex items-center justify-between gap-2"><p className="text-sm text-white/80"><span className="text-white/40">Prompt {(idx % KNOW_ME.length)+1}/10:</span> {q}</p><SmallBtn onClick={() => patch({ idx: idx + 1 })}>Next</SmallBtn></div>
-    <div className="grid gap-3 sm:grid-cols-2"><Field label="Your secret answer" value={text} onChange={setText} placeholder="Write your real answer..." /><Field label="Your guess about them" value={guess} onChange={setGuess} placeholder="What do you think theirs is?" /></div>
-    <div className="flex gap-2"><SmallBtn tone="primary" onClick={() => patch({ [myId]: { answer: text.trim(), guess: guess.trim() } })}>Lock in</SmallBtn>{revealed && <SmallBtn onClick={() => { const meRight = mine.guess && theirs.answer && theirs.answer.toLowerCase().includes(mine.guess.toLowerCase().slice(0, Math.max(3, Math.min(6, mine.guess.length)))); const theyRight = theirs.guess && mine.answer && mine.answer.toLowerCase().includes(theirs.guess.toLowerCase().slice(0, Math.max(3, Math.min(6, theirs.guess.length)))); bump(meRight?1:0, theyRight?1:0); }}>Score guesses</SmallBtn>}</div>
-    <div className="grid gap-3 sm:grid-cols-2 text-sm"><div className="rounded-xl bg-black/20 p-3"><p className="text-[11px] text-white/40 mb-1">You</p><p>{mine.answer || '—'}</p><p className="mt-1 text-white/50">Your guess: {mine.guess || '—'}</p></div><div className="rounded-xl bg-black/20 p-3"><p className="text-[11px] text-white/40 mb-1">Them</p>{revealed ? <><p>{theirs.answer || '—'}</p><p className="mt-1 text-white/50">Their guess: {theirs.guess || '—'}</p></> : <p className="text-white/40">Reveals when both lock in.</p>}</div></div>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <p className="text-xs text-white/45">No repeats · card {seenCount}/{total} seen{seenCount >= total && total > 0 ? ' · fresh cycle' : ''} · rounds {rounds}</p>
+      <SmallBtn onClick={nextQuestion}>Next question →</SmallBtn>
+    </div>
+    <Prompt label="How well do you know me?" text={q} />
+    <div className="grid gap-3 sm:grid-cols-2">
+      <Field label="Your secret answer" value={text} onChange={setText} placeholder="Write your real answer..." />
+      <Field label="Your guess about them" value={guess} onChange={setGuess} placeholder="What do you think theirs is?" />
+    </div>
+    <div className="flex flex-wrap items-center gap-2">
+      <SmallBtn tone="primary" onClick={() => { if (!text.trim() && !guess.trim()) return; patch({ round: { ...round, [myId]: { answer: text.trim(), guess: guess.trim() } } }); onAction('HEART_EMOJI'); }}>Lock in</SmallBtn>
+      {revealed && !scored && <SmallBtn onClick={score}>Score guesses</SmallBtn>}
+      {revealed && scored && <span className="text-xs text-emerald-200/80">Scored ✓ — hit Next for a fresh question</span>}
+    </div>
+    <div className="grid gap-3 text-sm sm:grid-cols-2">
+      <div className="rounded-xl bg-black/20 p-3">
+        <p className="mb-1 text-[11px] text-white/40">You</p>
+        <p>{mine.answer || '—'}</p>
+        <p className="mt-1 text-white/50">Your guess: {mine.guess || '—'}</p>
+      </div>
+      <div className="rounded-xl bg-black/20 p-3">
+        <p className="mb-1 text-[11px] text-white/40">Them</p>
+        {revealed ? <><p>{theirs.answer || '—'}</p><p className="mt-1 text-white/50">Their guess: {theirs.guess || '—'}</p></> : <p className="text-white/40">Reveals when both lock in.</p>}
+      </div>
+    </div>
+    <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
+      <p className="text-[11px] uppercase tracking-[0.2em] text-white/40">Your own questions</p>
+      <p className="mt-1 text-xs text-white/45">Add things only your partner would know about you. They join the deck for both of you and will not repeat.</p>
+      <div className="mt-2 space-y-2">
+        <AddPromptRow
+          placeholder="e.g. My secret comfort movie is…"
+          buttonLabel="Add to deck"
+          onAdd={(value) => { if (custom.includes(value)) return; patch({ custom: [...custom, value] }); onAction('TAP'); }}
+        />
+        <PromptDeckControls label="Added by you two" items={custom} onRemove={(item) => patch({ custom: custom.filter((entry) => entry !== item) })} />
+      </div>
+    </div>
+    <p className="text-[11px] leading-relaxed text-white/35">{ADAPTIVE_TIP} In Know Me the deck shows a fresh card until every answer has been played.</p>
   </div>;
 }
 
@@ -340,18 +757,115 @@ function VibeGuess({ state, myId, mine, theirs, text, guess, setText, setGuess, 
   </div>;
 }
 
+const RATHER_SEP = '|||';
+
 function WouldYouRather({ state, myId, partnerId, patch, onAction }: any) {
-  const idx = (state.idx as number) ?? 0;
-  const pair = WOULD_YOU_RATHER[idx % WOULD_YOU_RATHER.length];
+  const seen = (state.seen as string[] | undefined) ?? [];
+  const customPairs = (Array.isArray(state.customPairs) ? state.customPairs : [])
+    .filter((pair: unknown): pair is { a: string; b: string } =>
+      Boolean(pair && typeof pair === 'object' && typeof (pair as any).a === 'string' && typeof (pair as any).b === 'string'),
+    )
+    .map((pair: { a: string; b: string }) => ({ a: pair.a.trim(), b: pair.b.trim() }))
+    .filter((pair: { a: string; b: string }) => pair.a && pair.b);
+  const presetKeys = WOULD_YOU_RATHER.map(([a, b]) => `${a}${RATHER_SEP}${b}`);
+  const customKeys = customPairs.map((pair: { a: string; b: string }) => `${pair.a}${RATHER_SEP}${pair.b}`);
+  const pool = [...customKeys, ...presetKeys];
+  const drawn = drawUnseen(pool, seen, 173);
+  const pairKey = typeof state.pair === 'string' && state.pair.includes(RATHER_SEP)
+    ? state.pair
+    : drawn.text;
+  const [optA, optB] = pairKey.split(RATHER_SEP);
+  const seenNow = seen.length > 0 ? seen : drawn.seen;
+  const total = new Set(pool).size;
   const votes = (state.votes as Record<string, number>) ?? {};
   const myVote = votes[myId];
   const theirVote = partnerId ? votes[partnerId] : undefined;
+  const [draftA, setDraftA] = useState('');
+  const [draftB, setDraftB] = useState('');
+
+  const nextPair = () => {
+    const next = drawUnseen(pool, seenNow, 173 + (seenNow.length + 1) * 43);
+    patch({ pair: next.text, seen: next.seen, votes: {} });
+    if (next.reset) onAction('TAP');
+  };
+
+  const addPair = () => {
+    const a = draftA.trim();
+    const b = draftB.trim();
+    if (!a || !b) return;
+    if (pool.includes(`${a}${RATHER_SEP}${b}`)) return;
+    patch({ customPairs: [...customPairs, { a, b }] });
+    setDraftA('');
+    setDraftB('');
+    onAction('HEART_EMOJI');
+  };
+
   return <div className="space-y-3">
-    <div className="flex items-center justify-between"><p className="text-xs text-white/50">Pick one. See if you match.</p><SmallBtn onClick={() => patch({ idx: idx + 1, votes: {} })}>Next</SmallBtn></div>
-    <div className="grid gap-3 sm:grid-cols-2">
-      {pair.map((opt, i) => <button key={i} onClick={() => { patch({ votes: { ...votes, [myId]: i } }); onAction('TAP'); }} className={`rounded-2xl border p-4 text-left text-sm transition ${myVote===i ? 'border-[#FF5CF0]/60 bg-[#FF5CF0]/10' : 'border-white/10 bg-white/5 hover:bg-white/10'}`}><span className="block text-[11px] text-white/40 mb-1">Option {i===0?'A':'B'}</span>{opt}{theirVote===i && <span className="ml-2 text-xs text-pink-200">· them too</span>}</button>)}
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <p className="text-xs text-white/50">
+        Pick one — you both answer privately, then reveal. No repeats · {seenNow.length}/{total} seen.
+      </p>
+      <SmallBtn onClick={nextPair}>Next dilemma →</SmallBtn>
     </div>
-    {myVote !== undefined && theirVote !== undefined && <p className="text-sm text-white/70">{myVote === theirVote ? 'You picked the same one. Soulmate behavior.' : 'Different picks — cute. Talk about why.'}</p>}
+    <div className="grid gap-3 sm:grid-cols-2">
+      {[optA, optB].map((opt, i) => (
+        <button
+          key={i}
+          type="button"
+          onClick={() => { patch({ votes: { ...votes, [myId]: i } }); onAction('TAP'); }}
+          className={`relative rounded-2xl border p-4 text-left text-sm transition active:scale-[0.98] ${
+            myVote === i ? 'border-[#FF5CF0]/60 bg-[#FF5CF0]/15 text-white' : 'border-white/10 bg-white/5 text-white/85 hover:bg-white/10'
+          }`}
+        >
+          <span className="mb-1 block text-[11px] uppercase tracking-wider text-white/40">Option {i === 0 ? 'A' : 'B'}</span>
+          <span>{opt}</span>
+          {myVote === i && <span className="mt-2 block text-[11px] font-semibold text-pink-200">Your pick ✓</span>}
+        </button>
+      ))}
+    </div>
+    {myVote !== undefined && theirVote === undefined && (
+      <p className="text-xs text-white/45">Locked in — waiting for them to pick (their choice stays hidden until they vote).</p>
+    )}
+    {myVote !== undefined && theirVote !== undefined && (
+      <p className="rounded-xl border border-white/10 bg-white/[0.04] p-3 text-sm text-white/75">
+        {myVote === theirVote
+          ? `You both picked “${myVote === 0 ? optA : optB}”. Soulmate behavior. ♥`
+          : `Different picks — you chose “${myVote === 0 ? optA : optB}”, they chose “${theirVote === 0 ? optA : optB}”. Talk about why.`}
+      </p>
+    )}
+    <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
+      <p className="text-[11px] uppercase tracking-[0.2em] text-white/40">Write your own dilemma</p>
+      <p className="mt-1 text-xs text-white/45">Add your own this-or-that pairs — they join the deck for both of you and never repeat.</p>
+      <div className="mt-2 grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+        <input
+          className="input min-w-0 py-2 text-sm"
+          value={draftA}
+          onChange={(e) => setDraftA(e.target.value)}
+          placeholder="Option A…"
+          maxLength={120}
+          aria-label="Your option A"
+        />
+        <input
+          className="input min-w-0 py-2 text-sm"
+          value={draftB}
+          onChange={(e) => setDraftB(e.target.value)}
+          placeholder="Option B…"
+          maxLength={120}
+          aria-label="Your option B"
+        />
+        <SmallBtn tone="primary" onClick={addPair}>Add pair</SmallBtn>
+      </div>
+      {customPairs.length > 0 && (
+        <div className="mt-2">
+          <PromptDeckControls
+            label="Added by you two"
+            items={customKeys}
+            onRemove={(key) => patch({ customPairs: customPairs.filter((pair: { a: string; b: string }) => `${pair.a}${RATHER_SEP}${pair.b}` !== key) })}
+          />
+        </div>
+      )}
+    </div>
+    <p className="text-[11px] leading-relaxed text-white/35">{ADAPTIVE_TIP} In Would You Rather a fresh cycle starts only after every pair has been played.</p>
   </div>;
 }
 
@@ -825,62 +1339,237 @@ function RapidFire({ state, myId, partnerId, patch, bump, onAction }: any) {
   </div>;
 }
 
-type CustomGame = { id: string; name: string; rules: string; win: string; by: string; at: number };
+type CustomGame = { id: string; name: string; rules: string; win: string; by: string; at: number; emoji?: string; category?: string };
 
-function CustomCreate({ state, myId, patch, bump, onAction }: any) {
+const GAME_CATEGORIES = [
+  { id: 'cozy', label: 'Cozy', emoji: '🕯️' },
+  { id: 'flirty', label: 'Flirty', emoji: '💋' },
+  { id: 'silly', label: 'Silly', emoji: '🤪' },
+  { id: 'competitive', label: 'Competitive', emoji: '🏆' },
+  { id: 'deep', label: 'Deep', emoji: '🌙' },
+] as const;
+const GAME_EMOJIS = ['🎲', '💘', '🔥', '🎯', '🧩', '🎭', '🍿', '🌙', '🍀', '👑', '🎨', '🎵'];
+const CARD_IDEAS = [
+  'Send a voice note doing your best impression of your partner laughing.',
+  'Describe your perfect date night in exactly five words — no more.',
+  'Text the emoji you use most when talking to your partner and explain why.',
+  'Reveal the last photo in your camera roll and tell the story behind it.',
+  'Give your partner a new nickname on the spot and use it for the rest of the game.',
+  'Send a selfie with the biggest smile you can manage in 10 seconds.',
+  'Name three tiny things your partner does that make you feel loved.',
+  'Do a dramatic movie-trailer voice announcing your partner’s name.',
+  'Send the song lyric that best describes how you feel right now.',
+  'Tell the story of your favorite memory together in three sentences.',
+  'Type the first message you ever sent each other from memory.',
+  'Compliment your partner’s laugh, eyes and voice without repeating an adjective.',
+  'Pick a dessert that matches your partner’s personality and defend your choice.',
+  'Send a 10-second slow-motion clap for your partner.',
+  'Whisper the cheesiest pickup line you know like it’s a secret.',
+  'Say “I appreciate you because…” and finish it with something they never expected.',
+];
+
+function CustomCreate({ state, myId, partnerId, patch, bump, onAction }: any) {
   const [name, setName] = useState('');
   const [rules, setRules] = useState('');
   const [win, setWin] = useState('');
+  const [emoji, setEmoji] = useState(GAME_EMOJIS[0]);
+  const [category, setCategory] = useState<string>('cozy');
   const [playText, setPlayText] = useState('');
   const [openId, setOpenId] = useState<string | null>(null);
-  const games = (state.customGames as CustomGame[]) ?? [];
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editRules, setEditRules] = useState('');
+  const [editWin, setEditWin] = useState('');
+
+  const games = (Array.isArray(state.customGames) ? state.customGames : []) as CustomGame[];
   const plays = (state.plays as Record<string, Array<{ by: string; text: string; at: number }>>) ?? {};
+  const cards = cleanList(state.cards);
+  const cardSeen = cleanList(state.cardSeen);
+  const cardPool = mixPool(CARD_IDEAS, cards);
+  const drawnCard = drawUnseen(cardPool, cardSeen, 409);
+  const card = typeof state.card === 'string' && state.card ? state.card : drawnCard.text;
+  const seenNow = cardSeen.length > 0 ? cardSeen : drawnCard.seen;
+  const turn = (state.turn as string | undefined) ?? myId;
+
   const create = () => {
     if (!name.trim() || !rules.trim()) return;
-    const game: CustomGame = { id: `${myId}-${Date.now()}`, name: name.trim(), rules: rules.trim(), win: win.trim(), by: myId, at: Date.now() };
+    const game: CustomGame = {
+      id: `${myId}-${Date.now()}`,
+      name: name.trim(),
+      rules: rules.trim(),
+      win: win.trim(),
+      by: myId,
+      at: Date.now(),
+      emoji,
+      category,
+    };
     patch({ customGames: [...games, game] });
-    setName(''); setRules(''); setWin(''); setOpenId(game.id);
+    setName(''); setRules(''); setWin('');
+    setOpenId(game.id);
     onAction('HEART_EMOJI');
   };
+
   const logRound = (gameId: string) => {
     if (!playText.trim()) return;
-    patch({ plays: { ...plays, [gameId]: [...(plays[gameId] ?? []), { by: myId, text: playText.trim(), at: Date.now() }] } });
+    const nextTurn = partnerId && (turn === myId ? partnerId : myId);
+    patch({
+      plays: { ...plays, [gameId]: [...(plays[gameId] ?? []), { by: myId, text: playText.trim(), at: Date.now() }] },
+      turn: nextTurn,
+    });
     setPlayText('');
     onAction('TAP');
   };
+
+  const startEdit = (game: CustomGame) => {
+    setEditingId(game.id);
+    setEditName(game.name);
+    setEditRules(game.rules);
+    setEditWin(game.win);
+  };
+
+  const saveEdit = (gameId: string) => {
+    if (!editName.trim() || !editRules.trim()) return;
+    patch({
+      customGames: games.map((game) => game.id === gameId
+        ? { ...game, name: editName.trim(), rules: editRules.trim(), win: editWin.trim() }
+        : game),
+    });
+    setEditingId(null);
+    onAction('HEART_EMOJI');
+  };
+
+  const drawCard = () => {
+    const next = drawUnseen(cardPool, seenNow, 409 + (seenNow.length + 1) * 47);
+    patch({ card: next.text, cardSeen: next.seen });
+    onAction('TAP');
+  };
+
+  const catMeta = (id?: string) => GAME_CATEGORIES.find((entry) => entry.id === id) ?? GAME_CATEGORIES[0];
+
   return <div className="space-y-3">
-    <Prompt label="Create-A-Game Studio" text="Invent a game only the two of you would play. Describe the rules, how someone wins, then log your rounds together. Your creations stay saved here for both of you." />
-    <div className="grid gap-3 sm:grid-cols-2">
-      <Field label="Game name" value={name} onChange={setName} placeholder="e.g. Midnight Snack Roulette" />
-      <Field label="How do you win? (optional)" value={win} onChange={setWin} placeholder="First to… wins a kiss / chooses the movie…" />
+    <Prompt label="Create-A-Game Studio" text="Invent a game only the two of you would play. Pick a vibe, describe the rules and how to win, save it for both of you, then log your rounds and let the turn pass back and forth." />
+
+    <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-[11px] uppercase tracking-[0.2em] text-white/40">Idea cards · no repeats</p>
+        <span className="text-[11px] text-white/40">{seenNow.length}/{new Set(cardPool).size} seen</span>
+      </div>
+      <div className="mt-2 rounded-xl bg-gradient-to-br from-[#FF4D67]/20 to-[#7C3AED]/20 p-3.5 text-sm text-white/90">
+        🃏 {card}
+      </div>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <SmallBtn tone="primary" onClick={drawCard}>Draw another card ↻</SmallBtn>
+      </div>
+      <div className="mt-2 space-y-2">
+        <AddPromptRow
+          placeholder="Add your own card for game night…"
+          buttonLabel="Add card"
+          onAdd={(value) => { if (cards.includes(value)) return; patch({ cards: [...cards, value] }); onAction('TAP'); }}
+        />
+        <PromptDeckControls label="Your cards" items={cards} onRemove={(item) => patch({ cards: cards.filter((entry: string) => entry !== item) })} />
+      </div>
     </div>
-    <Field label="The rules" value={rules} onChange={setRules} placeholder="Take turns… whoever… loses owes…" />
-    <SmallBtn tone="primary" onClick={create}>Save our game</SmallBtn>
+
+    <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
+      <p className="text-[11px] uppercase tracking-[0.2em] text-white/40">Invent our game</p>
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        {GAME_EMOJIS.map((item) => (
+          <button
+            key={item}
+            type="button"
+            onClick={() => setEmoji(item)}
+            aria-label={`Pick ${item}`}
+            className={`grid h-9 w-9 place-items-center rounded-xl text-lg transition ${emoji === item ? 'bg-[#FF5CF0]/30 ring-1 ring-[#FF5CF0]/60' : 'bg-white/5 hover:bg-white/10'}`}
+          >
+            {item}
+          </button>
+        ))}
+      </div>
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {GAME_CATEGORIES.map((entry) => (
+          <button
+            key={entry.id}
+            type="button"
+            onClick={() => setCategory(entry.id)}
+            className={`rounded-full px-3 py-1.5 text-[11px] font-semibold transition ${category === entry.id ? 'bg-white/20 text-white' : 'bg-white/5 text-white/55 hover:bg-white/10'}`}
+          >
+            {entry.emoji} {entry.label}
+          </button>
+        ))}
+      </div>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <Field label="Game name" value={name} onChange={setName} placeholder="e.g. Midnight Snack Roulette" />
+        <Field label="How do you win? (optional)" value={win} onChange={setWin} placeholder="First to… wins a kiss / chooses the movie…" />
+      </div>
+      <div className="mt-3">
+        <Field label="The rules" value={rules} onChange={setRules} placeholder="Take turns… whoever… loses owes…" />
+      </div>
+      <div className="mt-3">
+        <SmallBtn tone="primary" onClick={create}>Save our game</SmallBtn>
+        {(!name.trim() || !rules.trim()) && <span className="ml-2 text-[11px] text-white/35">Name + rules needed</span>}
+      </div>
+    </div>
+
     <div className="space-y-2">
       {games.length === 0 && <p className="text-sm text-white/40">No custom games yet — invent the first one above.</p>}
-      {games.map((game) => (
-        <div key={game.id} className="rounded-xl bg-black/20 p-3 text-sm">
-          <button type="button" onClick={() => setOpenId(openId === game.id ? null : game.id)} className="flex w-full items-center justify-between gap-2 text-left">
-            <span className="font-semibold text-pink-50">🎲 {game.name}</span>
-            <span className="text-[11px] text-white/45">{game.by === myId ? 'by you' : 'by them'} · {(plays[game.id] ?? []).length} rounds {openId === game.id ? '▾' : '▸'}</span>
-          </button>
-          {openId === game.id && (
-            <div className="mt-2 space-y-2">
-              <p className="whitespace-pre-wrap text-white/75">{game.rules}</p>
-              {game.win && <p className="text-pink-200/85">🏆 {game.win}</p>}
-              <div className="space-y-1">
-                {(plays[game.id] ?? []).map((entry, i) => <p key={i} className="text-xs text-white/60"><span className="text-white/40">{entry.by === myId ? 'You' : 'Them'}:</span> {entry.text}</p>)}
+      {games.map((game) => {
+        const meta = catMeta(game.category);
+        const rounds = plays[game.id] ?? [];
+        const open = openId === game.id;
+        return (
+          <div key={game.id} className="relative overflow-hidden rounded-xl border border-white/10 bg-black/20 p-3 text-sm">
+            <button type="button" onClick={() => setOpenId(open ? null : game.id)} className="flex w-full items-center justify-between gap-2 text-left" aria-expanded={open}>
+              <span className="min-w-0">
+                <span className="block truncate font-semibold text-pink-50">{game.emoji ?? '🎲'} {game.name}</span>
+                <span className="mt-0.5 block text-[11px] text-white/40">{meta.emoji} {meta.label} · {game.by === myId ? 'by you' : 'by them'} · {rounds.length} round{rounds.length === 1 ? '' : 's'}</span>
+              </span>
+              <span className="shrink-0 text-[11px] text-white/45">{open ? '▾' : '▸'}</span>
+            </button>
+            {open && (
+              <div className="mt-2 space-y-2">
+                {editingId === game.id ? (
+                  <div className="space-y-2">
+                    <Field label="Game name" value={editName} onChange={setEditName} />
+                    <Field label="The rules" value={editRules} onChange={setEditRules} />
+                    <Field label="How do you win?" value={editWin} onChange={setEditWin} />
+                    <div className="flex gap-2">
+                      <SmallBtn tone="primary" onClick={() => saveEdit(game.id)}>Save changes</SmallBtn>
+                      <SmallBtn onClick={() => setEditingId(null)}>Cancel</SmallBtn>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <p className="whitespace-pre-wrap text-white/75">{game.rules}</p>
+                    {game.win && <p className="text-pink-200/85">🏆 {game.win}</p>}
+                  </>
+                )}
+                <p className={`text-[11px] ${turn === myId ? 'text-emerald-200/80' : 'text-white/45'}`}>
+                  {turn === myId ? 'Your turn to log a round' : 'Their turn — you can still add yours'}
+                </p>
+                <div className="space-y-1">
+                  {rounds.length === 0 && <p className="text-xs text-white/35">No rounds logged yet.</p>}
+                  {rounds.map((entry, i) => (
+                    <p key={i} className="text-xs text-white/60"><span className="text-white/40">{entry.by === myId ? 'You' : 'Them'}:</span> {entry.text}</p>
+                  ))}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <input className="input min-w-0 flex-1 py-2 text-sm" value={playText} onChange={(e) => setPlayText(e.target.value)} placeholder="Log this round…" onKeyDown={(e) => { if (e.key === 'Enter') logRound(game.id); }} aria-label="Log a round" maxLength={200} />
+                  <SmallBtn tone="primary" onClick={() => logRound(game.id)}>Log round</SmallBtn>
+                  <SmallBtn onClick={() => { bump(1, 0); onAction('CUDDLE'); }}>We played it! +1</SmallBtn>
+                </div>
+                <div className="flex flex-wrap items-center gap-3 text-[11px]">
+                  {game.by === myId && editingId !== game.id && (
+                    <button type="button" onClick={() => startEdit(game)} className="text-white/40 underline-offset-2 hover:text-white/75 hover:underline">edit game</button>
+                  )}
+                  {game.by === myId && (
+                    <button type="button" onClick={() => patch({ customGames: games.filter((g) => g.id !== game.id) })} className="text-white/35 underline-offset-2 hover:text-[#FF8FAB] hover:underline">delete my game</button>
+                  )}
+                </div>
               </div>
-              <div className="flex gap-2">
-                <input className="input flex-1 py-2 text-sm" value={playText} onChange={(e) => setPlayText(e.target.value)} placeholder="Log this round…" onKeyDown={(e) => { if (e.key === 'Enter') logRound(game.id); }} aria-label="Log a round" />
-                <SmallBtn tone="primary" onClick={() => logRound(game.id)}>Log round</SmallBtn>
-                <SmallBtn onClick={() => { bump(1, 0); onAction('CUDDLE'); }}>We played it! +1</SmallBtn>
-              </div>
-              {game.by === myId && <button type="button" onClick={() => patch({ customGames: games.filter((g) => g.id !== game.id) })} className="text-[11px] text-white/35 underline-offset-2 hover:text-white/70 hover:underline">delete my game</button>}
-            </div>
-          )}
-        </div>
-      ))}
+            )}
+          </div>
+        );
+      })}
     </div>
   </div>;
 }
@@ -1565,7 +2254,7 @@ function DotsBoxes({ state, myId, partnerId, patch, bump, onAction }: any) {
         cells.push(
           <button key={`h${hi}`} type="button" disabled={!starter || on} onClick={() => play('h', hi)} aria-label={`Horizontal line row ${hy + 1} col ${hx + 1}`}
             className="group grid h-full w-full place-items-center disabled:cursor-default">
-            <span className={`h-1.5 w-full rounded-full transition ${on ? 'bg-gradient-to-r from-[#FF4D67] to-[#FF5CF0] shadow-[0_0_8px_rgba(255,92,240,0.6)]' : 'bg-white/12 group-hover:bg-white/35'}`} />
+            <span className={`h-1.5 w-full rounded-full transition ${on ? 'bg-gradient-to-r from-[#FF4D67] to-[#FF5CF0] shadow-[0_0_8px_rgba(255,92,240,0.6)]' : 'bg-white/[0.12] group-hover:bg-white/35'}`} />
           </button>,
         );
       } else if (gy % 2 === 1 && gx % 2 === 0) {
@@ -1575,7 +2264,7 @@ function DotsBoxes({ state, myId, partnerId, patch, bump, onAction }: any) {
         cells.push(
           <button key={`v${vi}`} type="button" disabled={!starter || on} onClick={() => play('v', vi)} aria-label={`Vertical line row ${vy + 1} col ${vx + 1}`}
             className="group grid h-full w-full place-items-center disabled:cursor-default">
-            <span className={`h-full w-1.5 rounded-full transition ${on ? 'bg-gradient-to-b from-[#FF4D67] to-[#FF5CF0] shadow-[0_0_8px_rgba(255,92,240,0.6)]' : 'bg-white/12 group-hover:bg-white/35'}`} />
+            <span className={`h-full w-1.5 rounded-full transition ${on ? 'bg-gradient-to-b from-[#FF4D67] to-[#FF5CF0] shadow-[0_0_8px_rgba(255,92,240,0.6)]' : 'bg-white/[0.12] group-hover:bg-white/35'}`} />
           </button>,
         );
       } else {

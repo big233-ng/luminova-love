@@ -15,6 +15,7 @@ import type {
   Character,
   DrawingStroke,
   GameState,
+  MediaShelfEntry,
   MusicState,
   MovieSyncState,
   Room,
@@ -45,6 +46,7 @@ interface Database {
   games: Record<string, GameState>;
   worlds: Record<string, WorldState>;
   waves: Record<string, Record<number, WaveState>>;
+  shelf: Record<string, MediaShelfEntry[]>;
   users: Record<string, StoredUser>;
 }
 
@@ -52,7 +54,7 @@ const FILE = resolve(process.cwd(), 'data', 'db.json');
 
 function empty(): Database {
   return {
-    rooms: {}, messages: {}, timeline: {}, movie: {}, music: {}, drawings: {}, games: {}, worlds: {}, waves: {}, users: {},
+    rooms: {}, messages: {}, timeline: {}, movie: {}, music: {}, drawings: {}, games: {}, worlds: {}, waves: {}, users: {}, shelf: {},
     aiResponses: {}, biometricSamples: {}, billingCheckouts: {},
   };
 }
@@ -495,6 +497,48 @@ export const db = {
     }
     if (updated) persist();
     return updated;
+  },
+
+  // shared media shelf ------------------------------------------------------
+  shelf(roomId: string): MediaShelfEntry[] {
+    return [...(data.shelf[roomId] ?? [])].sort((a, b) => b.updatedAt - a.updatedAt);
+  },
+  addShelfEntries(roomId: string, entries: MediaShelfEntry[]): MediaShelfEntry[] {
+    const list = (data.shelf[roomId] ??= []);
+    for (const entry of entries) {
+      const existing = list.find((item) => item.url === entry.url);
+      if (existing) {
+        existing.title = entry.title || existing.title;
+        existing.note = entry.note || existing.note;
+        existing.addedBy = entry.addedBy;
+        existing.addedByName = entry.addedByName;
+        existing.updatedAt = entry.updatedAt;
+      } else {
+        list.push(entry);
+      }
+    }
+    if (list.length > 300) list.splice(0, list.length - 300);
+    persist();
+    return [...list].sort((a, b) => b.updatedAt - a.updatedAt);
+  },
+  updateShelfEntry(
+    roomId: string,
+    id: string,
+    patch: Partial<Pick<MediaShelfEntry, 'title' | 'note' | 'status' | 'progress' | 'positionSec' | 'durationSec'>>,
+  ): MediaShelfEntry | null {
+    const entry = (data.shelf[roomId] ?? []).find((item) => item.id === id);
+    if (!entry) return null;
+    Object.assign(entry, patch, { updatedAt: Date.now() });
+    persist();
+    return entry;
+  },
+  removeShelfEntry(roomId: string, id: string): boolean {
+    const list = data.shelf[roomId] ?? [];
+    const next = list.filter((item) => item.id !== id);
+    if (next.length === list.length) return false;
+    data.shelf[roomId] = next;
+    persist();
+    return true;
   },
 };
 
