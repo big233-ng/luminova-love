@@ -70,6 +70,11 @@ export function normalizePostgresUrl(raw: string): { url: string; pooled: boolea
     const pooled = port === '6543' || (url.hostname.toLowerCase().includes('pooler.supabase.com') && port === '6543');
     if (port === '6543') {
       if (!url.searchParams.has('pgbouncer')) url.searchParams.set('pgbouncer', 'true');
+      // Supabase's transaction pooler recycles backend connections, which
+      // invalidates Prisma's prepared statements ("prepared statement sN does
+      // not exist"). Disabling the statement cache is the documented fix; the
+      // pgbouncer flag alone was not enough with the client engine.
+      if (!url.searchParams.has('statement_cache_size')) url.searchParams.set('statement_cache_size', '0');
       // Parallel snapshot/state queries run concurrently in one pool. A limit
       // of 1 serializes every query (each costing a full network round-trip to
       // Supabase), which made room create/join take many seconds. Long-running

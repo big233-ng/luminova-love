@@ -22,6 +22,7 @@ import type {
   MediaShelfEntry,
   MediaType,
   MovieQueueItem,
+  MovieSyncState,
   MusicState,
   Room,
   StylePackId,
@@ -472,6 +473,58 @@ function validateStylePack(value: unknown): StylePackId {
 }
 
 // ------------------------------------------------------------- socket ------
+// ---------------------------------------------------- playback write-behind --
+// High-frequency frames (music every second, movie seeks, play/pause) must
+// never wait on the database: the latest frame lives in memory, is broadcast
+// instantly, and is persisted a moment later. A slow pool can therefore not
+// delay what the partner sees.
+type Persisted<T> = { value: T; timer: NodeJS.Timeout | null };
+const moviePlayback = new Map<string, Persisted<MovieSyncState | null>>();
+const musicPlayback = new Map<string, Persisted<MusicState | null>>();
+
+function persistSoon<T>(
+  cache: Map<string, Persisted<T>>,
+  roomId: string,
+  write: (value: T) => Promise<unknown>,
+): void {
+  const hit = cache.get(roomId);
+  if (!hit) return;
+  if (hit.timer) clearTimeout(hit.timer);
+  hit.timer = setTimeout(() => {
+    hit.timer = null;
+    void write(hit.value).catch((error) => console.warn('[sync] background save failed:', error));
+  }, 500);
+  hit.timer.unref?.();
+}
+
+async function movieStateFor(roomId: string): Promise<MovieSyncState | null> {
+  const hit = moviePlayback.get(roomId);
+  if (hit) return hit.value;
+  const fromDb = await db.movie(roomId).catch(() => null);
+  moviePlayback.set(roomId, { value: fromDb, timer: null });
+  return fromDb;
+}
+
+async function musicStateFor(roomId: string): Promise<MusicState | null> {
+  const hit = musicPlayback.get(roomId);
+  if (hit) return hit.value;
+  const fromDb = await db.music(roomId).catch(() => null);
+  musicPlayback.set(roomId, { value: fromDb, timer: null });
+  return fromDb;
+}
+
+function rememberMovie(roomId: string, state: MovieSyncState): void {
+  const hit = moviePlayback.get(roomId) ?? { value: null, timer: null };
+  hit.value = state;
+  moviePlayback.set(roomId, hit);
+}
+
+function rememberMusic(roomId: string, state: MusicState): void {
+  const hit = musicPlayback.get(roomId) ?? { value: null, timer: null };
+  hit.value = state;
+  musicPlayback.set(roomId, hit);
+}
+
 io.on('connection', (socket) => {
   socket.on(Events.IDENTIFY, async (payload: { name?: string; character?: Character }, ack) => {
     try {
@@ -794,6 +847,7 @@ io.on('connection', (socket) => {
           }),
         ]);
         ack?.({ ok: true, source, state });
+        rememberMovie(room.id, state);
         io.to(room.id).emit(Events.MEDIA_LOADED, { source, state });
       } catch (error) {
         ack?.({ ok: false, error: 'Failed to load media.' });
@@ -1006,7 +1060,7 @@ io.on('connection', (socket) => {
         const roomId = validateString(payload?.roomId, 64, '');
         const room = await resolveRoom(socket, roomId, ack);
         if (!room) return;
-        const current = await db.movie(room.id);
+        const current = await movieStateFor(room.id);
         const incoming = {
           roomId: room.id,
           url: current?.url ?? '',
@@ -1026,14 +1080,17 @@ io.on('connection', (socket) => {
           ack?.({ ok: true, state: current, note: 'Command superseded by newer sync.' });
           return;
         }
-        const state = await db.setMovie(room.id, {
+        const state: MovieSyncState = {
           ...decision.frame,
           roomId: room.id,
           url: current?.url ?? '',
           mediaType: current?.mediaType ?? 'movie',
           category: current?.category ?? 'other',
           title: current?.title ?? '',
-        });
+        };
+        rememberMovie(room.id, state);
+        persistSoon(moviePlayback, room.id, (value) =>
+          value ? db.setMovie(room.id, value) : Promise.resolve());
         ack?.({ ok: true, state });
         socket.to(room.id).emit(Events.MOVIE_STATE, state);
       } catch (error) {
@@ -1048,7 +1105,7 @@ io.on('connection', (socket) => {
       const roomId = validateString(payload?.roomId, 64, '');
       const room = await resolveRoom(socket, roomId);
       if (!room) return;
-      const state = await db.movie(room.id);
+      const state = await movieStateFor(room.id);
       ack?.({ ok: true, state });
       if (state) socket.emit(Events.MOVIE_STATE, state);
     } catch (error) {
@@ -1635,6 +1692,7 @@ io.on('connection', (socket) => {
           updatedAt: Date.now(),
           updatedBy: user.id,
         });
+        rememberMusic(room.id, state);
         ack?.({ ok: true, state });
         io.to(room.id).emit(Events.MUSIC_STATE, state);
       } catch (error) {
@@ -1653,18 +1711,21 @@ io.on('connection', (socket) => {
         const roomId = validateString(payload?.roomId, 64, '');
         const room = await resolveRoom(socket, roomId, ack);
         if (!room) return;
-        const current = await db.music(room.id);
+        const current = await musicStateFor(room.id);
         if (!current) {
           ack?.({ ok: false, error: 'No music loaded.' });
           return;
         }
-        const state: MusicState = await db.setMusic(room.id, {
+        const state: MusicState = {
           ...current,
           playing: validateBoolean(payload?.playing),
           time: sanitizeTime(payload?.time),
           updatedAt: Date.now(),
           updatedBy: user.id,
-        });
+        };
+        rememberMusic(room.id, state);
+        persistSoon(musicPlayback, room.id, (value) =>
+          value ? db.setMusic(room.id, value) : Promise.resolve());
         ack?.({ ok: true, state });
         io.to(room.id).emit(Events.MUSIC_STATE, state);
       } catch (error) {

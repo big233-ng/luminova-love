@@ -497,7 +497,8 @@ export function MusicPanel({
     if (state.kind === 'audio') {
       const audio = audioRef.current;
       if (!audio) return;
-      if (Math.abs(audio.currentTime - state.time) > 1) audio.currentTime = state.time;
+      // Only correct real drift: seeking on every late frame makes playback stutter.
+      if (Math.abs(audio.currentTime - state.time) > 2.5) audio.currentTime = state.time;
       if (state.playing) {
         void audio.play().catch(() => {
           setPlaying(false);
@@ -583,6 +584,8 @@ export function MusicPanel({
 
   useEffect(() => {
     if (!playing || !state || state.updatedBy !== userId) return;
+    // Position heartbeats every few seconds: frequent enough to catch drift,
+    // rarely enough to keep the shared player smooth.
     const timer = window.setInterval(() => {
       if (state.kind === 'audio' && audioRef.current) {
         onSync(true, audioRef.current.currentTime);
@@ -594,7 +597,7 @@ export function MusicPanel({
         setDuration(Math.max(0, player.getDuration()));
         onSync(true, time);
       }
-    }, 1000);
+    }, 4000);
     return () => window.clearInterval(timer);
   }, [onSync, playing, state, userId]);
 
