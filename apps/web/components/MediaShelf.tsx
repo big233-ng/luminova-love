@@ -89,7 +89,34 @@ export function MediaShelf({
   const [error, setError] = useState('');
   const [filter, setFilter] = useState<Filter>(cachedUi?.filter ?? defaultKind ?? 'all');
   const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [links, setLinks] = useState<Record<'google' | 'spotify', { configured: boolean; linked: boolean }>>({
+    google: { configured: false, linked: false },
+    spotify: { configured: false, linked: false },
+  });
+  const [linkBusy, setLinkBusy] = useState('');
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const returnTo = typeof window === 'undefined' ? '/' : window.location.pathname + window.location.search;
+
+  // Real account linking (OAuth) - status is fetched when the panel opens.
+  useEffect(() => {
+    if (!importOpen) return;
+    let cancelled = false;
+    (['google', 'spotify'] as const).forEach((id) => {
+      void fetch(`/api/link/${id}/status`)
+        .then((response) => response.json())
+        .then((data: { ok?: boolean; configured?: boolean; linked?: boolean }) => {
+          if (cancelled || !data?.ok) return;
+          setLinks((prev) => ({
+            ...prev,
+            [id]: { configured: Boolean(data.configured), linked: Boolean(data.linked) },
+          }));
+        })
+        .catch(() => undefined);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [importOpen]);
 
   useEffect(() => {
     if (roomId) shelfEntriesCache.set(roomId, entries);
@@ -243,6 +270,55 @@ export function MediaShelf({
     [onPlay, update],
   );
 
+  const unlink = useCallback(async (id: 'google' | 'spotify') => {
+    try {
+      await fetch(`/api/link/${id}/unlink`, { method: 'POST' });
+    } catch {
+      // The cookie may still be cleared on the next visit.
+    }
+    setLinks((prev) => ({ ...prev, [id]: { ...prev[id], linked: false } }));
+  }, []);
+
+  const importLinked = useCallback(async (id: 'google' | 'spotify') => {
+    if (!roomId) return;
+    setLinkBusy(id);
+    setError('');
+    setStatus('');
+    try {
+      const response = await fetch(`/api/link/${id}/import`);
+      const data = (await response.json().catch(() => null)) as {
+        ok?: boolean;
+        items?: Array<Record<string, unknown>>;
+        error?: string;
+      } | null;
+      if (!response.ok || !data?.ok) {
+        setError(data?.error ?? 'Could not read that account.');
+        return;
+      }
+      const items = data.items ?? [];
+      if (items.length === 0) {
+        setStatus('Nothing new found in that account yet.');
+        return;
+      }
+      const result = await request<{ ok?: boolean; entries?: MediaShelfEntry[]; added?: number; error?: string }>(
+        Events.SHELF_IMPORT,
+        { roomId, items },
+      );
+      if (!result?.ok) {
+        setError(result?.error ?? 'Import failed.');
+        return;
+      }
+      if (Array.isArray(result.entries)) setEntries(result.entries);
+      setStatus(`Imported ${result.added ?? items.length} item${(result.added ?? items.length) === 1 ? '' : 's'} from your linked account · synced for both of you`);
+      setOpen(true);
+      onAction?.('HEART_EMOJI');
+    } catch {
+      setError('Could not reach your linked account right now.');
+    } finally {
+      setLinkBusy('');
+    }
+  }, [onAction, roomId]);
+
   return (
     <section
       className="relative overflow-hidden rounded-[26px] border border-white/10 bg-gradient-to-br from-white/[0.07] via-white/[0.03] to-transparent p-3 sm:p-4"
@@ -316,7 +392,8 @@ export function MediaShelf({
                   Paste links, a playlist, or lines like <span className="text-white/80">Title | link</span> from
                   YouTube, YouTube Music, Spotify, MovieBox or Netflix. You can also upload a Google Takeout{' '}
                   <span className="text-white/80">watch-history.json / .html</span>, a Spotify streaming-history JSON, or
-                  a plain text/CSV list. Everything is saved to your shared room DB so your partner sees it too.
+                  a plain text/CSV list. Or link your account below and import the real thing. Everything is saved to
+                  your shared room DB so your partner sees it too.
                 </p>
                 <textarea
                   className="input mt-2 min-h-[92px] w-full resize-y py-2 text-sm"
@@ -382,6 +459,62 @@ export function MediaShelf({
                     {status}
                   </p>
                 )}
+                <div className="mt-3 rounded-xl border border-white/10 bg-white/[0.03] p-2.5">
+                  <p className="text-[10px] uppercase tracking-[0.2em] text-white/40">Link your accounts · real history</p>
+                  <p className="mt-1 text-[11px] leading-relaxed text-white/45">
+                    Sign in once and import what you actually liked or played, instead of pasting links. Tokens stay on the server.
+                  </p>
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                    {([
+                      ['google', '▶️ YouTube'],
+                      ['spotify', '🎧 Spotify'],
+                    ] as const).map(([id, label]) => {
+                      const info = links[id];
+                      if (!info.configured) {
+                        return (
+                          <button
+                            key={id}
+                            type="button"
+                            onClick={() => setStatus(`${label.replace(/^[^ ]+ /, '')} linking is not set up on this server yet.`)}
+                            className="rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] text-white/40 transition hover:bg-white/10"
+                          >
+                            {label} · needs setup
+                          </button>
+                        );
+                      }
+                      if (!info.linked) {
+                        return (
+                          <a
+                            key={id}
+                            href={`/api/link/${id}/start?returnTo=${encodeURIComponent(returnTo)}`}
+                            className="rounded-full border border-white/15 bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-white/80 transition hover:bg-white/20"
+                          >
+                            Link {label}
+                          </a>
+                        );
+                      }
+                      return (
+                        <span key={id} className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => void importLinked(id)}
+                            disabled={linkBusy !== ''}
+                            className="rounded-full bg-white/90 px-2.5 py-1 text-[11px] font-bold text-[#1a0b24] transition hover:bg-white disabled:opacity-50"
+                          >
+                            {linkBusy === id ? 'Importing…' : `Import my ${id === 'google' ? 'YouTube' : 'Spotify'} data`}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void unlink(id)}
+                            className="text-[10px] text-white/40 underline-offset-2 hover:text-white/75 hover:underline"
+                          >
+                            unlink
+                          </button>
+                        </span>
+                      );
+                    })}
+                  </div>
+                </div>
                 <p className="mt-2 text-[10px] leading-relaxed text-white/35">
                   Streaming services only allow licensed playback, so Spotify/Netflix/MovieBox links open in their own
                   app or site (or our synced web player where supported); YouTube, YT Music, SoundCloud and open

@@ -65,6 +65,22 @@ services:
         sync: false
       - key: YOUTUBE_API_KEY
         sync: false
+      # Optional account linking for the shared shelf (OAuth). Register the
+      # redirect URIs <origin>/api/link/google/callback and
+      # <origin>/api/link/spotify/callback at each provider.
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: SPOTIFY_CLIENT_ID
+        sync: false
+      - key: SPOTIFY_CLIENT_SECRET
+        sync: false
+      # Encrypts the OAuth token cookies (any long random string).
+      - key: OAUTH_SECRET
+        sync: false
+      - key: PUBLIC_APP_URL
+        sync: false
       # NEXT_PUBLIC_SERVER_URL is intentionally not set: the browser probes
       # same-origin /health first and uses this service for realtime. Only set
       # it if the realtime API lives on a different host (split deployment).
