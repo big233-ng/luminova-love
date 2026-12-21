@@ -245,41 +245,124 @@ export function GamesPanel({ game, myId, partnerId, selected, onSelect, onAction
   function patch(p: Record<string, unknown>) { onGameAction(selected, 'patch', p); }
   function reset() { onGameAction(selected, 'reset'); setText(''); setGuess(''); }
   function bump(me: number, them = 0) { const next = { ...scores, [myId]: (scores[myId] ?? 0) + me }; if (partnerId) next[partnerId] = (scores[partnerId] ?? 0) + them; patch({ scores: next }); }
-  const card = 'rounded-2xl border border-white/10 bg-white/5 p-4';
+  const card = 'relative overflow-hidden rounded-3xl border border-white/[0.12] bg-gradient-to-br from-white/[0.08] via-white/[0.03] to-transparent p-3 shadow-[0_24px_60px_-30px_rgba(0,0,0,0.9)] sm:p-5';
+  const moodMeta: Record<GameDef['mood'], { tint: string; emoji: string }> = {
+    cozy: { tint: '#FF8FAB', emoji: '🕯️' },
+    flirty: { tint: '#FF4D67', emoji: '💋' },
+    deep: { tint: '#8A2BE2', emoji: '🌙' },
+    playful: { tint: '#4DA6FF', emoji: '🎲' },
+  };
   return (
     <div className="space-y-4">
-      <div className="flex items-end justify-between gap-3">
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-xs uppercase tracking-[0.3em] text-white/40">couple games</p>
-          <h2 className="mt-1 font-heading text-2xl font-bold">Play, flirt, remember.</h2>
-          <p className="mt-1 text-sm text-white/60">Real long-distance games — prompts, dares, turns, and little memories you make together.</p>
+          <p className="eyebrow flex items-center gap-2">
+            <span className="h-px w-6 bg-gradient-to-r from-[#FF4D67] to-transparent" aria-hidden="true" />
+            couple games
+          </p>
+          <h2 className="mt-2 font-heading text-2xl font-bold sm:text-3xl">
+            Play, flirt, <span className="gradient-text">remember.</span>
+          </h2>
+          <p className="mt-1 max-w-xl text-sm text-white/55">
+            Real long-distance games - prompts, dares, turns, and little memories you make together. No repeats:
+            every round is a fresh card, and the decks adapt to how you two play.
+          </p>
         </div>
-        <button className="btn-ghost text-xs" onClick={reset}>Reset round</button>
+        <button className="btn-ghost text-xs" onClick={reset}>↺ Reset round</button>
       </div>
-      <div className="flex flex-wrap gap-2">{MOODS.map((m) => (<button key={m.id} type="button" onClick={() => setMood(m.id)} className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${mood === m.id ? 'bg-white/20 text-white' : 'bg-white/5 text-white/60 hover:bg-white/10'}`}>{m.label}</button>))}</div>
-      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-        {visible.map((g) => (
-          <motion.button key={g.id} whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.99 }} onClick={() => {
-            onSelect(g.id);
-            // Fetch this game's saved state even if the partner is elsewhere.
-            onGameAction(g.id, 'open');
-            onAction('TAP');
-            setText('');
-            setGuess('');
-            scrollToElement(document.getElementById('game-play-area'), { block: 'start', offset: 96 });
-          }}
-            className={`rounded-2xl border p-3 text-left transition ${selected === g.id ? 'border-[#FF5CF0]/50 bg-[#FF5CF0]/10' : 'border-white/10 bg-white/5 hover:bg-white/10'}`}>
-            <div className="flex items-center gap-2"><span className="text-xl">{g.emoji}</span><span className="font-semibold text-sm">{g.name}</span></div>
-            <p className="mt-1 text-[11px] leading-relaxed text-white/55">{g.hint}</p>
-          </motion.button>
-        ))}
+
+      <div className="scroll-thin flex gap-1.5 overflow-x-auto pb-1" role="tablist" aria-label="Game moods">
+        {MOODS.map((m) => {
+          const count = m.id === 'all' ? CATALOG.length : CATALOG.filter((g) => g.mood === m.id).length;
+          const activeMood = mood === m.id;
+          return (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => setMood(m.id)}
+              role="tab"
+              aria-selected={activeMood}
+              className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                activeMood
+                  ? 'bg-gradient-to-r from-[#FF4D67] to-[#FF5CF0] text-white shadow-lg shadow-[#FF4D67]/25'
+                  : 'border border-white/10 bg-white/5 text-white/60 hover:bg-white/10 hover:text-white'
+              }`}
+            >
+              {m.id !== 'all' && <span className="mr-1" aria-hidden="true">{moodMeta[m.id].emoji}</span>}
+              {m.label}
+              <span className={`ml-1.5 ${activeMood ? 'text-white/80' : 'text-white/35'}`}>{count}</span>
+            </button>
+          );
+        })}
       </div>
+
+      <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
+        {visible.map((g) => {
+          const tint = moodMeta[g.mood].tint;
+          const active = selected === g.id;
+          return (
+            <motion.button
+              key={g.id}
+              whileHover={{ y: -2 }}
+              whileTap={{ scale: 0.98 }}
+              aria-pressed={active}
+              onClick={() => {
+                onSelect(g.id);
+                // Fetch this game's saved state even if the partner is elsewhere.
+                onGameAction(g.id, 'open');
+                onAction('TAP');
+                setText('');
+                setGuess('');
+                scrollToElement(document.getElementById('game-play-area'), { block: 'start', offset: 96 });
+              }}
+              className={`group relative overflow-hidden rounded-2xl border p-3 text-left transition ${
+                active
+                  ? 'border-[#FF5CF0]/60 bg-[#FF5CF0]/10 shadow-[0_18px_40px_-24px_rgba(255,92,240,0.8)]'
+                  : 'border-white/10 bg-white/[0.04] hover:border-white/20 hover:bg-white/[0.07]'
+              }`}
+            >
+              <span
+                className="pointer-events-none absolute -right-8 -top-10 h-24 w-24 rounded-full opacity-20 blur-2xl transition group-hover:opacity-40"
+                style={{ background: tint }}
+                aria-hidden="true"
+              />
+              <div className="relative flex items-center gap-2.5">
+                <span
+                  className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-white/10 text-lg"
+                  style={{ background: `linear-gradient(140deg, ${tint}55, transparent)` }}
+                  aria-hidden="true"
+                >
+                  {g.emoji}
+                </span>
+                <span className="min-w-0">
+                  <span className="block truncate text-sm font-semibold text-white">{g.name}</span>
+                  <span className="mt-0.5 block text-[10px] uppercase tracking-[0.18em] text-white/35">{g.mood}</span>
+                </span>
+              </div>
+              <p className="relative mt-2 line-clamp-2 text-[11px] leading-relaxed text-white/50">{g.hint}</p>
+            </motion.button>
+          );
+        })}
+      </div>
+
       <div id="game-play-area" className={`scroll-mt-28 ${card}`}>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div><p className="text-lg font-semibold">{def.emoji} {def.name}</p><p className="text-xs text-white/55">{def.hint}</p></div>
-          <div className="rounded-full bg-white/10 px-3 py-1 text-xs text-white/70">you {myScore} · them {theirScore}</div>
+        <div className="pointer-events-none absolute -right-16 -top-20 h-48 w-48 rounded-full bg-[#FF5CF0]/15 blur-3xl" aria-hidden="true" />
+        <div className="relative flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-[#FF4D67]/35 to-[#FF5CF0]/20 text-lg shadow-lg shadow-[#FF4D67]/20" aria-hidden="true">
+              {def.emoji}
+            </span>
+            <div className="min-w-0">
+              <p className="truncate font-heading text-base font-semibold sm:text-lg">{def.name}</p>
+              <p className="truncate text-[11px] text-white/45 sm:text-xs">{def.hint}</p>
+            </div>
+          </div>
+          <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-[11px] text-white/70">
+            you <span className="font-semibold text-white">{myScore}</span> · them <span className="font-semibold text-white">{theirScore}</span>
+          </span>
         </div>
-        <div className="mt-4 space-y-4">
+        <div className="divider-glow relative my-3" aria-hidden="true" />
+        <div className="relative space-y-4">
           {selected === 'question-ladder' && <QuestionLadder state={state} myId={myId} text={text} guess={guess} setText={setText} setGuess={setGuess} patch={patch} bump={bump} onAction={onAction} />}
           {selected === 'truth-dare' && <TruthDare state={state} myId={myId} partnerId={partnerId} patch={patch} onAction={onAction} />}
           {selected === 'know-me' && <KnowMe state={state} myId={myId} partnerId={partnerId} text={text} guess={guess} setText={setText} setGuess={setGuess} patch={patch} bump={bump} onAction={onAction} />}
@@ -1722,7 +1805,8 @@ function Hangman({ state, myId, partnerId, patch, bump, onAction }: any) {
   const letters = (state.letters as string[]) ?? [];
   const entry = HANGMAN_WORDS[wordIdx % HANGMAN_WORDS.length];
   const iAmSetter = setter === myId;
-  const iAmGuesser = setter !== null && !iAmSetter;
+  // Without a partner you play both sides, so the setter can still guess.
+  const iAmGuesser = setter !== null && (!iAmSetter || !partnerId);
   const wrong = letters.filter((l) => !entry.word.includes(l)).length;
   const guessedCorrect = entry.word.split('').every((ch) => letters.includes(ch));
   const lost = wrong >= 7 && !guessedCorrect;
