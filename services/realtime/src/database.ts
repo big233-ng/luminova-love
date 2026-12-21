@@ -69,6 +69,8 @@ const jsonDbAsync = {
     jsonDb.drawing(...args),
   patchGame: async (...args: Parameters<typeof jsonDb.patchGame>) =>
     jsonDb.patchGame(...args),
+  openGame: async (...args: Parameters<typeof jsonDb.openGame>) =>
+    jsonDb.openGame(...args),
   tapGame: async (...args: Parameters<typeof jsonDb.tapGame>) =>
     jsonDb.tapGame(...args),
   resetGame: async (...args: Parameters<typeof jsonDb.resetGame>) =>

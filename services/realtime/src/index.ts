@@ -1289,7 +1289,7 @@ io.on('connection', (socket) => {
     async (payload: {
       roomId?: string;
       game?: string;
-      action?: 'tap' | 'reset' | 'patch';
+      action?: 'tap' | 'reset' | 'patch' | 'open';
       patch?: Record<string, unknown>;
     }, ack) => {
       try {
@@ -1323,6 +1323,8 @@ io.on('connection', (socket) => {
         let state;
         if (payload.action === 'reset') {
           state = await db.resetGame(room.id, game);
+        } else if (payload.action === 'open') {
+          state = await db.openGame(room.id, game);
         } else if (payload.action === 'patch') {
           const raw = payload.patch && typeof payload.patch === 'object' && !Array.isArray(payload.patch)
             ? (payload.patch as Record<string, unknown>)

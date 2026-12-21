@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { searchYouTube, type YouTubeHit } from '@/lib/youtube';
 
 export const dynamic = 'force-dynamic';
 
@@ -152,98 +153,6 @@ async function searchITunes(query: string, limit: number): Promise<MusicTrack[]>
     }));
 }
 
-type YouTubeHit = { videoId: string; title: string; channel: string; duration: number; thumb?: string };
-
-function parseClock(raw?: string): number {
-  if (!raw) return 0;
-  return raw.split(':').reduce((total, part) => total * 60 + (Number(part) || 0), 0);
-}
-
-/**
- * Search YouTube for the full song. Uses the official Data API when a key is
- * configured and otherwise reads the public results page (no key needed).
- */
-async function searchYouTubeVideos(query: string, limit: number): Promise<YouTubeHit[]> {
-  const key = process.env.YOUTUBE_API_KEY;
-  if (key) {
-    try {
-      const params = new URLSearchParams({
-        key,
-        part: 'snippet',
-        type: 'video',
-        maxResults: String(limit),
-        q: query,
-        videoEmbeddable: 'true',
-      });
-      const payload = await fetchJson<{ items?: Array<{ id?: { videoId?: string }; snippet?: { title?: string; channelTitle?: string; thumbnails?: { high?: { url?: string } } } }> }>(
-        `https://www.googleapis.com/youtube/v3/search?${params.toString()}`,
-      );
-      const hits = (payload.items ?? [])
-        .filter((item) => item.id?.videoId && item.snippet?.title)
-        .map<YouTubeHit>((item) => ({
-          videoId: item.id?.videoId as string,
-          title: item.snippet?.title as string,
-          channel: item.snippet?.channelTitle ?? '',
-          duration: 0,
-          thumb: item.snippet?.thumbnails?.high?.url,
-        }));
-      if (hits.length) return hits;
-    } catch {
-      // Fall through to the public results page.
-    }
-  }
-  return scrapeYouTubeSearch(query, limit);
-}
-
-async function scrapeYouTubeSearch(query: string, limit: number): Promise<YouTubeHit[]> {
-  const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}&hl=en&gl=US&sp=EgIQAQ%3D%3D`;
-  const response = await fetch(url, {
-    headers: {
-      'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36',
-      'accept-language': 'en-US,en;q=0.9',
-      // Skips the EU consent interstitial.
-      cookie: 'SOCS=CAI; CONSENT=YES+',
-    },
-    signal: AbortSignal.timeout(15000),
-    cache: 'no-store',
-  });
-  if (!response.ok) throw new Error(`YouTube responded ${response.status}`);
-  const html = await response.text();
-  const match = html.match(/ytInitialData\s*=\s*(\{[\s\S]*?\});<\/script>/);
-  if (!match) return [];
-  const data = JSON.parse(match[1]) as unknown;
-  const hits: YouTubeHit[] = [];
-  const walk = (node: unknown) => {
-    if (!node || typeof node !== 'object' || hits.length >= limit) return;
-    if (Array.isArray(node)) {
-      node.forEach(walk);
-      return;
-    }
-    const record = node as Record<string, unknown>;
-    const renderer = record.videoRenderer as {
-      videoId?: string;
-      title?: { runs?: Array<{ text?: string }> };
-      ownerText?: { runs?: Array<{ text?: string }> };
-      longBylineText?: { runs?: Array<{ text?: string }> };
-      lengthText?: { simpleText?: string };
-      thumbnail?: { thumbnails?: Array<{ url?: string }> };
-    } | undefined;
-    if (renderer?.videoId) {
-      hits.push({
-        videoId: renderer.videoId,
-        title: renderer.title?.runs?.[0]?.text ?? '',
-        channel: renderer.ownerText?.runs?.[0]?.text ?? renderer.longBylineText?.runs?.[0]?.text ?? '',
-        duration: parseClock(renderer.lengthText?.simpleText),
-        thumb: renderer.thumbnail?.thumbnails?.slice(-1)?.[0]?.url,
-      });
-      return;
-    }
-    Object.values(record).forEach(walk);
-  };
-  walk(data);
-  return hits.filter((hit) => hit.title);
-}
-
 function youtubeTrack(hit: YouTubeHit): MusicTrack {
   return {
     id: archiveTrackId(hit.videoId),
@@ -291,7 +200,7 @@ export async function GET(request: NextRequest) {
     const artist = request.nextUrl.searchParams.get('artist') ?? '';
     const duration = Number.parseInt(request.nextUrl.searchParams.get('duration') ?? '0', 10) || 0;
     try {
-      const hits = await searchYouTubeVideos(`${title} ${artist}`.trim(), 6);
+      const hits = await searchYouTube(`${title} ${artist}`.trim(), 6);
       const best = hits
         .map((hit) => ({ hit, score: scoreYouTubeHit(hit, title, artist, duration) }))
         .sort((a, b) => b.score - a.score)[0];
@@ -311,7 +220,7 @@ export async function GET(request: NextRequest) {
 
   if (source === 'youtube') {
     try {
-      const hits = await searchYouTubeVideos(query, limit);
+      const hits = await searchYouTube(query, limit);
       if (hits.length) return NextResponse.json({ ok: true, source: 'youtube', tracks: hits.map(youtubeTrack) });
       return NextResponse.json(
         { ok: false, source: 'youtube', tracks: [], error: 'No YouTube matches found. Try the artist name or paste a link.' },
@@ -333,7 +242,7 @@ export async function GET(request: NextRequest) {
       // Fall through to YouTube so "Full songs" still plays something complete.
     }
     try {
-      const hits = await searchYouTubeVideos(query, limit);
+      const hits = await searchYouTube(query, limit);
       if (hits.length) return NextResponse.json({ ok: true, source: 'youtube', tracks: hits.map(youtubeTrack) });
     } catch {
       // Report the archive failure below.

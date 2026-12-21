@@ -61,6 +61,7 @@ import { PushSetup } from './PushSetup';
 import { PermissionsPanel } from './PermissionsPanel';
 import { TimelinePanel } from './TimelinePanel';
 import { PICTIONARY_PROMPTS } from '@/lib/game-prompts';
+import { scrollToElement } from '@/lib/scroll';
 
 // The activity panels are split into their own chunks: a phone only downloads
 // the tab it is actually looking at instead of the whole room bundle.
@@ -161,6 +162,8 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
   // Tracks where the partner currently is so we can jump straight to their panel.
   const [partnerActivity, setPartnerActivity] = useState<ActivityType | null>(null);
   const [selectedGame, setSelectedGame] = useState('glow-sync');
+  // Every game keeps its own state; the server stores one row per game.
+  const [gameStates, setGameStates] = useState<Record<string, GameState>>({});
   const [promptOffset, setPromptOffset] = useState(0);
   const [emotePop, setEmotePop] = useState<{ emote: EmoteType; name: string; isMe: boolean; key: number } | null>(null);
   const [partnerLive, setPartnerLive] = useState<import('@luminova/ui').LiveWeights | null>(null);
@@ -214,12 +217,10 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
     }
     if (isPhone) {
       setPanelView(true);
-      window.requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: 'smooth' }));
+      window.scrollTo({ top: 0 });
       return;
     }
-    window.requestAnimationFrame(() => {
-      document.getElementById('activity-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    });
+    scrollToElement(document.getElementById('activity-panel'), { block: 'start', offset: 76 });
   }, []);
 
   useEffect(() => {
@@ -365,6 +366,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
           waves: joined.waves ?? [],
           members: joined.members ?? [],
         });
+        setGameStates(joined.game ? { [joined.game.game]: joined.game } : {});
         setActivity((joined.room.activity as ActivityType) ?? 'movie');
         // A member only counts as present if the server still marks them online
         // and their presence isn't stale (heartbeats run every 20s).
@@ -488,8 +490,10 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
       
     const onWorld = (world: WorldState) => setState((prev) => ({ ...prev, world }));
     
-    const onGame = (game: GameState) =>
+    const onGame = (game: GameState) => {
       setState((prev) => ({ ...prev, game }));
+      if (game?.game) setGameStates((prev) => ({ ...prev, [game.game]: game }));
+    };
 
     const onDrawingStroke = (stroke: DrawingStroke) =>
       setState((prev) => ({
@@ -1042,7 +1046,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
                 />
               ) : activity === 'games' ? (
                 <GamesPanel
-                  game={state.game}
+                  game={gameStates[selectedGame] ?? null}
                   myId={session.id}
                   partnerId={partner?.id ?? null}
                   selected={selectedGame}
@@ -1284,7 +1288,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
               type="button"
               onClick={() => {
                 setPanelView(false);
-                window.scrollTo({ top: 0, behavior: 'smooth' });
+                window.scrollTo({ top: 0 });
               }}
               className="flex items-center gap-1.5 rounded-full border border-white/[0.12] bg-white/[0.06] px-3.5 py-2 text-xs font-semibold text-white/80 backdrop-blur transition active:scale-95"
             >

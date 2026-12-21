@@ -43,7 +43,8 @@ interface Database {
   movie: Record<string, MovieSyncState>;
   music: Record<string, MusicState>;
   drawings: Record<string, DrawingStroke[]>;
-  games: Record<string, GameState>;
+  /** roomId -> game id -> state, so games never overwrite each other. */
+  games: Record<string, Record<string, GameState>>;
   worlds: Record<string, WorldState>;
   waves: Record<string, Record<number, WaveState>>;
   shelf: Record<string, MediaShelfEntry[]>;
@@ -63,7 +64,15 @@ function load(): Database {
   if (!existsSync(FILE)) return empty();
   try {
     const parsed = JSON.parse(readFileSync(FILE, 'utf8')) as Partial<Database>;
-    return { ...empty(), ...parsed };
+    const data = { ...empty(), ...parsed } as Database;
+    // Older files stored one game per room; move it under its game id.
+    for (const [roomId, value] of Object.entries(data.games ?? {})) {
+      const legacy = value as unknown as GameState & Record<string, unknown>;
+      if (legacy && typeof legacy === 'object' && typeof legacy.game === 'string' && 'state' in legacy) {
+        data.games[roomId] = { [legacy.game]: legacy as unknown as GameState };
+      }
+    }
+    return data;
   } catch {
     return empty();
   }
@@ -323,7 +332,8 @@ export const db = {
 
   // games / world ----------------------------------------------------------
   patchGame(roomId: string, game: string, patch: Record<string, unknown>): GameState {
-    const current = data.games[roomId] ?? {
+    const games = (data.games[roomId] ??= {});
+    const current = games[game] ?? {
       roomId,
       game,
       state: {},
@@ -335,14 +345,22 @@ export const db = {
       state: { ...current.state, ...patch },
       updatedAt: Date.now(),
     };
-    data.games[roomId] = next;
+    games[game] = next;
+    persist();
+    return next;
+  },
+  openGame(roomId: string, game: string): GameState {
+    const games = (data.games[roomId] ??= {});
+    const current = games[game];
+    if (current) return current;
+    const next: GameState = { roomId, game, state: {}, updatedAt: Date.now() };
+    games[game] = next;
     persist();
     return next;
   },
   tapGame(roomId: string, game: string, userId: string): GameState {
-    const current = data.games[roomId]?.game === game
-      ? data.games[roomId]
-      : { roomId, game, state: {}, updatedAt: Date.now() };
+    const games = (data.games[roomId] ??= {});
+    const current = games[game] ?? { roomId, game, state: {}, updatedAt: Date.now() };
     const state = current.state as {
       glow?: number;
       taps?: Record<string, number>;
@@ -370,11 +388,12 @@ export const db = {
       },
       updatedAt: Date.now(),
     };
-    data.games[roomId] = next;
+    games[game] = next;
     persist();
     return next;
   },
   resetGame(roomId: string, game: string): GameState {
+    const games = (data.games[roomId] ??= {});
     const next: GameState = {
       roomId,
       game,
@@ -386,12 +405,13 @@ export const db = {
       },
       updatedAt: Date.now(),
     };
-    data.games[roomId] = next;
+    games[game] = next;
     persist();
     return next;
   },
   game(roomId: string) {
-    return data.games[roomId] ?? null;
+    const games = data.games[roomId] ?? {};
+    return Object.values(games).sort((a, b) => b.updatedAt - a.updatedAt)[0] ?? null;
   },
   patchWorld(roomId: string, patch: Partial<WorldState>): WorldState {
     const current: WorldState = data.worlds[roomId] ?? {

@@ -101,7 +101,7 @@ model Room {
   movie       MovieState?
   music       MusicState?
   drawings    DrawingStroke[]
-  game        GameState?
+  games       GameState[]
   world       WorldState?
   waves       WaveState[]
   aiResponses AiResponse[]
@@ -204,12 +204,14 @@ model DrawingStroke {
 }
 
 model GameState {
-  roomId    String   @id
+  roomId    String
   game      String
   state     Json      @default("{}")
   updatedAt DateTime @default(now())
 
   room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@id([roomId, game])
 }
 
 model WorldState {

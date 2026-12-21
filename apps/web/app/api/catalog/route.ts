@@ -1,5 +1,6 @@
 ﻿import { NextResponse, type NextRequest } from 'next/server';
 import type { CatalogItem, CatalogKind, CatalogResponse } from '@/lib/catalog';
+import { searchYouTube } from '@/lib/youtube';
 
 /**
  * Real media catalog.
@@ -880,44 +881,32 @@ async function fetchEpisodes(source: string, id: number): Promise<EpisodeItem[]>
   return [];
 }
 
-async function searchYouTubeTrailers(term: string, lane: string, apiKey: string): Promise<CatalogItem[]> {
+async function searchYouTubeTrailers(term: string, lane: string): Promise<CatalogItem[]> {
   const query = term.trim() || ({ latest: 'official trailer 2025 romance drama', romance: 'romance official trailer', action: 'action official trailer', betrayal: 'thriller official trailer', hollywood: 'official trailer 2025' } as Record<string, string>)[lane] || 'official trailer';
-  const params = new URLSearchParams({
-    key: apiKey,
-    part: 'snippet',
-    type: 'video',
-    maxResults: String(PAGE_SIZE),
-    q: query,
-    videoEmbeddable: 'true',
-  });
-  const payload = await fetchJson<{ items?: Array<{ id?: { videoId?: string }; snippet?: { title?: string; description?: string; publishedAt?: string; thumbnails?: { high?: { url?: string }; medium?: { url?: string } } } }> }>(
-    `https://www.googleapis.com/youtube/v3/search?${params.toString()}`,
-  );
-  return (payload.items ?? [])
-    .filter((item) => item.id?.videoId && item.snippet?.title)
-    .map<CatalogItem>((item) => ({
-      id: `youtube:${item.id?.videoId}`,
-      source: 'youtube',
-      kind: 'movie',
-      title: item.snippet?.title ?? 'Trailer',
-      year: item.snippet?.publishedAt ? Number.parseInt(item.snippet.publishedAt.slice(0, 4), 10) : null,
-      poster: item.snippet?.thumbnails?.high?.url ?? item.snippet?.thumbnails?.medium?.url ?? null,
-      backdrop: null,
-      overview: summarise(item.snippet?.description ?? '', 220),
-      rating: null,
-      episodes: null,
-      format: 'Trailer',
-      playUrl: `https://www.youtube.com/watch?v=${item.id?.videoId}`,
-      archiveId: null,
-      externalUrl: `https://www.youtube.com/watch?v=${item.id?.videoId}`,
-      genre: lane === 'romance' ? ['Romance'] : lane === 'action' ? ['Action'] : lane === 'betrayal' ? ['Thriller'] : [],
-      country: null,
-      language: null,
-      status: null,
-      runtime: null,
-      container: null,
-      trailerOnly: true,
-    }));
+  const hits = await searchYouTube(query, PAGE_SIZE);
+  return hits.map<CatalogItem>((hit) => ({
+    id: `youtube:${hit.videoId}`,
+    source: 'youtube',
+    kind: 'movie',
+    title: hit.title || 'Trailer',
+    year: null,
+    poster: hit.thumb ?? null,
+    backdrop: null,
+    overview: hit.channel ? `YouTube · ${hit.channel}` : 'YouTube',
+    rating: null,
+    episodes: null,
+    format: 'Trailer',
+    playUrl: `https://www.youtube.com/watch?v=${hit.videoId}`,
+    archiveId: null,
+    externalUrl: `https://www.youtube.com/watch?v=${hit.videoId}`,
+    genre: lane === 'romance' ? ['Romance'] : lane === 'action' ? ['Action'] : lane === 'betrayal' ? ['Thriller'] : [],
+    country: null,
+    language: null,
+    status: null,
+    runtime: null,
+    container: null,
+    trailerOnly: true,
+  }));
 }
 
 function dedupeItems(items: CatalogItem[]): CatalogItem[] {
@@ -988,8 +977,8 @@ async function loadCatalogItems(kind: CatalogKind, lane: string, query: string):
     const archive = settled[1].status === 'fulfilled' ? settled[1].value : [];
     // The open catalogues are rich in public-domain classics. They belong in the
     // classics lane, never in Latest - a 1955 B-movie under "Latest 2024-26"
-    // reads as a broken product.
-    const minYear = lane === 'latest' ? 2020 : 2000;
+    // reads as a broken product. Only current titles may pass here.
+    const minYear = MIN_YEAR;
     const openItems = dedupeItems([...commons, ...archive])
       .filter((item) => item.year != null && item.year >= minYear)
       .sort((a, b) => Number(Boolean(b.playUrl)) - Number(Boolean(a.playUrl)))
@@ -1012,21 +1001,21 @@ async function loadCatalogItems(kind: CatalogKind, lane: string, query: string):
         if (items.length) return { items, source: 'tmdb' };
       } catch { /* fall through to open catalogues */ }
     }
-    // A full, playable film is still a better date night than nothing.
+    // A full, playable film is still a better date night than nothing - but
+    // only if it is a current one.
     try {
-      const fullFilms = await searchArchive(query, 'classics');
+      const fullFilms = modernOnly(await searchArchive(query, 'classics'));
       if (fullFilms.length) return { items: fullFilms, source: 'archive' };
     } catch { /* fall through to metadata sources */ }
     try {
       const wiki = await searchWikidata(query, lane);
       if (wiki.length) return { items: wiki, source: 'wikidata' };
     } catch { /* fall through to open catalogues */ }
-    const ytKey = process.env.YOUTUBE_API_KEY;
-    if (ytKey) {
-      try {
-        const yt = await searchYouTubeTrailers(query, lane, ytKey);
-        if (yt.length) return { items: yt, source: 'youtube' };
-      } catch { /* fall through */ }
+    try {
+      const yt = await searchYouTubeTrailers(query, lane);
+      if (yt.length) return { items: yt, source: 'youtube' };
+    } catch (error) {
+      console.error('[catalog] YouTube fallback failed', error);
     }
     return { items: [], source: 'archive' };
   }
@@ -1040,7 +1029,7 @@ async function loadCatalogItems(kind: CatalogKind, lane: string, query: string):
 
   // For movies, prefer playable entries (the open archive) over trailer-only
   // metadata cards (Wikidata only exposes official trailers).
-  const archiveItems = await searchArchive(query, lane);
+  const archiveItems = modernOnly(await searchArchive(query, lane));
   if (archiveItems.length) return { items: archiveItems, source: 'archive' };
   try {
     const wiki = await searchWikidata(query, lane);
@@ -1050,6 +1039,26 @@ async function loadCatalogItems(kind: CatalogKind, lane: string, query: string):
 }
 
 // ---------------------------------------------------------------- route -----
+
+/** Oldest year shown in the catalogue: only current titles. */
+const MIN_YEAR = 2023;
+
+/** Best-effort year: the explicit field, else a 4-digit year in the title. */
+function itemYear(item: { year?: number | null; title?: string }): number | null {
+  if (item.year != null) return item.year;
+  const match = String(item.title ?? '').match(/\b(19\d{2}|20\d{2})\b/);
+  return match ? Number(match[1]) : null;
+}
+
+/** Drops anything known to be older than MIN_YEAR (unknown years stay, except
+ *  open archives, which are overwhelmingly old films without year metadata). */
+function modernOnly<T extends { year?: number | null; title?: string; source?: string }>(items: T[]): T[] {
+  return items.filter((item) => {
+    const year = itemYear(item);
+    if (year == null) return item.source !== 'archive' && item.source !== 'commons';
+    return year >= MIN_YEAR;
+  });
+}
 
 export async function GET(request: NextRequest) {
   const params = request.nextUrl.searchParams;
@@ -1112,7 +1121,9 @@ export async function GET(request: NextRequest) {
   // Peek first: cacheGet() deletes expired entries, which would make the stale
   // branch below unreachable.
   const peeked = cachePeek<CatalogResponse>(cacheKey);
-  if (peeked && peeked.age <= CACHE_TTL_MS) return NextResponse.json(peeked.value);
+  if (peeked && peeked.age <= CACHE_TTL_MS) {
+    return NextResponse.json({ ...peeked.value, items: modernOnly(peeked.value.items) });
+  }
 
   // Stale-while-revalidate. Live catalogues (especially Wikidata's Latest
   // query) can take a while on a cold cache; serve the previous list
@@ -1125,12 +1136,12 @@ export async function GET(request: NextRequest) {
           source,
           kind,
           lane,
-          items,
+          items: modernOnly(items),
           browsing: query.length === 0,
         } satisfies CatalogResponse);
       })
       .catch(() => undefined);
-    return NextResponse.json(peeked.value);
+    return NextResponse.json({ ...peeked.value, items: modernOnly(peeked.value.items) });
   }
 
   try {
@@ -1140,7 +1151,7 @@ export async function GET(request: NextRequest) {
       source,
       kind,
       lane,
-      items,
+      items: modernOnly(items),
       browsing: query.length === 0,
     };
     cacheSet(cacheKey, payload);

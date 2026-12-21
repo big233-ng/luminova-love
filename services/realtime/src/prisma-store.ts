@@ -714,19 +714,29 @@ export const prismaDb = {
     game: string,
     patch: Record<string, unknown>,
   ): Promise<GameState> {
-    const current = await prisma.gameState.findUnique({ where: { roomId } });
+    const key = { roomId_game: { roomId, game } };
+    const current = await prisma.gameState.findUnique({ where: key });
     const currentState = current ? jsonRecord(current.state) : {};
     const row = await prisma.gameState.upsert({
-      where: { roomId },
+      where: key,
       create: {
         roomId,
         game,
         state: jsonObject({ ...currentState, ...patch }),
       },
       update: {
-        game,
         state: jsonObject({ ...currentState, ...patch }),
       },
+    });
+    return toGame(row);
+  },
+
+  async openGame(roomId: string, game: string): Promise<GameState> {
+    const key = { roomId_game: { roomId, game } };
+    const row = await prisma.gameState.upsert({
+      where: key,
+      create: { roomId, game, state: jsonObject({}) },
+      update: {},
     });
     return toGame(row);
   },
@@ -735,10 +745,9 @@ export const prismaDb = {
     for (let attempt = 0; attempt < 4; attempt += 1) {
       try {
         const row = await prisma.$transaction(async (tx) => {
-          const current = await tx.gameState.findUnique({ where: { roomId } });
-          const state = current?.game === game
-            ? jsonRecord(current.state)
-            : {};
+          const key = { roomId_game: { roomId, game } };
+          const current = await tx.gameState.findUnique({ where: key });
+          const state = current ? jsonRecord(current.state) : {};
           const taps = jsonRecord(state.taps as Prisma.JsonValue) as Record<string, number>;
           const nextTaps = (taps[userId] ?? 0) + 1;
           taps[userId] = nextTaps;
@@ -751,14 +760,13 @@ export const prismaDb = {
             ? userId
             : (state.winner as string | null) ?? null;
           return tx.gameState.upsert({
-            where: { roomId },
+            where: key,
             create: {
               roomId,
               game,
               state: jsonObject({ glow, taps, target, winner }),
             },
             update: {
-              game,
               state: jsonObject({ glow, taps, target, winner }),
             },
           });
@@ -779,7 +787,7 @@ export const prismaDb = {
 
   async resetGame(roomId: string, game: string): Promise<GameState> {
     const row = await prisma.gameState.upsert({
-      where: { roomId },
+      where: { roomId_game: { roomId, game } },
       create: {
         roomId,
         game,
@@ -791,7 +799,6 @@ export const prismaDb = {
         }),
       },
       update: {
-        game,
         state: jsonObject({
           glow: 0,
           taps: {},
@@ -804,7 +811,12 @@ export const prismaDb = {
   },
 
   async game(roomId: string): Promise<GameState | null> {
-    const row = await prisma.gameState.findUnique({ where: { roomId } });
+    // The join snapshot carries the most recently played game; every other
+    // game's state is fetched when it is opened.
+    const row = await prisma.gameState.findFirst({
+      where: { roomId },
+      orderBy: { updatedAt: 'desc' },
+    });
     return row ? toGame(row) : null;
   },
 
@@ -1077,6 +1089,7 @@ export async function prismaRoomSnapshot(room: Room) {
         SELECT row_to_json(x) FROM (
           SELECT "roomId", "game", "state", "updatedAt"
           FROM "GameState" WHERE "roomId" = ${roomId}
+          ORDER BY "updatedAt" DESC LIMIT 1
         ) x
       ),
       'queue', COALESCE((

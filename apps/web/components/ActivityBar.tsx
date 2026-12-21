@@ -1,7 +1,9 @@
 'use client';
 
+import { useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
 import type { ActivityType } from '@luminova/types';
+import { scrollToElement } from '@/lib/scroll';
 
 const activities: { id: ActivityType; emoji: string; label: string; tint: string }[] = [
   { id: 'movie', emoji: '🎬', label: 'Movie night', tint: '#FF4D67' },
@@ -25,6 +27,14 @@ export function ActivityBar({
   partnerActivity?: ActivityType | null;
   onChange: (activity: ActivityType) => void;
 }) {
+  const itemRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+
+  // On phones the dock scrolls sideways: keep the active tab in view, even
+  // when it was chosen from a shortcut tile or by the partner.
+  useEffect(() => {
+    scrollToElement(itemRefs.current[active], { block: 'nearest', inline: 'center' });
+  }, [active]);
+
   return (
     <nav
       className="scroll-thin flex gap-1 overflow-x-auto rounded-[22px] border border-white/10 bg-[#140b22]/75 p-1.5 shadow-[0_18px_50px_-22px_rgba(0,0,0,0.9)] backdrop-blur-xl sm:gap-1.5 sm:p-2"
@@ -37,6 +47,9 @@ export function ActivityBar({
         return (
           <motion.button
             key={item.id}
+            ref={(node) => {
+              itemRefs.current[item.id] = node;
+            }}
             type="button"
             onClick={() => onChange(item.id)}
             whileTap={{ scale: 0.95 }}

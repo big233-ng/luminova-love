@@ -246,9 +246,9 @@ const MUSIC_SHELVES = [
   { id: 'throwbacks', label: 'Throwbacks', query: '2000s 90s throwback love songs' },
 ] as const;
 
-async function searchDeezer(query: string, source: 'preview' | 'archive' = 'preview'): Promise<MusicSearchResult> {
+async function searchDeezer(query: string, source: 'preview' | 'full' = 'preview'): Promise<MusicSearchResult> {
   const response = await fetch(
-    `/api/music?q=${encodeURIComponent(query)}&limit=12${source === 'archive' ? '&source=archive' : ''}`,
+    `/api/music?q=${encodeURIComponent(query)}&limit=12${source === 'full' ? '&source=youtube' : ''}`,
   );
   const data = (await response.json().catch(() => null)) as {
     ok?: boolean;
@@ -284,7 +284,7 @@ export function MusicPanel({
   const [playing, setPlaying] = useState(false);
   const [visualizerError, setVisualizerError] = useState('');
   const [shelf, setShelf] = useState<(typeof MUSIC_SHELVES)[number]['id']>('howell');
-  const [musicSource, setMusicSource] = useState<'preview' | 'archive'>('preview');
+  const [musicSource, setMusicSource] = useState<'preview' | 'full'>('preview');
   const [shelfTracks, setShelfTracks] = useState<DeezerTrack[]>([]);
   const [shelfLoading, setShelfLoading] = useState(false);
   const [shelfNote, setShelfNote] = useState('');
@@ -315,13 +315,13 @@ export function MusicPanel({
     try {
       const result = await searchDeezer(query, musicSource);
       setShelfTracks(result.tracks);
-      if (result.source === 'youtube' && musicSource === 'archive') {
-        setShelfNote('No match in the open archive — these full songs come from YouTube.');
+      if (result.source === 'youtube' && musicSource === 'full') {
+        setShelfNote('Full songs streamed from YouTube.');
       }
       if (result.tracks.length === 0) {
         setError(
           result.error
-            ?? (musicSource === 'archive'
+            ?? (musicSource === 'full'
               ? 'No full songs matched that search. Try the artist name, or paste a track link below.'
               : 'No 30-second previews matched that search. Try “Full songs” for complete tracks.'),
         );
@@ -737,7 +737,7 @@ export function MusicPanel({
           {(
             [
               ['preview', '30s previews'],
-              ['archive', 'Full songs'],
+              ['full', 'Full songs'],
             ] as const
           ).map(([id, label]) => (
             <button
@@ -752,8 +752,8 @@ export function MusicPanel({
             </button>
           ))}
           <span className="text-[10px] text-white/35">
-            {musicSource === 'archive'
-              ? 'complete tracks from open archives · YouTube when nothing matches'
+            {musicSource === 'full'
+              ? 'complete songs streamed from YouTube'
               : 'Deezer/iTunes samples · full songs are fetched from YouTube on play'}
           </span>
         </div>

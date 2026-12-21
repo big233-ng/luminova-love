@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import type { GameState, InteractionAction } from '@luminova/types';
 import { PICTIONARY_PROMPTS } from '@/lib/game-prompts';
+import { scrollToElement } from '@/lib/scroll';
 import {
   COUPLE_TRIVIA,
   applyChessMove,
@@ -21,7 +22,7 @@ import {
   type SlideDirection,
 } from '@luminova/engines';
 
-type GameAction = 'tap' | 'reset' | 'patch';
+type GameAction = 'tap' | 'reset' | 'patch' | 'open';
 type GameDef = { id: string; emoji: string; name: string; mood: 'cozy' | 'flirty' | 'deep' | 'playful'; hint: string };
 
 const CATALOG: GameDef[] = [
@@ -113,6 +114,11 @@ const TRIVIA = COUPLE_TRIVIA;
 const PILLOW_ITEMS = ['Under the blankets together', 'Lights dimmed', 'Headphones on', 'Same movie or song queued', 'Snacks/drinks ready', 'Phones on Do Not Disturb', 'One shared-home idea agreed'];
 const ESCAPE_SYMBOLS = ['♡', '☾', '✿', '★', '☁', '✦'];
 function pick<T>(arr: readonly T[], n: number) { return arr[((n % arr.length) + arr.length) % arr.length]; }
+
+/** Deterministic first player so both partners see the same colors/board. */
+function firstPlayer(myId: string, partnerId: string | null | undefined): string {
+  return partnerId && partnerId < myId ? partnerId : myId;
+}
 
 /** Deterministic shuffle so both partners draw the same next prompt. */
 function shuffleSeeded<T>(arr: readonly T[], seed: number): T[] {
@@ -253,14 +259,22 @@ export function GamesPanel({ game, myId, partnerId, selected, onSelect, onAction
       <div className="flex flex-wrap gap-2">{MOODS.map((m) => (<button key={m.id} type="button" onClick={() => setMood(m.id)} className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${mood === m.id ? 'bg-white/20 text-white' : 'bg-white/5 text-white/60 hover:bg-white/10'}`}>{m.label}</button>))}</div>
       <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
         {visible.map((g) => (
-          <motion.button key={g.id} whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.99 }} onClick={() => { onSelect(g.id); onAction('TAP'); setText(''); setGuess(''); }}
+          <motion.button key={g.id} whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.99 }} onClick={() => {
+            onSelect(g.id);
+            // Fetch this game's saved state even if the partner is elsewhere.
+            onGameAction(g.id, 'open');
+            onAction('TAP');
+            setText('');
+            setGuess('');
+            scrollToElement(document.getElementById('game-play-area'), { block: 'start', offset: 96 });
+          }}
             className={`rounded-2xl border p-3 text-left transition ${selected === g.id ? 'border-[#FF5CF0]/50 bg-[#FF5CF0]/10' : 'border-white/10 bg-white/5 hover:bg-white/10'}`}>
             <div className="flex items-center gap-2"><span className="text-xl">{g.emoji}</span><span className="font-semibold text-sm">{g.name}</span></div>
             <p className="mt-1 text-[11px] leading-relaxed text-white/55">{g.hint}</p>
           </motion.button>
         ))}
       </div>
-      <div className={card}>
+      <div id="game-play-area" className={`scroll-mt-28 ${card}`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div><p className="text-lg font-semibold">{def.emoji} {def.name}</p><p className="text-xs text-white/55">{def.hint}</p></div>
           <div className="rounded-full bg-white/10 px-3 py-1 text-xs text-white/70">you {myScore} · them {theirScore}</div>
@@ -693,7 +707,7 @@ function StoryGame({ state, myId, partnerId, text, setText, patch, onAction }: a
     <div className="rounded-xl bg-black/20 p-3">
       <p className="text-[11px] uppercase tracking-wider text-white/40">Guess their secret words</p>
       <p className="mt-1 text-xs text-white/55">When the story feels done, each of you guesses the other&apos;s 3 code words. Every word they missed earns you a Virtual Cuddle Voucher ♡</p>
-      <div className="mt-2 flex gap-2"><input className="input flex-1 py-2 text-sm" value={wordGuess} onChange={(e) => setWordGuess(e.target.value)} placeholder="velvet, midnight, honey…" aria-label="Guess their secret words" /><SmallBtn tone="primary" onClick={() => { const guesses = wordGuess.toLowerCase().split(/[\s,]+/).map((w: string) => w.trim()).filter(Boolean).slice(0, 6); patch({ wordGuesses: { ...wordGuesses, [myId]: guesses } }); onAction('HEART_EMOJI'); }}>Lock guesses</SmallBtn></div>
+      <div className="mt-2 flex gap-2"><input className="input flex-1 py-2 text-sm" value={wordGuess} onChange={(e) => setWordGuess(e.target.value)} placeholder="velvet, midnight, honey…" aria-label="Guess their secret words" /><SmallBtn tone="primary" onClick={() => { const guesses = wordGuess.toLowerCase().split(/[\s,]+/).map((w: string) => w.trim()).filter(Boolean).slice(0, 6); if (!guesses.length) return; patch({ wordGuesses: { ...wordGuesses, [myId]: guesses } }); onAction('HEART_EMOJI'); }}>Lock guesses</SmallBtn></div>
       {myWordGuess.length > 0 && <p className="mt-2 text-sm text-pink-100">You found {myFound}/3 of theirs{myFound < 3 ? ' — the rest earn you cuddle vouchers.' : ' — nothing gets past you!'}</p>}
       {partnerIds.map((id) => <p key={id} className="mt-1 text-xs text-white/50">They locked their guesses in — reveal together when you both have.</p>)}
     </div>
@@ -751,7 +765,7 @@ function VibeGuess({ state, myId, mine, theirs, text, guess, setText, setGuess, 
   return <div className="space-y-3">
     <Prompt label="Emoji & Song Roulette" text="Send 3 emojis or a song line that describes how you feel about them. Your partner decodes it. Wrong guess = +10 seconds of staring contest." />
     <div className="grid gap-3 sm:grid-cols-2"><Field label="Your vibe (emojis / song line)" value={text} onChange={setText} placeholder="🥺🌙🎶 or a lyric..." /><Field label="Your guess about theirs" value={guess} onChange={setGuess} placeholder="I think you mean..." /></div>
-    <SmallBtn tone="primary" onClick={() => patch({ [myId]: { vibe: text.trim(), guess: guess.trim() } })}>Lock in</SmallBtn>
+    <SmallBtn tone="primary" onClick={() => { if (!text.trim() && !guess.trim()) return; patch({ [myId]: { ...mine, vibe: text.trim() || mine.vibe, guess: guess.trim() || mine.guess } }); }}>Lock in</SmallBtn>
     <div className="grid gap-3 sm:grid-cols-2 text-sm"><div className="rounded-xl bg-black/20 p-3"><p className="text-[11px] text-white/40 mb-1">You sent</p><p>{mine.vibe || '—'}</p><p className="mt-1 text-white/50">Your guess: {mine.guess || '—'}</p></div><div className="rounded-xl bg-black/20 p-3"><p className="text-[11px] text-white/40 mb-1">Them</p>{revealed ? <><p>{theirs.vibe || '—'}</p><p className="mt-1 text-white/50">Their guess: {theirs.guess || '—'}</p></> : <p className="text-white/40">Hidden until both lock in.</p>}</div></div>
     {revealed && <SmallBtn onClick={() => bump(1,0)}>I decoded it (+1)</SmallBtn>}
   </div>;
@@ -888,7 +902,7 @@ function TwoTruthsWish({ state, myId, mine, theirs, text, setText, patch }: any)
   return <div className="space-y-3">
     <Prompt label="Two Truths, One Lie, One Wish" text="Write 4 statements: two true, one lie, one wish. Your partner guesses which is the lie and which is the wish." />
     <Field label="Your 4 statements (one per line)" value={text} onChange={setText} placeholder={"1. ...\n2. ...\n3. ...\n4. (wish) ..."} />
-    <SmallBtn tone="primary" onClick={() => patch({ [myId]: { items: text.split('\n').map((s: string)=>s.trim()).filter(Boolean).slice(0,4) } })}>Lock in</SmallBtn>
+    <SmallBtn tone="primary" onClick={() => { const items = text.split('\n').map((s: string)=>s.trim()).filter(Boolean).slice(0,4); if (!items.length) return; patch({ [myId]: { items } }); }}>Lock in</SmallBtn>
     <div className="grid gap-3 sm:grid-cols-2 text-sm"><div className="rounded-xl bg-black/20 p-3"><p className="text-[11px] text-white/40 mb-1">You</p>{(mine.items as string[]|undefined)?.map((it,i)=><p key={i}>{it}</p>) || <p className="text-white/40">—</p>}</div><div className="rounded-xl bg-black/20 p-3"><p className="text-[11px] text-white/40 mb-1">Them</p>{revealed ? (theirs.items as string[]).map((it,i)=><p key={i}>{it}</p>) : <p className="text-white/40">Hidden until both lock in.</p>}</div></div>
   </div>;
 }
@@ -980,7 +994,7 @@ function BlindPortrait({ state, patch, onAction }: any) {
   const remaining = startedAt ? Math.max(0, Math.ceil((startedAt + 60000 - now) / 1000)) : 60;
   return <div className="space-y-3">
     <Prompt label="Sync-and-sketch: blind portrait" text="Look only at each other’s faces — not your paper or screen — and draw. Open the Draw together tab and start at the same time. Save the chaos as a scrapbook memory." />
-    <div className="rounded-xl bg-white/10 p-4 text-center"><p className="text-[11px] text-white/40">Time left</p><p className="text-3xl font-bold text-pink-100">{startedAt ? `${remaining}s` : '60s'}</p></div>
+    <div className="rounded-xl bg-white/10 p-4 text-center"><p className="text-[11px] text-white/40">Time left</p><p className="text-3xl font-bold text-pink-100">{startedAt ? `${remaining}s` : '60s'}</p><p className="mt-1 text-xs text-white/50">{startedAt ? (remaining > 0 ? 'Drawing blind together… no peeking!' : 'Time! Compare your masterpieces.') : 'Both open Draw together, then press Start at the same time.'}</p></div>
     <div className="flex flex-wrap gap-2">
       <SmallBtn tone="primary" onClick={() => { patch({ startedAt: Date.now() }); onAction('TAP'); }}>Start together</SmallBtn>
       <SmallBtn onClick={() => patch({ startedAt: null })}>Stop / save</SmallBtn>
@@ -1575,6 +1589,14 @@ function CustomCreate({ state, myId, partnerId, patch, bump, onAction }: any) {
 }
 
 const REV_DIRS = [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
+
+/** Classic 8x8 opening: two white and two black discs in the middle. */
+function reversiInitial(): (string | null)[] {
+  const board: (string | null)[] = Array(64).fill(null);
+  board[27] = 'W'; board[28] = 'B'; board[35] = 'B'; board[36] = 'W';
+  return board;
+}
+
 function reversiFlips(board: (string | null)[], color: string, idx: number): number[] {
   if (board[idx]) return [];
   const opp = color === 'B' ? 'W' : 'B';
@@ -1595,9 +1617,9 @@ function reversiMoveCount(board: (string | null)[], color: string): number {
 }
 
 function Reversi({ state, myId, partnerId, patch, bump, onAction }: any) {
-  const board = (state.board as (string | null)[]) ?? Array(64).fill(null);
-  const starter = (state.starter as string | null) ?? null;
-  const turn = (state.turn as string | null) ?? null;
+  const board = (state.board as (string | null)[]) ?? reversiInitial();
+  const starter = (state.starter as string | null) ?? firstPlayer(myId, partnerId);
+  const turn = (state.turn as string | null) ?? starter;
   const myColor = starter === myId ? 'B' : 'W';
   const oppColor = myColor === 'B' ? 'W' : 'B';
   const legal = starter && turn === myId ? reversiMoveCount(board, myColor) : 0;
@@ -1616,12 +1638,12 @@ function Reversi({ state, myId, partnerId, patch, bump, onAction }: any) {
     let nextTurn: string | null = partnerId ?? myId;
     if (oppMoves === 0 && myMoves > 0) nextTurn = myId;
     else if (oppMoves === 0 && myMoves === 0) nextTurn = null;
-    patch({ board: next, turn: nextTurn });
+    patch({ board: next, turn: nextTurn, starter });
     onAction('TAP');
   };
   return <div className="space-y-3">
     <Prompt label="Reversi Duel" text={!starter ? 'Press New game — you play ⚫ and move first. Trap discs between yours and theirs to flip them.' : ended ? `Game over — you ${myCount} · them ${theirCount}. ${myCount === theirCount ? 'A perfect tie.' : myCount > theirCount ? 'You win!' : 'They win!'}` : turn === myId ? `Your turn ⚫ — ${legal} legal moves` : 'Their turn — watch the board flip'} />
-    <SmallBtn tone="primary" onClick={() => { const b: (string | null)[] = Array(64).fill(null); b[27] = 'W'; b[28] = 'B'; b[35] = 'B'; b[36] = 'W'; patch({ board: b, starter: myId, turn: myId, scored: false }); }}>New game</SmallBtn>
+    <SmallBtn tone="primary" onClick={() => { patch({ board: reversiInitial(), starter: myId, turn: myId, scored: false }); }}>New game</SmallBtn>
     <div className="grid max-w-[420px] grid-cols-8 gap-1 rounded-2xl border border-emerald-200/20 bg-emerald-900/30 p-2">
       {board.map((cell, i) => {
         const canMove = starter && turn === myId && !cell && reversiFlips(board, myColor, i).length > 0;
@@ -1762,7 +1784,7 @@ function StickFigure({ pose, color, flip, ko }: { pose: PoseName; color: string;
 function StickmanDuel({ state, myId, partnerId, patch, bump, onAction }: any) {
   const hp = (state.hp as Record<string, number>) ?? {};
   const poses = (state.poses as Record<string, PoseName>) ?? {};
-  const turn = (state.turn as string | null) ?? null;
+  const turn = (state.turn as string | null) ?? myId;
   const guard = (state.guard as Record<string, boolean>) ?? {};
   const healsUsed = (state.healsUsed as Record<string, number>) ?? {};
   const winner = (state.winner as string | null) ?? null;
@@ -1784,7 +1806,7 @@ function StickmanDuel({ state, myId, partnerId, patch, bump, onAction }: any) {
       const used = healsUsed[myId] ?? 0;
       if (used >= 2) return;
       nextHp[myId] = Math.min(100, myHp + 14);
-      patch({ hp: nextHp, guard: nextGuard, poses: nextPoses, healsUsed: { ...healsUsed, [myId]: used + 1 }, turn: opponentId, last: `Heal +14 — hearts mended (heal left: ${2 - used - 1}).` });
+      patch({ hp: nextHp, guard: nextGuard, poses: nextPoses, healsUsed: { ...healsUsed, [myId]: used + 1 }, turn: partnerId ?? myId, last: `Heal +14 — hearts mended (heal left: ${2 - used - 1}).` });
       onAction('HEART_EMOJI');
       return;
     } else {
@@ -1803,7 +1825,7 @@ function StickmanDuel({ state, myId, partnerId, patch, bump, onAction }: any) {
       }
     }
     const ko = (nextHp[opponentId] ?? 100) <= 0;
-    patch({ hp: nextHp, guard: nextGuard, poses: nextPoses, turn: ko ? null : opponentId, winner: ko ? myId : null, last: ko ? `${text} K.O.!` : text });
+    patch({ hp: nextHp, guard: nextGuard, poses: nextPoses, turn: ko ? null : (partnerId ?? myId), winner: ko ? myId : null, last: ko ? `${text} K.O.!` : text });
     if (ko) bump(2, 0);
     onAction(kind === 'block' ? 'SHY_STICKER' : ko ? 'CUDDLE' : 'TAP');
   };
@@ -1877,7 +1899,7 @@ const CHESS_GLYPHS: Record<string, string> = { wP: '♙', wN: '♘', wB: '♗', 
 function ChessDuel({ state, myId, partnerId, patch, bump, onAction }: any) {
   const [selected, setSelected] = useState<number | null>(null);
   const board = (state.board as ChessBoard | undefined) ?? initialChessBoard();
-  const starter = (state.starter as string | null) ?? null;
+  const starter = (state.starter as string | null) ?? firstPlayer(myId, partnerId);
   const turnUser = (state.turnUser as string | null) ?? starter;
   const winner = (state.winner as string | null) ?? null;
   const myColor = starter === myId ? 'w' : 'b';
@@ -1894,6 +1916,7 @@ function ChessDuel({ state, myId, partnerId, patch, bump, onAction }: any) {
       const isMate = nextStatus === 'checkmate';
       patch({
         board: next,
+        starter,
         turnUser: isMate ? null : (partnerId ?? myId),
         winner: isMate ? myId : null,
         lastMove: chessNotation(selected, idx),
@@ -2035,8 +2058,8 @@ function checkersInitial(): (string | null)[] {
 }
 
 function CheckersDuel({ state, myId, partnerId, patch, bump, onAction }: any) {
-  const board = (state.board as (string | null)[]) ?? Array(64).fill(null);
-  const starter = (state.starter as string | null) ?? null;
+  const board = (state.board as (string | null)[]) ?? checkersInitial();
+  const starter = (state.starter as string | null) ?? firstPlayer(myId, partnerId);
   const turn = (state.turn as string | null) ?? starter;
   const winner = (state.winner as string | null) ?? null;
   const chainFrom = (state.chainFrom as number | null) ?? null;
@@ -2136,7 +2159,7 @@ function CheckersDuel({ state, myId, partnerId, patch, bump, onAction }: any) {
     const oppColor = myColor === 'r' ? 'w' : 'r';
     if (further.length > 0) {
       setSel(to);
-      patch({ board: next, chainFrom: to, turn: myId });
+      patch({ board: next, starter, chainFrom: to, turn: myId });
       onAction('TAP');
       return;
     }
@@ -2144,7 +2167,7 @@ function CheckersDuel({ state, myId, partnerId, patch, bump, onAction }: any) {
     let nextWinner: string | null = null;
     if (!hasAnyMove(next, oppColor)) nextWinner = myId;
     else if (!hasAnyMove(next, myColor)) nextWinner = partnerId ?? null;
-    patch({ board: next, chainFrom: null, turn: partnerId ?? myId, winner: nextWinner, scored: false });
+    patch({ board: next, starter, chainFrom: null, turn: partnerId ?? myId, winner: nextWinner, scored: false });
     if (nextWinner === myId) onAction('CUDDLE');
     else onAction(cap ? 'LAUGH_EMOJI' : 'TAP');
   };
@@ -2302,8 +2325,8 @@ function mancalaInitial(): number[] {
 }
 
 function Mancala({ state, myId, partnerId, patch, bump, onAction }: any) {
-  const board = (state.board as number[]) ?? Array(14).fill(0);
-  const starter = (state.starter as string | null) ?? null;
+  const board = (state.board as number[]) ?? mancalaInitial();
+  const starter = (state.starter as string | null) ?? firstPlayer(myId, partnerId);
   const turn = (state.turn as string | null) ?? starter;
   const winner = (state.winner as string | null) ?? null;
   const amSouth = starter === myId;
@@ -2353,12 +2376,12 @@ function Mancala({ state, myId, partnerId, patch, bump, onAction }: any) {
       for (let i = 7; i < 13; i++) { next[13] += next[i]; next[i] = 0; }
       const southTotal = next[6], northTotal = next[13];
       const w = southTotal === northTotal ? 'draw' : southTotal > northTotal ? starter : partnerId ?? null;
-      patch({ board: next, winner: w ?? 'draw', turn: myId, scored: false });
+      patch({ board: next, starter, winner: w ?? 'draw', turn: myId, scored: false });
       onAction(w === myId ? 'CUDDLE' : 'TAP');
       return;
     }
     const extraTurn = last === ownStore;
-    patch({ board: next, turn: extraTurn ? myId : partnerId ?? myId });
+    patch({ board: next, starter, turn: extraTurn ? myId : partnerId ?? myId });
     if (captured) onAction('HEART_EMOJI');
     else if (extraTurn) onAction('TAP');
     else onAction('TAP');

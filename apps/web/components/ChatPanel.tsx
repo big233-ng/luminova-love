@@ -6,6 +6,7 @@ import type { ChatMessage, EmoteType, InteractionAction } from '@luminova/types'
 import { InteractionTracker } from '@luminova/engines';
 import { fonts } from '@luminova/tokens';
 import { classifyMood, moodToAction, moodToEmote } from '@/lib/chat-mood';
+import { scrollToElement } from '@/lib/scroll';
 import { EmojiPicker } from './chat/EmojiPicker';
 import { StickerPicker } from './chat/StickerPicker';
 import { GifPicker, isGifUrl } from './chat/GifPicker';
@@ -214,7 +215,7 @@ export function ChatPanel({
   const jumpTo = useCallback((messageId: string) => {
     const element = document.getElementById(`chat-msg-${messageId}`);
     if (!element) return;
-    element.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    scrollToElement(element, { block: 'center' });
     element.animate?.(
       [
         { boxShadow: '0 0 0 2px rgba(255,92,240,0.9)' },
@@ -235,7 +236,7 @@ export function ChatPanel({
       return;
     }
     if (atBottom) {
-      endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+      scrollToElement(endRef.current, { block: 'end' });
       setNewCount(0);
     } else {
       setNewCount((count) => count + 1);
@@ -1029,7 +1030,7 @@ export function ChatPanel({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 8 }}
             onClick={() => {
-              endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+              scrollToElement(endRef.current, { block: 'end' });
               setAtBottom(true);
               setNewCount(0);
             }}
