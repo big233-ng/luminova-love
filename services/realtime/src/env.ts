@@ -78,7 +78,7 @@ export function normalizePostgresUrl(raw: string): { url: string; pooled: boolea
       if (!url.searchParams.has('connection_limit')) {
         url.searchParams.set('connection_limit', process.env.PG_CONNECTION_LIMIT ?? '5');
       }
-      if (!url.searchParams.has('pool_timeout')) url.searchParams.set('pool_timeout', '20');
+      if (!url.searchParams.has('pool_timeout')) url.searchParams.set('pool_timeout', process.env.PG_POOL_TIMEOUT ?? '8');
     }
     return { url: url.toString(), pooled, port };
   } catch {

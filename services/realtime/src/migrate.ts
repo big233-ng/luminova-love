@@ -52,14 +52,37 @@ if (!cli) {
   process.exit(1);
 }
 
-const result = spawnSync(
-  process.execPath,
-  [cli, 'migrate', 'deploy', ...process.argv.slice(2)],
-  { stdio: 'inherit', cwd: packageDir, env: process.env },
-);
-
-if (result.error) {
-  console.error('[migrate] Failed to run Prisma:', result.error.message);
-  process.exit(1);
+/** Blocks the script between retries (preDeploy has no event loop to spare). */
+function sleepSync(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
-process.exit(result.status ?? 1);
+
+/**
+ * `migrate deploy` is idempotent, so a transient pooler/network failure must
+ * not abort the whole Render deploy. Retry a few times before giving up - a
+ * flaky Supabase connection used to leave the live site on an old build.
+ */
+let status = 1;
+for (let attempt = 1; attempt <= 4; attempt += 1) {
+  const result = spawnSync(
+    process.execPath,
+    [cli, 'migrate', 'deploy', ...process.argv.slice(2)],
+    { cwd: packageDir, env: process.env, encoding: 'utf8' },
+  );
+  if (result.stdout) process.stdout.write(result.stdout);
+  if (result.stderr) process.stderr.write(result.stderr);
+  if (result.error) {
+    console.error('[migrate] Failed to run Prisma:', result.error.message);
+    status = 1;
+  } else {
+    status = result.status ?? 1;
+  }
+  if (status === 0) break;
+  const output = `${result.stdout ?? ''}${result.stderr ?? ''}`;
+  const transient = /P1001|P1002|P1008|P1017|P2024|Can't reach database|timed out|timeout|ECONNRESET|ETIMEDOUT/i.test(output);
+  if (!transient || attempt === 4) break;
+  const wait = attempt * 5000;
+  console.warn(`[migrate] transient database error on attempt ${attempt} - retrying in ${wait / 1000}s`);
+  sleepSync(wait);
+}
+process.exit(status);

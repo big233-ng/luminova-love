@@ -1070,9 +1070,11 @@ io.on('connection', (socket) => {
         const output = orchestrate(action, user.id, validateStylePack(payload?.stylePack));
         // Ambient mirroring (taps, scrolls, typing…) drives the characters but
         // would flood "Our little history" with noise, so it isn't persisted.
+        // The entry is built locally and written in the background: a click
+        // must never wait on a database round trip.
         const entry = AMBIENT_INTERACTIONS.has(action)
           ? null
-          : await db.addTimeline({
+          : {
               id: randomUUID(),
               roomId: room.id,
               type: emote ? `emote:${emote}` : output.timelineType,
@@ -1080,7 +1082,8 @@ io.on('connection', (socket) => {
               animation: output.event.animation,
               particles: output.particles?.type,
               createdAt: Date.now(),
-            });
+            };
+        if (entry) void db.addTimeline(entry).catch(() => undefined);
         const update = {
           userId: user.id,
           userName: user.name,
@@ -1266,6 +1269,7 @@ io.on('connection', (socket) => {
     }
   });
 
+  let presenceWriteInFlight = false;
   socket.on(Events.PRESENCE_HEARTBEAT, async (payload: { roomId?: string; typing?: boolean }) => {
     try {
       const user = await requireUser(socket);
@@ -1273,12 +1277,20 @@ io.on('connection', (socket) => {
       const roomId = validateString(payload?.roomId, 64, '');
       const room = await resolveRoom(socket, roomId);
       if (!room) return;
-      const presence = await db.setPresence(user.id, {
+      // Presence is cosmetic: never make this socket wait on (or queue behind)
+      // a struggling database, and never pile up overlapping writes.
+      if (presenceWriteInFlight) return;
+      presenceWriteInFlight = true;
+      void db.setPresence(user.id, {
         online: true,
         typing: validateBoolean(payload?.typing),
         lastSeen: Date.now(),
-      });
-      io.to(room.id).emit(Events.PRESENCE_UPDATE, { userId: user.id, ...presence });
+      })
+        .then((presence) => io.to(room.id).emit(Events.PRESENCE_UPDATE, { userId: user.id, ...presence }))
+        .catch(() => undefined)
+        .finally(() => {
+          presenceWriteInFlight = false;
+        });
     } catch (error) {
       console.error('[presence:heartbeat] Error:', error);
     }

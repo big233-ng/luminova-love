@@ -714,31 +714,28 @@ export const prismaDb = {
     game: string,
     patch: Record<string, unknown>,
   ): Promise<GameState> {
-    const key = { roomId_game: { roomId, game } };
-    const current = await prisma.gameState.findUnique({ where: key });
-    const currentState = current ? jsonRecord(current.state) : {};
-    const row = await prisma.gameState.upsert({
-      where: key,
-      create: {
-        roomId,
-        game,
-        state: jsonObject({ ...currentState, ...patch }),
-      },
-      update: {
-        state: jsonObject({ ...currentState, ...patch }),
-      },
-    });
-    return toGame(row);
+    // One statement instead of find + upsert: the JSON merge happens in Postgres,
+    // which halves the round trips on every game click.
+    const rows = await prisma.$queryRaw<Array<{ roomId: string; game: string; state: Prisma.JsonValue; updatedAt: Date }>>`
+      INSERT INTO "GameState" ("roomId", "game", "state", "updatedAt")
+      VALUES (${roomId}, ${game}, ${JSON.stringify(patch)}::jsonb, now())
+      ON CONFLICT ("roomId", "game") DO UPDATE
+        SET "state" = "GameState"."state" || ${JSON.stringify(patch)}::jsonb,
+            "updatedAt" = now()
+      RETURNING "roomId", "game", "state", "updatedAt"
+    `;
+    return toGame(rows[0]);
   },
 
   async openGame(roomId: string, game: string): Promise<GameState> {
-    const key = { roomId_game: { roomId, game } };
-    const row = await prisma.gameState.upsert({
-      where: key,
-      create: { roomId, game, state: jsonObject({}) },
-      update: {},
-    });
-    return toGame(row);
+    const rows = await prisma.$queryRaw<Array<{ roomId: string; game: string; state: Prisma.JsonValue; updatedAt: Date }>>`
+      INSERT INTO "GameState" ("roomId", "game", "state", "updatedAt")
+      VALUES (${roomId}, ${game}, '{}'::jsonb, now())
+      ON CONFLICT ("roomId", "game") DO UPDATE
+        SET "updatedAt" = "GameState"."updatedAt"
+      RETURNING "roomId", "game", "state", "updatedAt"
+    `;
+    return toGame(rows[0]);
   },
 
   async tapGame(roomId: string, game: string, userId: string): Promise<GameState> {
