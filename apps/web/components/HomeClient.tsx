@@ -719,8 +719,12 @@ export default function HomeClient() {
         <footer className="mt-12 flex flex-col items-center gap-2 border-t border-white/10 pt-5 text-center text-xs text-white/40">
           <p className="font-hand text-lg text-white/55">Made for two people who are tired of missing each other.</p>
           <nav className="flex flex-wrap items-center justify-center gap-3" aria-label="Legal">
-            <Link href="/legal" className="text-white/55 underline-offset-4 transition hover:text-white hover:underline">
-              Privacy &amp; terms
+            <Link href="/privacy" className="text-white/55 underline-offset-4 transition hover:text-white hover:underline">
+              Privacy
+            </Link>
+            <span aria-hidden="true" className="text-white/20">·</span>
+            <Link href="/terms" className="text-white/55 underline-offset-4 transition hover:text-white hover:underline">
+              Terms
             </Link>
             <span aria-hidden="true" className="text-white/20">·</span>
             <span>Messages stay end-to-end encrypted</span>

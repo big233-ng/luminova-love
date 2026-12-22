@@ -61,6 +61,17 @@ deployed site always redirects back to the deployed site (never localhost).
 Only register the `http://localhost:3000` redirect URIs if you also want to
 test linking on your own machine.
 
+## Consent screen links (needed to publish)
+
+Google asks for public links when you move the app to production. Use:
+
+- Application home page: `https://luminova-love.onrender.com`
+- Privacy policy: `https://luminova-love.onrender.com/privacy`
+- Terms of service: `https://luminova-love.onrender.com/terms`
+
+The privacy policy includes the required Google API data disclosure
+(read-only access, no sale or sharing, Limited Use).
+
 ## Troubleshooting
 
 - **The button says "needs setup"** - the shelf shows which variable is missing
@@ -71,6 +82,15 @@ test linking on your own machine.
   path.
 - **Google says `invalid_client`** - the client secret does not match the
   client ID (or belongs to another project).
+- **"Access blocked: has not completed the Google verification process"
+  (Error 403: access_denied)** - the OAuth consent screen is still in
+  *Testing* mode and the Google account you sign in with is not a test user.
+  In Google Cloud: **OAuth consent screen → Audience → Test users → Add
+  users** and add the exact Google address (e.g. `adminat233@gmail.com`).
+  Alternatively press **Publish app**; with the sensitive `youtube.readonly`
+  scope Google then shows an "unverified app" warning you can bypass via
+  *Advanced → Go to app*. Test-mode refresh tokens also expire after 7 days,
+  so publishing is nicer for long-term use.
 - **After approving, you land back in the room with "Sign-in failed"** - the
   message includes Google's reason; check the secret and redirect URI.
 - **"Link your account first" when importing** - the sign-in never finished;
