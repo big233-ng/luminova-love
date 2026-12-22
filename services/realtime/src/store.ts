@@ -212,7 +212,7 @@ export const db = {
     return room;
   },
   /** Frees seats held by members whose hearts stopped > ttlMs ago. */
-  evictStaleMembers(roomId: string, ttlMs: number, now = Date.now(), liveUserIds?: Set<string>): string[] {
+  evictStaleMembers(roomId: string, ttlMs: number, now = Date.now(), liveUserIds?: Set<string>, lastSeenOf?: (userId: string) => number | null): string[] {
     const room = Object.values(data.rooms).find((r) => r.id === roomId);
     if (!room) return [];
     const evicted: string[] = [];
@@ -221,7 +221,8 @@ export const db = {
       // A member with a live socket in this room is never evicted; a seat with
       // no socket behind it is freed once its last heartbeat is older than ttl.
       const hasSession = liveUserIds ? liveUserIds.has(id) : Boolean(user?.online);
-      const stale = !user || (!hasSession && now - user.lastSeen > ttlMs);
+      const lastSeen = lastSeenOf?.(id) ?? user?.lastSeen ?? 0;
+      const stale = !user || (!hasSession && now - lastSeen > ttlMs);
       if (stale) evicted.push(id);
       return !stale;
     });

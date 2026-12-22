@@ -368,8 +368,16 @@ async function resolveRoom(socket: Socket, roomId: string, ack?: (payload: unkno
     return null;
   }
   if (!socket.rooms.has(room.id)) {
-    ack?.({ ok: false, error: 'Join this room first.' });
-    return null;
+    // Self-heal after a reconnect blip or a lost server-side membership: a
+    // member keeps their seat in the room, so re-attach instead of turning
+    // their next action into "Join this room first".
+    const userId = userIdOf(socket);
+    if (userId && room.members.includes(userId)) {
+      socket.join(room.id);
+    } else {
+      ack?.({ ok: false, error: 'Join this room first.' });
+      return null;
+    }
   }
   return room;
 }
@@ -525,6 +533,14 @@ function rememberMusic(roomId: string, state: MusicState): void {
   musicPlayback.set(roomId, hit);
 }
 
+// ----------------------------------------------------------- presence ------
+// Last-seen lives in memory too: a failed database write must never make a
+// connected partner look offline or get their seat reclaimed by the sweep.
+const presenceMemory = new Map<string, number>();
+function markSeen(userId: string): void {
+  presenceMemory.set(userId, Date.now());
+}
+
 io.on('connection', (socket) => {
   socket.on(Events.IDENTIFY, async (payload: { name?: string; character?: Character }, ack) => {
     try {
@@ -639,10 +655,11 @@ io.on('connection', (socket) => {
         }
         socket.join(room.id);
         rememberRoom(socket, room);
+        markSeen(user.id);
         // Presence write and the one-shot snapshot run in parallel (one RTT
         // each on the pool) so joining never waits on a long query chain.
         const [, snapshot] = await Promise.all([
-          db.setPresence(user.id, { online: true, lastSeen: Date.now() }),
+          db.setPresence(user.id, { online: true, lastSeen: Date.now() }).catch(() => undefined),
           roomSnapshot(room),
         ]);
         ack?.({ ok: true, ...snapshot });
@@ -1336,14 +1353,17 @@ io.on('connection', (socket) => {
       if (!room) return;
       // Presence is cosmetic: never make this socket wait on (or queue behind)
       // a struggling database, and never pile up overlapping writes.
+      const typing = validateBoolean(payload?.typing);
+      markSeen(user.id);
+      // Broadcast from memory first - the database write can take its time.
+      io.to(room.id).emit(Events.PRESENCE_UPDATE, { userId: user.id, online: true, typing });
       if (presenceWriteInFlight) return;
       presenceWriteInFlight = true;
       void db.setPresence(user.id, {
         online: true,
-        typing: validateBoolean(payload?.typing),
+        typing,
         lastSeen: Date.now(),
       })
-        .then((presence) => io.to(room.id).emit(Events.PRESENCE_UPDATE, { userId: user.id, ...presence }))
         .catch(() => undefined)
         .finally(() => {
           presenceWriteInFlight = false;
@@ -1790,8 +1810,9 @@ const presenceSweep = setInterval(async () => {
     const now = Date.now();
     for (const room of await db.allRooms()) {
       try {
-        const evicted = await db.evictStaleMembers(room.id, PRESENCE_TTL_MS, now, liveUserIdsIn(room.id));
+        const evicted = await db.evictStaleMembers(room.id, PRESENCE_TTL_MS, now, liveUserIdsIn(room.id), (userId) => presenceMemory.get(userId) ?? null);
         for (const userId of evicted) {
+          presenceMemory.delete(userId);
           io.to(room.id).emit(Events.ROOM_MEMBER_LEFT, { userId });
           io.to(room.id).emit(Events.PRESENCE_UPDATE, { userId, online: false });
         }

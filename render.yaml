@@ -79,8 +79,10 @@ services:
       # Encrypts the OAuth token cookies (any long random string).
       - key: OAUTH_SECRET
         sync: false
+      # OAuth redirect URIs are built from this origin, so account linking on
+      # Render always redirects to the deployed site (never localhost).
       - key: PUBLIC_APP_URL
-        sync: false
+        value: https://luminova-love.onrender.com
       # NEXT_PUBLIC_SERVER_URL is intentionally not set: the browser probes
       # same-origin /health first and uses this service for realtime. Only set
       # it if the realtime API lives on a different host (split deployment).

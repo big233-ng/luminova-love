@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
-import { motion } from 'framer-motion';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import type { GameState, InteractionAction } from '@luminova/types';
 import { PICTIONARY_PROMPTS } from '@/lib/game-prompts';
 import { scrollToElement } from '@/lib/scroll';
@@ -15,6 +15,7 @@ import {
   legalChessMoves,
   minefield,
   neighborMineCount,
+  playSfx,
   revealRegion,
   slide2048,
   spawn2048Tile,
@@ -234,17 +235,51 @@ export function GamesPanel({ game, myId, partnerId, selected, onSelect, onAction
   const [mood, setMood] = useState<GameDef['mood'] | 'all'>('all');
   const [text, setText] = useState('');
   const [guess, setGuess] = useState('');
+  const [pending, setPending] = useState<{ game: string; patch: Record<string, unknown>; seq: number } | null>(null);
+  const [burst, setBurst] = useState<{ id: number; emoji: string } | null>(null);
+  const patchSeq = useRef(0);
   const def = CATALOG.find((g) => g.id === selected) ?? CATALOG[0];
-  const state = (game?.game === selected ? (game.state as Record<string, unknown>) : {}) ?? {};
+  const serverState = (game?.game === selected ? (game.state as Record<string, unknown>) : {}) ?? {};
+  // Drop the optimistic overlay as soon as the server (or another game) answers.
+  useEffect(() => {
+    setPending(null);
+  }, [game?.updatedAt, selected]);
+  // Optimistic overlay: buttons respond instantly while the room round trip
+  // finishes in the background (the server broadcast then replaces it).
+  const state = pending && pending.game === selected
+    ? { ...serverState, ...pending.patch }
+    : serverState;
   const mine = (state[myId] as Record<string, unknown> | undefined) ?? {};
   const theirs = partnerId ? ((state[partnerId] as Record<string, unknown> | undefined) ?? {}) : {};
   const scores = (state.scores as Record<string, number> | undefined) ?? {};
   const myScore = scores[myId] ?? 0;
   const theirScore = partnerId ? (scores[partnerId] ?? 0) : 0;
   const visible = useMemo(() => CATALOG.filter((g) => mood === 'all' || g.mood === mood), [mood]);
-  function patch(p: Record<string, unknown>) { onGameAction(selected, 'patch', p); }
+  function celebrate(emoji: string) {
+    setBurst({ id: Date.now(), emoji });
+    window.setTimeout(() => setBurst(null), 1100);
+    void playSfx('sparkle-ting').catch(() => undefined);
+  }
+  function patch(p: Record<string, unknown>) {
+    const seq = ++patchSeq.current;
+    setPending((prev) => ({
+      game: selected,
+      patch: { ...(prev && prev.game === selected ? prev.patch : {}), ...p },
+      seq,
+    }));
+    // Never let an unanswered overlay stick around.
+    window.setTimeout(() => {
+      setPending((prev) => (prev && prev.seq === seq ? null : prev));
+    }, 6000);
+    onGameAction(selected, 'patch', p);
+  }
   function reset() { onGameAction(selected, 'reset'); setText(''); setGuess(''); }
-  function bump(me: number, them = 0) { const next = { ...scores, [myId]: (scores[myId] ?? 0) + me }; if (partnerId) next[partnerId] = (scores[partnerId] ?? 0) + them; patch({ scores: next }); }
+  function bump(me: number, them = 0) {
+    const next = { ...scores, [myId]: (scores[myId] ?? 0) + me };
+    if (partnerId) next[partnerId] = (scores[partnerId] ?? 0) + them;
+    patch({ scores: next });
+    if (me + them > 0) celebrate(me > them ? '🏆' : '💞');
+  }
   const card = 'relative overflow-hidden rounded-3xl border border-white/[0.12] bg-gradient-to-br from-white/[0.08] via-white/[0.03] to-transparent p-3 shadow-[0_24px_60px_-30px_rgba(0,0,0,0.9)] sm:p-5';
   const moodMeta: Record<GameDef['mood'], { tint: string; emoji: string }> = {
     cozy: { tint: '#FF8FAB', emoji: '🕯️' },
@@ -407,6 +442,39 @@ export function GamesPanel({ game, myId, partnerId, selected, onSelect, onAction
           {(selected === 'glow-sync' || selected === 'heart-link' || selected === 'tap-race') && <TapGame selected={selected} state={state} myId={myId} partnerId={partnerId} onGameAction={onGameAction} onAction={onAction} />}
         </div>
       </div>
+
+      <AnimatePresence>
+        {burst && (
+          <motion.div
+            key={burst.id}
+            className="pointer-events-none fixed inset-0 z-[60] grid place-items-center"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            aria-hidden="true"
+          >
+            {['💖', '✨', '💫', '🎉', '💖'].map((emoji, i) => (
+              <motion.span
+                key={i}
+                className="absolute text-2xl"
+                initial={{ y: 16, x: (i - 2) * 30, opacity: 1, scale: 0.5 }}
+                animate={{ y: -90 - i * 16, opacity: 0, scale: 1.25 }}
+                transition={{ duration: 0.95, delay: i * 0.04, ease: 'easeOut' }}
+              >
+                {emoji}
+              </motion.span>
+            ))}
+            <motion.span
+              className="text-5xl drop-shadow-[0_0_18px_rgba(255,92,240,0.6)]"
+              initial={{ scale: 0.4 }}
+              animate={{ scale: [0.4, 1.3, 1] }}
+              transition={{ duration: 0.55 }}
+            >
+              {burst.emoji}
+            </motion.span>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
@@ -418,7 +486,15 @@ function SmallBtn({ children, onClick, tone = 'ghost' }: { children: React.React
   return <button type="button" onClick={onClick} className={tone === 'primary' ? 'btn-primary px-3 py-2 text-xs' : 'btn-ghost px-3 py-2 text-xs'}>{children}</button>;
 }
 function Prompt({ label, text }: { label: string; text: string }) {
-  return <div className="rounded-xl bg-gradient-to-br from-[#FF4D67]/15 to-[#7C3AED]/15 p-4 text-sm"><p className="text-[11px] uppercase tracking-wider text-white/45">{label}</p><p className="mt-2 text-white/90">{text}</p></div>;
+  return <motion.div key={text} initial={{ opacity: 0, y: 10, scale: 0.985 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ duration: 0.26, ease: [0.16, 1, 0.3, 1] }} className="rounded-xl bg-gradient-to-br from-[#FF4D67]/15 to-[#7C3AED]/15 p-4 text-sm"><p className="text-[11px] uppercase tracking-wider text-white/45">{label}</p><p className="mt-2 text-white/90">{text}</p></motion.div>;
+}
+function DeckBar({ seen, total }: { seen: number; total: number }) {
+  const pct = total > 0 ? Math.min(100, Math.round((seen / total) * 100)) : 0;
+  return (
+    <div className="h-1 overflow-hidden rounded-full bg-white/10" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={seen} aria-label="Cards seen">
+      <div className="h-full rounded-full bg-gradient-to-r from-[#FF4D67] to-[#FF5CF0] transition-all duration-300" style={{ width: `${pct}%` }} />
+    </div>
+  );
 }
 
 const LADDER_LEVELS = ['light', 'personal', 'deep'] as const;
@@ -501,6 +577,7 @@ function QuestionLadder({ state, myId, text, guess, setText, setGuess, patch, bu
       <span>Deck {seenCount}/{total} seen{seenCount >= total && total > 0 ? ' · fresh cycle when exhausted' : ''}</span>
       <span>Rounds answered: {played} · {played < 2 ? `${2 - played} more to level up` : suggested === level ? 'top tier unlocked' : 'ready for the next tier'}</span>
     </div>
+    <DeckBar seen={seenCount} total={total} />
     <Prompt label={`${level} question${state.prompt && drawn.reset ? ' · fresh cycle' : ''}`} text={q} />
     <p className="text-xs text-white/50">Mind-reader bet: guess their answer first. Right guess = they owe you a flirty dare. Wrong = you answer too. The ladder adapts to how well you read each other.</p>
     <div className="grid gap-3 sm:grid-cols-2">
@@ -639,6 +716,7 @@ function TruthDare({ state, myId, partnerId, patch, onAction }: any) {
       <span>No repeats · {seenCount}/{total} seen in {tier} {kind}s{tierCustom.length > 0 ? ` (${tierCustom.length} yours)` : ''}</span>
       <span>{rounds < 3 ? `${3 - rounds} rounds until spicy unlocks` : rounds < 6 ? `${6 - rounds} rounds until bold unlocks` : 'every tier unlocked'}</span>
     </div>
+    <DeckBar seen={seenCount} total={total} />
 
     <Prompt label={`${tier} ${kind}`} text={prompt} />
 
@@ -731,6 +809,7 @@ function KnowMe({ state, myId, partnerId, text, guess, setText, setGuess, patch,
       <p className="text-xs text-white/45">No repeats · card {seenCount}/{total} seen{seenCount >= total && total > 0 ? ' · fresh cycle' : ''} · rounds {rounds}</p>
       <SmallBtn onClick={nextQuestion}>Next question →</SmallBtn>
     </div>
+    <DeckBar seen={seenCount} total={total} />
     <Prompt label="How well do you know me?" text={q} />
     <div className="grid gap-3 sm:grid-cols-2">
       <Field label="Your secret answer" value={text} onChange={setText} placeholder="Write your real answer..." />
@@ -904,6 +983,7 @@ function WouldYouRather({ state, myId, partnerId, patch, onAction }: any) {
       </p>
       <SmallBtn onClick={nextPair}>Next dilemma →</SmallBtn>
     </div>
+    <DeckBar seen={seenNow.length} total={total} />
     <div className="grid gap-3 sm:grid-cols-2">
       {[optA, optB].map((opt, i) => (
         <button

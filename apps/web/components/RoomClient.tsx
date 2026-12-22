@@ -187,6 +187,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
   const [reactions, setReactions] = useState<{ id: number; emoji: string }[]>([]);
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState('');
+  const offlineTimersRef = useRef<Record<string, number>>({});
   const roomIdRef = useRef<string>('');
   const lastInteractionRef = useRef(0);
   const sfxEnabledRef = useRef(true);
@@ -261,18 +262,24 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
     // leaves the tab "present" in the UI while the server sees it offline.
     const rejoin = async () => {
       if (!joinedOnce || disposed || !roomIdRef.current) return;
-      try {
-        await request(Events.RESUME, { userId: stored.id });
-        const again = await request<SocketResponse & RoomState>(Events.ROOM_JOIN, {
-          code: roomCode,
-          token,
-        });
-        if (again.ok && again.room) {
-          roomIdRef.current = again.room.id;
-          socket.emit(Events.PRESENCE_HEARTBEAT, { roomId: again.room.id });
+      // A reconnect can land while the database is busy: retry with backoff
+      // instead of silently staying out of the room until a manual reload.
+      for (let attempt = 0; attempt < 5 && !disposed; attempt += 1) {
+        try {
+          await request(Events.RESUME, { userId: stored.id });
+          const again = await request<SocketResponse & RoomState>(Events.ROOM_JOIN, {
+            code: roomCode,
+            token,
+          });
+          if (again.ok && again.room) {
+            roomIdRef.current = again.room.id;
+            socket.emit(Events.PRESENCE_HEARTBEAT, { roomId: again.room.id });
+            return;
+          }
+        } catch {
+          // Retry below with backoff.
         }
-      } catch {
-        // The next reconnect (or heartbeat) will retry.
+        await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** attempt));
       }
     };
     socket.on('connect', rejoin);
@@ -467,8 +474,24 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
       }
     };
     
-    const onPresence = (payload: { userId: string; online: boolean }) =>
-      setOnline((prev) => ({ ...prev, [payload.userId]: payload.online }));
+    const onPresence = (payload: { userId: string; online: boolean }) => {
+      const timers = offlineTimersRef.current;
+      if (payload.online) {
+        if (timers[payload.userId]) {
+          window.clearTimeout(timers[payload.userId]);
+          delete timers[payload.userId];
+        }
+        setOnline((prev) => ({ ...prev, [payload.userId]: true }));
+        return;
+      }
+      // A transport blip emits "offline" just before the reconnect: hold the
+      // badge for a few seconds so a stable partner never flickers offline.
+      if (timers[payload.userId]) return;
+      timers[payload.userId] = window.setTimeout(() => {
+        delete timers[payload.userId];
+        setOnline((prev) => ({ ...prev, [payload.userId]: false }));
+      }, 8000);
+    };
       
     const onMovie = (movie: MovieSyncState) => setState((prev) => ({ ...prev, movie }));
 

@@ -417,7 +417,7 @@ export const prismaDb = {
     return this.findRoom(roomId);
   },
 
-  async evictStaleMembers(roomId: string, ttlMs: number, now = Date.now(), liveUserIds?: Set<string>): Promise<string[]> {
+  async evictStaleMembers(roomId: string, ttlMs: number, now = Date.now(), liveUserIds?: Set<string>, lastSeenOf?: (userId: string) => number | null): Promise<string[]> {
     const members = await prisma.roomMember.findMany({
       where: { roomId },
       include: { user: true },
@@ -426,7 +426,8 @@ export const prismaDb = {
       // A member with a live socket in this room is never evicted; a seat with
       // no socket behind it is freed once its last heartbeat is older than ttl.
       const hasSession = liveUserIds ? liveUserIds.has(member.userId) : member.user.online;
-      return !hasSession && now - member.user.lastSeen.getTime() > ttlMs;
+      const lastSeen = lastSeenOf?.(member.userId) ?? member.user.lastSeen.getTime();
+      return !hasSession && now - lastSeen > ttlMs;
     });
     if (stale.length) {
       await prisma.roomMember.deleteMany({
