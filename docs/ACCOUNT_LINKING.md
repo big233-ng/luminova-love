@@ -51,12 +51,30 @@ Any long random string (for example `openssl rand -base64 32`). It encrypts the
 OAuth token cookies - tokens are never readable by the browser. Changing it
 just means both partners link their accounts again.
 
+The link is stored on the device where you signed in (an encrypted httpOnly
+cookie), so link and import on the same device.
+
 `PUBLIC_APP_URL` sets the origin used to build redirect URIs. It is optional -
 when empty the origin of the incoming request is used - and is set to
 `https://luminova-love.onrender.com` for the Render service, so linking on the
 deployed site always redirects back to the deployed site (never localhost).
 Only register the `http://localhost:3000` redirect URIs if you also want to
 test linking on your own machine.
+
+## Troubleshooting
+
+- **The button says "needs setup"** - the shelf shows which variable is missing
+  (for example `Missing on server: GOOGLE_CLIENT_ID`). Add it on Render and
+  make sure the service restarted after the change.
+- **Google says `redirect_uri_mismatch`** - the URI registered in Google Cloud
+  must match exactly, including `https` and the `/api/link/google/callback`
+  path.
+- **Google says `invalid_client`** - the client secret does not match the
+  client ID (or belongs to another project).
+- **After approving, you land back in the room with "Sign-in failed"** - the
+  message includes Google's reason; check the secret and redirect URI.
+- **"Link your account first" when importing** - the sign-in never finished;
+  press Continue with Google again and approve the consent screen.
 
 ## What gets imported
 

@@ -53,7 +53,7 @@ export function providerConfig(id: LinkProvider): ProviderConfig {
     authUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
     tokenUrl: 'https://oauth2.googleapis.com/token',
     scopes: ['https://www.googleapis.com/auth/youtube.readonly'],
-    extraAuthParams: { access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true' },
+    extraAuthParams: { access_type: 'offline', prompt: 'select_account consent', include_granted_scopes: 'true' },
   };
 }
 
@@ -71,8 +71,19 @@ function oauthSecret(): string {
 }
 
 export function oauthConfigured(id: LinkProvider): boolean {
+  return oauthSetup(id).configured;
+}
+
+/** Which env vars are still missing (names only - never values). */
+export function oauthSetup(id: LinkProvider): { configured: boolean; missing: string[] } {
   const config = providerConfig(id);
-  return Boolean(config.clientId && config.clientSecret && oauthSecret());
+  const prefix = id === 'google' ? 'GOOGLE' : 'SPOTIFY';
+  const missing = [
+    !config.clientId ? `${prefix}_CLIENT_ID` : null,
+    !config.clientSecret ? `${prefix}_CLIENT_SECRET` : null,
+    !oauthSecret() ? 'OAUTH_SECRET' : null,
+  ].filter((name): name is string => Boolean(name));
+  return { configured: missing.length === 0, missing };
 }
 
 export function publicOrigin(request: NextRequest): string {

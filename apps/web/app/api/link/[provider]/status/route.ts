@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { asProvider, getLink, oauthConfigured } from '@/lib/oauth';
+import { asProvider, getLink, oauthSetup } from '@/lib/oauth';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,10 +10,12 @@ export async function GET(_request: NextRequest, { params }: { params: { provide
     return NextResponse.json({ ok: false, error: 'Unknown provider.' }, { status: 404 });
   }
   const link = getLink(provider);
+  const setup = oauthSetup(provider);
   return NextResponse.json({
     ok: true,
     provider,
-    configured: oauthConfigured(provider),
+    configured: setup.configured,
+    missing: setup.missing,
     linked: Boolean(link),
     expiresAt: link?.expiresAt ?? null,
   });

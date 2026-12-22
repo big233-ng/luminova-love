@@ -48,6 +48,27 @@ type ShelfUiState = {
 const shelfEntriesCache = new Map<string, MediaShelfEntry[]>();
 const shelfUiCache = new Map<string, ShelfUiState>();
 
+/** The four-color Google "G" so a Google sign-in is recognizable at a glance. */
+function GoogleLogo() {
+  return (
+    <svg viewBox="0 0 48 48" className="h-3.5 w-3.5" aria-hidden="true">
+      <path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3l5.7-5.7C34.5 6.1 29.5 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.1-2.6-.4-3.9z" />
+      <path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.9 1.2 8 3l5.7-5.7C34.5 6.1 29.5 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" />
+      <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z" />
+      <path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z" />
+    </svg>
+  );
+}
+
+function SpotifyLogo() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" aria-hidden="true">
+      <circle cx="12" cy="12" r="12" fill="#1DB954" />
+      <path fill="#fff" d="M17.5 16.4c-.2.3-.6.4-.9.2-2.5-1.5-5.6-1.9-9.3-1-.4.1-.7-.1-.8-.5-.1-.4.1-.7.5-.8 4-.9 7.5-.5 10.3 1.2.3.2.4.6.2.9zm1.3-3c-.2.4-.7.5-1.1.3-2.9-1.8-7.2-2.3-10.6-1.3-.4.1-.8-.1-1-.5-.1-.4.1-.8.5-1 3.9-1.2 8.6-.6 12 1.5.4.2.5.6.2 1zm.1-3.1c-3.4-2-9.1-2.2-12.4-1.2-.5.1-1-.1-1.1-.6-.1-.5.1-1 .6-1.1 3.8-1.1 10.1-.9 14.1 1.5.4.3.6.9.3 1.3-.3.4-.9.5-1.3.2z" />
+    </svg>
+  );
+}
+
 function statusLabel(entry: MediaShelfEntry): string {
   if (entry.status === 'finished') return 'Finished ✓';
   if (entry.status === 'watching') return entry.progress > 0 ? `Continue · ${Math.round(entry.progress * 100)}%` : 'Watching together';
@@ -89,9 +110,9 @@ export function MediaShelf({
   const [error, setError] = useState('');
   const [filter, setFilter] = useState<Filter>(cachedUi?.filter ?? defaultKind ?? 'all');
   const [confirmId, setConfirmId] = useState<string | null>(null);
-  const [links, setLinks] = useState<Record<'google' | 'spotify', { configured: boolean; linked: boolean }>>({
-    google: { configured: false, linked: false },
-    spotify: { configured: false, linked: false },
+  const [links, setLinks] = useState<Record<'google' | 'spotify', { configured: boolean; linked: boolean; missing: string[] }>>({
+    google: { configured: false, linked: false, missing: [] },
+    spotify: { configured: false, linked: false, missing: [] },
   });
   const [linkBusy, setLinkBusy] = useState('');
   const fileRef = useRef<HTMLInputElement | null>(null);
@@ -104,11 +125,15 @@ export function MediaShelf({
     (['google', 'spotify'] as const).forEach((id) => {
       void fetch(`/api/link/${id}/status`)
         .then((response) => response.json())
-        .then((data: { ok?: boolean; configured?: boolean; linked?: boolean }) => {
+        .then((data: { ok?: boolean; configured?: boolean; linked?: boolean; missing?: string[] }) => {
           if (cancelled || !data?.ok) return;
           setLinks((prev) => ({
             ...prev,
-            [id]: { configured: Boolean(data.configured), linked: Boolean(data.linked) },
+            [id]: {
+              configured: Boolean(data.configured),
+              linked: Boolean(data.linked),
+              missing: Array.isArray(data.missing) ? data.missing : [],
+            },
           }));
         })
         .catch(() => undefined);
@@ -151,6 +176,27 @@ export function MediaShelf({
       socket.off(Events.SHELF_STATE, onState);
     };
   }, [roomId]);
+
+  // After an OAuth round trip the server redirects back with linked=… or
+  // linkError=… - show the outcome instead of silently doing nothing.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const linked = params.get('linked');
+    const error = params.get('linkError');
+    if (linked === 'google' || linked === 'spotify') {
+      setImportOpen(true);
+      setStatus(`${linked === 'google' ? 'Google / YouTube' : 'Spotify'} linked - import your data below.`);
+    } else if (error) {
+      setImportOpen(true);
+      setError(
+        error === 'not-configured'
+          ? 'That sign-in is not configured on the server yet.'
+          : error === 'state'
+            ? 'That sign-in expired - try again.'
+            : `Sign-in failed (${error}). Check the client secret and the redirect URI registered at the provider.`,
+      );
+    }
+  }, []);
 
   const counts = useMemo(() => {
     const by: Record<Filter, number> = { all: entries.length, video: 0, music: 0, wanted: 0, watching: 0, finished: 0 };
@@ -465,55 +511,64 @@ export function MediaShelf({
                     Sign in once and import what you actually liked or played, instead of pasting links. Tokens stay on the server.
                   </p>
                   <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                    {([
-                      ['google', '▶️ YouTube'],
-                      ['spotify', '🎧 Spotify'],
-                    ] as const).map(([id, label]) => {
+                    {(['google', 'spotify'] as const).map((id) => {
                       const info = links[id];
-                      if (!info.configured) {
+                      const brand = id === 'google' ? 'Google' : 'Spotify';
+                      if (info.linked) {
                         return (
-                          <button
-                            key={id}
-                            type="button"
-                            onClick={() => setStatus(`${label.replace(/^[^ ]+ /, '')} linking is not set up on this server yet.`)}
-                            className="rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] text-white/40 transition hover:bg-white/10"
-                          >
-                            {label} · needs setup
-                          </button>
+                          <span key={id} className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => void importLinked(id)}
+                              disabled={linkBusy !== ''}
+                              className="inline-flex items-center gap-1.5 rounded-full bg-white/90 px-2.5 py-1 text-[11px] font-bold text-[#1a0b24] transition hover:bg-white disabled:opacity-50"
+                            >
+                              {id === 'google' ? <GoogleLogo /> : <SpotifyLogo />}
+                              {linkBusy === id ? 'Importing…' : `Import my ${id === 'google' ? 'YouTube' : 'Spotify'} data`}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void unlink(id)}
+                              className="text-[10px] text-white/40 underline-offset-2 hover:text-white/75 hover:underline"
+                            >
+                              unlink
+                            </button>
+                          </span>
                         );
                       }
-                      if (!info.linked) {
+                      if (!info.configured) {
                         return (
-                          <a
-                            key={id}
-                            href={`/api/link/${id}/start?returnTo=${encodeURIComponent(returnTo)}`}
-                            className="rounded-full border border-white/15 bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-white/80 transition hover:bg-white/20"
-                          >
-                            Link {label}
-                          </a>
+                          <span key={id} className="flex flex-col gap-0.5">
+                            <button
+                              type="button"
+                              onClick={() => setStatus(`${brand} sign-in is not set up on this server yet${info.missing.length ? ` (missing ${info.missing.join(', ')})` : ''}.`)}
+                              className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] text-white/40 transition hover:bg-white/10"
+                            >
+                              {id === 'google' ? <GoogleLogo /> : <SpotifyLogo />}
+                              Continue with {brand} · needs setup
+                            </button>
+                            {info.missing.length > 0 && (
+                              <span className="pl-1 text-[10px] text-amber-200/70">Missing on server: {info.missing.join(', ')}</span>
+                            )}
+                          </span>
                         );
                       }
                       return (
-                        <span key={id} className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => void importLinked(id)}
-                            disabled={linkBusy !== ''}
-                            className="rounded-full bg-white/90 px-2.5 py-1 text-[11px] font-bold text-[#1a0b24] transition hover:bg-white disabled:opacity-50"
-                          >
-                            {linkBusy === id ? 'Importing…' : `Import my ${id === 'google' ? 'YouTube' : 'Spotify'} data`}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void unlink(id)}
-                            className="text-[10px] text-white/40 underline-offset-2 hover:text-white/75 hover:underline"
-                          >
-                            unlink
-                          </button>
-                        </span>
+                        <a
+                          key={id}
+                          href={`/api/link/${id}/start?returnTo=${encodeURIComponent(returnTo)}`}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-white/85 transition hover:bg-white/20"
+                        >
+                          {id === 'google' ? <GoogleLogo /> : <SpotifyLogo />}
+                          Continue with {brand}
+                        </a>
                       );
                     })}
                   </div>
+                  <p className="mt-1.5 text-[10px] leading-relaxed text-white/35">
+                    Google opens Google&apos;s own account chooser and consent screen - check the address bar says
+                    accounts.google.com and the app name you set in Google Cloud before approving.
+                  </p>
                 </div>
                 <p className="mt-2 text-[10px] leading-relaxed text-white/35">
                   Streaming services only allow licensed playback, so Spotify/Netflix/MovieBox links open in their own
