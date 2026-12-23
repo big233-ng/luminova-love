@@ -2,11 +2,12 @@ name: keepalive
 
 # Render's free instances spin down after ~15 minutes without traffic, and a
 # cold start takes longer than Google's OAuth home-page check waits - which made
-# the consent screen report "home page URL unresponsive". A ping every 10
-# minutes keeps the service warm (750 free instance hours cover a full month).
+# the consent screen report "home page URL unresponsive". A ping every 5
+# minutes keeps the service warm with margin for delayed GitHub schedules
+# (750 free instance hours cover a full month).
 on:
   schedule:
-    - cron: '*/10 * * * *'
+    - cron: '*/5 * * * *'
   workflow_dispatch:
 
 permissions:
