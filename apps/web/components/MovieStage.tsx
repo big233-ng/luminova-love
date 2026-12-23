@@ -21,7 +21,18 @@ import {
 import { uploadLibraryFile, type UploadAuth } from '@/lib/upload-client';
 
 const reactions = ['❤️', '😂', '😮', '🥺', '🔥'];
-const SYNC_THRESHOLD_MS = 1000;
+const SYNC_THRESHOLD_MS = 600;
+
+/** Seek a native <video> without throwing before metadata is ready (a throw
+ *  inside an effect trips the route error boundary — the "tiny wobble"). */
+function safeSeekVideo(video: HTMLVideoElement | null, seconds: number): void {
+  if (!video) return;
+  try {
+    video.currentTime = seconds;
+  } catch {
+    /* metadata not loaded yet; the element starts at zero anyway */
+  }
+}
 
 async function fetchJsonTimeout(url: string, timeoutMs = 25000): Promise<unknown> {
   const controller = new AbortController();
@@ -381,7 +392,11 @@ export function MovieStage({
           onStateChange: (event: { data: number; target: YTPlayer }) => {
             if (event.data === 1) {
               setPlaying(true);
-              setDuration(event.target.getDuration() || 0);
+              try {
+                setDuration(event.target.getDuration() || 0);
+              } catch {
+                /* player between states */
+              }
               try {
                 const time = event.target.getCurrentTime();
                 if (!matchesShared(time, true)) emitSync(true, time);
@@ -676,7 +691,7 @@ export function MovieStage({
       command(frameRef.current, 'dailymotion', 'seek', [target]);
     } else if ((source?.kind === 'mp4' || source?.kind === 'file' || source?.kind === 'hls') && videoRef.current) {
       const video = videoRef.current;
-      if (Math.abs(video.currentTime - target) > 1.2) video.currentTime = target;
+      if (Math.abs(video.currentTime - target) > 0.9) safeSeekVideo(video, target);
       if (state.playing) void video.play().catch(() => setPlaying(false));
       else video.pause();
     }
@@ -684,7 +699,8 @@ export function MovieStage({
 
   // Clock drift: both players run independently between sync events, so a
   // long movie slowly desyncs. Correct the local player toward the shared
-  // frame every few seconds WITHOUT re-emitting (that would fight the partner).
+  // frame every 2.5s WITHOUT re-emitting (that would fight the partner).
+  // projected time keeps the correction accurate between heartbeats.
   useEffect(() => {
     if (!state?.playing) return;
     const timer = setInterval(() => {
@@ -707,9 +723,9 @@ export function MovieStage({
           /* player not ready */
         }
       } else if (videoRef.current) {
-        videoRef.current.currentTime = target;
+        safeSeekVideo(videoRef.current, target);
       }
-    }, 5000);
+    }, 2500);
     return () => clearInterval(timer);
   }, [state]);
 
@@ -919,7 +935,7 @@ export function MovieStage({
       }
       if (source?.kind === 'vimeo') command(frameRef.current, 'vimeo', 'setCurrentTime', [next]);
       if (source?.kind === 'dailymotion') command(frameRef.current, 'dailymotion', 'seek', [next]);
-      if (isNativeVideo && videoRef.current) videoRef.current.currentTime = next;
+      if (isNativeVideo && videoRef.current) safeSeekVideo(videoRef.current, next);
     },
     [playing, onSync, source?.kind, isNativeVideo],
   );

@@ -7,11 +7,15 @@ import { Events } from '@/lib/events';
 import { getSocket } from '@/lib/socket';
 import { uploadMedia } from '@/lib/upload-client';
 import {
-  SNAP_FILTERS,
   SNAP_FILTER_CATEGORIES,
+  deleteCustomSnapFilter,
   drawSnapVideoFrame,
   filterVideoStyle,
+  getAllSnapFilters,
   getSnapFilter,
+  saveCustomSnapFilter,
+  type SnapFaceFeature,
+  type SnapFilter,
   type SnapFilterCategory,
 } from '@/lib/snap-filters';
 import { SnapFilterOverlay } from './SnapFilterOverlay';
@@ -78,6 +82,9 @@ export function SnapPanel({
   partnerOnline,
   onSendMessage,
   onAction,
+  incomingOffer = null,
+  joinRequestKey = 0,
+  onInviteConsumed,
 }: {
   roomId: string | null;
   /** Room code / invite token for authenticating uploads. */
@@ -95,6 +102,15 @@ export function SnapPanel({
   partnerOnline?: boolean;
   onSendMessage: (text: string, kind: 'image' | 'video', replyToId?: string | null) => void;
   onAction: (action: InteractionAction) => void;
+  /**
+   * Live snap offer stored by the room shell while this panel was unmounted
+   * (partner invited from another tab). Consumed on mount.
+   */
+  incomingOffer?: RTCSessionDescriptionInit | null;
+  /** Bumped when the partner taps "Join live snap" on the room banner. */
+  joinRequestKey?: number;
+  /** Lets the room shell clear its stored offer/invite banner. */
+  onInviteConsumed?: () => void;
 }) {
   const [category, setCategory] = useState<SnapFilterCategory | 'all'>('all');
   const [filterId, setFilterId] = useState('none');
@@ -114,10 +130,25 @@ export function SnapPanel({
   const [cohost, setCohost] = useState<'idle' | 'calling' | 'incoming' | 'connecting' | 'live'>('idle');
   const [cohostError, setCohostError] = useState('');
   const [offerReady, setOfferReady] = useState(false);
+  // Filter tray search + custom filter creator
+  const [filterQuery, setFilterQuery] = useState('');
+  const [customVersion, setCustomVersion] = useState(0);
+  const [showCreator, setShowCreator] = useState(false);
+  const [creatorName, setCreatorName] = useState('');
+  const [creatorCaption, setCreatorCaption] = useState('');
+  const [creatorGrade, setCreatorGrade] = useState('saturate(1.18) contrast(1.05) brightness(1.06)');
+  const [creatorBeauty, setCreatorBeauty] = useState(0.6);
+  const [creatorFeatures, setCreatorFeatures] = useState<SnapFaceFeature[]>(['blush']);
+  const [creatorSticker, setCreatorSticker] = useState('💖');
+  // Status stories (24h) viewer
+  const [viewingStatus, setViewingStatus] = useState<number | null>(null);
 
   const localVideoRef = useRef<HTMLVideoElement>(null);
   const remoteVideoRef = useRef<HTMLVideoElement>(null);
   const previewVideoRef = useRef<HTMLVideoElement>(null);
+  const uploadRef = useRef<HTMLInputElement>(null);
+  const statusRef = useRef<HTMLInputElement>(null);
+  const pendingStatusRef = useRef(false);
   const streamRef = useRef<MediaStream | null>(null);
   const remoteStreamRef = useRef<MediaStream | null>(null);
   const pcRef = useRef<RTCPeerConnection | null>(null);
@@ -147,11 +178,34 @@ export function SnapPanel({
     [myId, roomCode, roomId, roomToken],
   );
 
-  const filters = useMemo(
-    () => SNAP_FILTERS.filter((f) => category === 'all' || f.category === category),
-    [category],
-  );
+  const filters = useMemo(() => {
+    const all = getAllSnapFilters();
+    const query = filterQuery.trim().toLowerCase();
+    return all.filter(
+      (f) =>
+        (category === 'all' || f.category === category) &&
+        (!query || f.label.toLowerCase().includes(query) || f.id.includes(query)),
+    );
+    // customVersion re-runs this after the creator saves a new filter.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [category, filterQuery, customVersion]);
+  // The catalogue has 1,000+ looks: render a window, search finds the rest.
+  const visibleTrayFilters = useMemo(() => filters.slice(0, 60), [filters]);
   const activeFilter = getSnapFilter(filterId);
+  // Status stories: snaps flagged &status=1, visible for 24 hours.
+  const statusStories = useMemo(() => {
+    const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+    return messages
+      .filter(
+        (message) =>
+          !message.deletedAt &&
+          (message.kind === 'image' || message.kind === 'video') &&
+          /[?&]status=1/.test(message.text) &&
+          message.createdAt > cutoff,
+      )
+      .slice()
+      .reverse();
+  }, [messages]);
   // Shared snaps (photos & videos) from room chat, newest first.
   const snapMessages = useMemo(
     () =>
@@ -283,6 +337,110 @@ export function SnapPanel({
     }
     onAction('TAP');
   }, [filterTarget, onAction, sendSignal]);
+
+  // ---------------------------------------------------------- upload snap --
+  /** Bake the chosen look into an uploaded photo (same canvas path as camera). */
+  const bakeUploadedPhoto = useCallback(async (file: File, bakeFilterId: string): Promise<Blob> => {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const image = new Image();
+        image.onload = () => resolve(image);
+        image.onerror = () => reject(new Error('Could not read that photo.'));
+        image.src = url;
+      });
+      const scale = Math.min(1, 1280 / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round((img.naturalWidth || 720) * scale);
+      canvas.height = Math.round((img.naturalHeight || 1280) * scale);
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return file;
+      drawSnapVideoFrame(ctx, img, bakeFilterId, canvas.width, canvas.height, false);
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
+      return blob ?? file;
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }, []);
+
+  const onUploadChosen = useCallback(
+    async (event: React.ChangeEvent<HTMLInputElement>, asStatus: boolean) => {
+      const file = event.target.files?.[0];
+      event.target.value = '';
+      if (!file) return;
+      setError('');
+      pendingStatusRef.current = asStatus;
+      try {
+        if (file.type.startsWith('image/')) {
+          const blob = await bakeUploadedPhoto(file, filterId).catch(() => file);
+          setPreview({ kind: 'photo', url: URL.createObjectURL(blob), blob, filterId });
+        } else if (file.type.startsWith('video/')) {
+          setPreview({ kind: 'video', url: URL.createObjectURL(file), blob: file, filterId });
+        } else {
+          setError('Pick a photo or a video to upload as a snap.');
+          pendingStatusRef.current = false;
+          return;
+        }
+        onAction('TAP');
+      } catch {
+        setError('Could not open that file. Try a JPG, PNG or MP4.');
+        pendingStatusRef.current = false;
+      }
+    },
+    [bakeUploadedPhoto, filterId, onAction],
+  );
+
+  const saveCreatorFilter = useCallback(() => {
+    const name = creatorName.trim() || 'My filter';
+    const glyph = (creatorSticker.trim() || '💖').split(/\s+/)[0];
+    const filter: SnapFilter = {
+      id: `custom-${Date.now().toString(36)}`,
+      label: name,
+      emoji: glyph,
+      category: 'cute',
+      css: creatorGrade,
+      tint: 'rgba(255,150,180,0.08)',
+      features: creatorFeatures,
+      stickers: [
+        { glyph, x: 16, y: 20, size: 0.13, rotate: -10, opacity: 0.9 },
+        { glyph, x: 84, y: 22, size: 0.12, rotate: 12, opacity: 0.9 },
+        { glyph, x: 82, y: 78, size: 0.11, rotate: 8, opacity: 0.85 },
+      ],
+      caption: creatorCaption.trim() || name,
+      captionColor: '#FFE1EA',
+      vignette: true,
+      beauty: creatorBeauty,
+    };
+    saveCustomSnapFilter(filter);
+    setCustomVersion((value) => value + 1);
+    setCategory('all');
+    setFilterQuery('');
+    setFilterId(filter.id);
+    setShowCreator(false);
+    setNotice(`Filter "${name}" created 💖 — it's now at the front of your tray.`);
+  }, [creatorBeauty, creatorCaption, creatorFeatures, creatorGrade, creatorName, creatorSticker]);
+
+  const removeCustomFilter = useCallback(
+    (id: string) => {
+      deleteCustomSnapFilter(id);
+      setCustomVersion((value) => value + 1);
+      if (filterId === id) setFilterId('none');
+    },
+    [filterId],
+  );
+
+  // Auto-advance the status viewer for photos.
+  useEffect(() => {
+    if (viewingStatus === null) return;
+    const story = statusStories[viewingStatus];
+    if (!story || story.kind !== 'image') return;
+    const timer = window.setTimeout(() => {
+      setViewingStatus((current) =>
+        current !== null && current + 1 < statusStories.length ? current + 1 : null,
+      );
+    }, 6000);
+    return () => window.clearTimeout(timer);
+  }, [statusStories, viewingStatus]);
 
   // ------------------------------------------------------------- capture -----
   const capturePhoto = useCallback(async () => {
@@ -417,14 +575,20 @@ export function SnapPanel({
         encryptKey: mediaKey,
       });
       // Keep the filter id on the URL so chat bubbles / the inbox can show
-      // which look was used, even after the media is encrypted.
-      const mediaUrl =
+      // which look was used, even after the media is encrypted. Status snaps
+      // carry &status=1 so they appear in the 24-hour status rail.
+      const asStatus = pendingStatusRef.current;
+      pendingStatusRef.current = false;
+      let mediaUrl =
         preview.filterId !== 'none' ? `${url}&f=${encodeURIComponent(preview.filterId)}` : url;
+      if (asStatus) mediaUrl += `${mediaUrl.includes('?') ? '&' : '?'}status=1`;
       onSendMessage(mediaUrl, isPhoto ? 'image' : 'video', null);
       setNotice(
-        `${partnerName ?? 'Your partner'} got your ${isPhoto ? 'snap' : 'video snap'}${
-          caption ? ` · ${caption}` : ''
-        } 💌`,
+        asStatus
+          ? `Status posted 💫 — ${partnerName ?? 'Your partner'} can watch it for 24 hours.`
+          : `${partnerName ?? 'Your partner'} got your ${isPhoto ? 'snap' : 'video snap'}${
+              caption ? ` · ${caption}` : ''
+            } 💌`,
       );
       discardPreview();
       onAction('HEART_EMOJI');
@@ -556,6 +720,14 @@ export function SnapPanel({
       await pc.setLocalDescription(offer);
       sendSignal(target, { type: 'invite' });
       sendSignal(target, { type: 'offer', sdp: offer });
+      // If your partner is on another tab, the room shell stores this offer
+      // and shows a banner; re-send once after a pause in case they join late.
+      window.setTimeout(() => {
+        if (cohostRef.current === 'calling' && pcRef.current === pc) {
+          sendSignal(target, { type: 'invite' });
+          sendSignal(target, { type: 'offer', sdp: offer });
+        }
+      }, 4000);
     } catch (err) {
       setCohostError(mediaError(err));
       setCohost('idle');
@@ -706,6 +878,26 @@ export function SnapPanel({
     };
   }, [cleanupPeer, flushIce, partnerName, sendSignal]);
 
+  // Offers the room shell captured while this panel was on another tab:
+  // adopt the offer so the in-panel banner can answer, and auto-accept when
+  // the partner tapped "Join live snap" on the room banner.
+  useEffect(() => {
+    if (!incomingOffer) return;
+    pendingOfferRef.current = incomingOffer;
+    setOfferReady(true);
+    setCohost((current) => (current === 'idle' ? 'incoming' : current));
+  }, [incomingOffer]);
+
+  useEffect(() => {
+    if (joinRequestKey === 0) return;
+    if (pendingOfferRef.current) {
+      void acceptCohost();
+      onInviteConsumed?.();
+    }
+    // acceptCohost is stable enough for this one-shot trigger.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [joinRequestKey]);
+
   // End the live co-host session if the partner drops offline.
   useEffect(() => {
     if (cohost !== 'live' || partnerOnline !== false) return;
@@ -780,6 +972,47 @@ export function SnapPanel({
         ) : null}
       </div>
 
+      {/* Status rail — 24-hour stories for the two of you */}
+      <div className="flex items-center gap-3 overflow-x-auto rounded-3xl border border-white/10 bg-white/[0.04] px-3 py-2.5" aria-label="Status stories">
+        <button
+          type="button"
+          onClick={() => statusRef.current?.click()}
+          className="flex shrink-0 flex-col items-center gap-1 text-[10px] font-semibold text-white/70 transition hover:text-white"
+        >
+          <span className="grid h-14 w-14 place-items-center rounded-full border-2 border-dashed border-[#FF5CF0]/60 bg-[#FF5CF0]/10 text-xl">＋</span>
+          My status
+        </button>
+        {statusStories.length === 0 && (
+          <p className="text-xs leading-snug text-white/45">
+            No statuses yet — post a photo or video snap as your status and it stays here for 24 hours 💫
+          </p>
+        )}
+        {statusStories.map((story, index) => (
+          <button
+            key={story.id}
+            type="button"
+            onClick={() => setViewingStatus(index)}
+            className="group flex shrink-0 flex-col items-center gap-1 text-[10px] font-semibold text-white/70 transition hover:text-white"
+            title={`${story.senderId === myId ? 'Your' : `${partnerName ?? 'Partner'}'s`} status`}
+          >
+            <span className="h-14 w-14 overflow-hidden rounded-full bg-black/50 ring-2 ring-[#FF5CF0] ring-offset-2 ring-offset-[#1a0f2b] transition group-hover:scale-105">
+              <SecureMedia
+                src={story.text}
+                kind={story.kind === 'video' ? 'video' : 'image'}
+                cryptoKey={mediaKey}
+                muted
+                compact
+                alt="Status story"
+                className="h-full w-full object-cover"
+              />
+            </span>
+            {story.senderId === myId ? 'You' : (partnerName ?? 'Partner')}
+          </button>
+        ))}
+        <input ref={statusRef} type="file" accept="image/*,video/*" className="hidden" onChange={(event) => void onUploadChosen(event, true)} aria-label="Post a status photo or video" />
+        <input ref={uploadRef} type="file" accept="image/*,video/*" className="hidden" onChange={(event) => void onUploadChosen(event, false)} aria-label="Upload a snap photo or video" />
+      </div>
+
       {cohost === 'incoming' && (
         <motion.div
           initial={{ opacity: 0, y: -8 }}
@@ -820,6 +1053,24 @@ export function SnapPanel({
             >
               {cameraBusy ? 'Opening camera…' : '📷 Open camera'}
             </button>
+            <div className="flex flex-wrap justify-center gap-2">
+              <button
+                type="button"
+                className="btn-ghost px-4 py-2 text-sm"
+                onClick={() => uploadRef.current?.click()}
+                title="Upload a photo or video from your device and send it as a filtered snap"
+              >
+                ⬆️ Upload snap
+              </button>
+              <button
+                type="button"
+                className="btn-ghost px-4 py-2 text-sm"
+                onClick={() => statusRef.current?.click()}
+                title="Post a photo or video as your 24-hour status"
+              >
+                💫 Post status
+              </button>
+            </div>
             {!partnerOnline && partnerId && (
               <p className="text-xs text-white/40">{partnerName ?? 'Your partner'} is offline — you can still send snaps and they will see them when they return.</p>
             )}
@@ -1071,26 +1322,63 @@ export function SnapPanel({
                 </div>
               )}
             </div>
+            <div className="mb-2.5 flex flex-wrap items-center gap-2">
+              <input
+                className="input h-9 min-w-[150px] flex-1 py-1 text-xs sm:max-w-[220px]"
+                value={filterQuery}
+                onChange={(event) => setFilterQuery(event.target.value)}
+                placeholder="🔍 Search 1,100+ filters…"
+                aria-label="Search snap filters"
+              />
+              <button
+                type="button"
+                className="btn-ghost flex-none px-3 py-1.5 text-xs"
+                onClick={() => setShowCreator(true)}
+                title="Design your own filter: grade, face features, stickers, caption and beauty glow"
+              >
+                ➕ Create filter
+              </button>
+              <span className="text-[10px] text-white/35">
+                {filters.length.toLocaleString()} looks · showing {visibleTrayFilters.length}
+              </span>
+            </div>
             <div className="scroll-thin flex gap-2 overflow-x-auto pb-2">
-              {filters.map((filter) => {
+              {visibleTrayFilters.map((filter) => {
                 const selected = liveTargetFilter === filter.id;
+                const isCustom = filter.id.startsWith('custom-');
                 return (
-                  <button
-                    key={filter.id}
-                    type="button"
-                    onClick={() => chooseFilter(filter.id)}
-                    aria-pressed={selected}
-                    className={`relative flex w-[84px] shrink-0 flex-col items-center gap-1 rounded-2xl border px-2 py-2.5 text-center transition ${
-                      selected
-                        ? 'border-[#FF5CF0] bg-[#FF5CF0]/15 shadow-[0_10px_30px_-12px_rgba(255,92,240,0.8)]'
-                        : 'border-white/10 bg-white/[0.04] hover:border-white/25 hover:bg-white/[0.08]'
-                    }`}
-                  >
-                    <span className="text-2xl" aria-hidden="true">{filter.emoji}</span>
-                    <span className="text-[11px] font-semibold leading-tight text-white/85">{filter.label}</span>
-                  </button>
+                  <div key={filter.id} className="relative shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => chooseFilter(filter.id)}
+                      aria-pressed={selected}
+                      className={`relative flex w-[84px] flex-col items-center gap-1 rounded-2xl border px-2 py-2.5 text-center transition ${
+                        selected
+                          ? 'border-[#FF5CF0] bg-[#FF5CF0]/15 shadow-[0_10px_30px_-12px_rgba(255,92,240,0.8)]'
+                          : 'border-white/10 bg-white/[0.04] hover:border-white/25 hover:bg-white/[0.08]'
+                      }`}
+                    >
+                      <span className="text-2xl" aria-hidden="true">{filter.emoji}</span>
+                      <span className="text-[11px] font-semibold leading-tight text-white/85">{filter.label}</span>
+                      {isCustom && <span className="text-[9px] font-bold uppercase tracking-wide text-[#FF8FAB]">mine</span>}
+                    </button>
+                    {isCustom && (
+                      <button
+                        type="button"
+                        onClick={() => removeCustomFilter(filter.id)}
+                        aria-label={`Delete my filter ${filter.label}`}
+                        title="Delete this custom filter"
+                        className="absolute -right-1 -top-1 grid h-5 w-5 place-items-center rounded-full bg-black/70 text-[10px] text-white/70 transition hover:bg-rose-500 hover:text-white"
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
                 );
               })}
+              {visibleTrayFilters.length === 0 && (
+                <p className="px-2 py-3 text-xs text-white/45">No filters match “{filterQuery}” — try “glow”, “kitty” or “rose”.</p>
+              )}
             </div>
             {cohost === 'live' && (
               <p className="mt-1 text-[11px] text-white/45">
@@ -1154,6 +1442,144 @@ export function SnapPanel({
           </div>
         )}
       </div>
+
+      {/* Status viewer */}
+      {viewingStatus !== null && statusStories[viewingStatus] && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Status story">
+          <div className="relative w-full max-w-sm overflow-hidden rounded-3xl border border-white/15 bg-black shadow-2xl">
+            <div className="flex items-center gap-1 px-3 pt-3" aria-hidden="true">
+              {statusStories.map((story, index) => (
+                <span key={story.id} className={`h-1 flex-1 rounded-full ${index <= viewingStatus ? 'bg-[#FF5CF0]' : 'bg-white/20'}`} />
+              ))}
+            </div>
+            <p className="px-3 pt-2 text-xs text-white/60">
+              {statusStories[viewingStatus].senderId === myId ? 'Your status' : `${partnerName ?? 'Partner'}'s status`} ·{' '}
+              {new Date(statusStories[viewingStatus].createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+            </p>
+            <div className="relative aspect-[3/4] w-full">
+              <SecureMedia
+                key={statusStories[viewingStatus].id}
+                src={statusStories[viewingStatus].text}
+                kind={statusStories[viewingStatus].kind === 'video' ? 'video' : 'image'}
+                cryptoKey={mediaKey}
+                controls={statusStories[viewingStatus].kind === 'video'}
+                alt="Status story"
+                className="h-full w-full object-cover"
+              />
+              <button
+                type="button"
+                aria-label="Previous status"
+                onClick={() => setViewingStatus((current) => (current !== null && current > 0 ? current - 1 : current))}
+                className="absolute inset-y-0 left-0 w-1/3 text-left text-white/0"
+              />
+              <button
+                type="button"
+                aria-label="Next status"
+                onClick={() =>
+                  setViewingStatus((current) =>
+                    current !== null && current + 1 < statusStories.length ? current + 1 : null,
+                  )
+                }
+                className="absolute inset-y-0 right-0 w-1/3 text-right text-white/0"
+              />
+            </div>
+            <div className="flex items-center justify-between px-3 py-2.5">
+              <span className="text-[11px] text-white/45">
+                {viewingStatus + 1} / {statusStories.length} · expires in 24h
+              </span>
+              <button type="button" className="btn-ghost px-3 py-1 text-xs" onClick={() => setViewingStatus(null)}>
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Custom filter creator */}
+      {showCreator && (
+        <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/75 p-3 backdrop-blur-sm sm:items-center" role="dialog" aria-modal="true" aria-label="Create a snap filter">
+          <div className="scroll-thin max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-3xl border border-white/15 bg-[#1a0f2b] p-4 shadow-2xl">
+            <div className="mb-3 flex items-start justify-between gap-2">
+              <div>
+                <h3 className="font-heading text-base font-semibold">✨ Create your filter</h3>
+                <p className="text-[11px] text-white/50">It lands on your face in snaps and calls — and bakes into photos you send.</p>
+              </div>
+              <button type="button" className="btn-ghost px-2.5 py-1 text-xs" onClick={() => setShowCreator(false)} aria-label="Close filter creator">
+                ✕
+              </button>
+            </div>
+            <label className="mb-2 block text-xs font-semibold text-white/70">
+              Name
+              <input className="input mt-1 h-9 w-full py-1 text-sm" value={creatorName} onChange={(event) => setCreatorName(event.target.value)} placeholder="e.g. My glow-up" maxLength={30} />
+            </label>
+            <label className="mb-2 block text-xs font-semibold text-white/70">
+              Colour grade
+              <select className="input mt-1 h-9 w-full py-1 text-sm" value={creatorGrade} onChange={(event) => setCreatorGrade(event.target.value)}>
+                <option value="saturate(1.18) contrast(1.05) brightness(1.06)">💖 Rosy glow</option>
+                <option value="saturate(1.08) brightness(1.1) contrast(0.97)">✨ Soft skin</option>
+                <option value="sepia(0.18) saturate(1.15) brightness(1.03) contrast(1.04)">🌅 Golden hour</option>
+                <option value="saturate(0.92) brightness(1.12) contrast(0.94) hue-rotate(-6deg)">🎀 Pastel dream</option>
+                <option value="saturate(1.28) brightness(1.06) contrast(1.02)">🍑 Peachy pop</option>
+                <option value="saturate(0.85) brightness(1.05) contrast(1.08) hue-rotate(8deg)">🌙 Moonlight</option>
+                <option value="sepia(0.32) saturate(1.05) contrast(1.08) brightness(0.99)">📷 Vintage us</option>
+                <option value="none">🙂 Natural</option>
+              </select>
+            </label>
+            <fieldset className="mb-2">
+              <legend className="text-xs font-semibold text-white/70">Face features (anchored to your face)</legend>
+              <div className="mt-1 flex flex-wrap gap-1.5">
+                {(['cat-ears', 'bunny-ears', 'bear-ears', 'dog-ears', 'whiskers', 'nose', 'blush', 'halo', 'crown', 'veil', 'clown-nose', 'mustache', 'wings', 'hearts-eyes', 'monocle'] as SnapFaceFeature[]).map((feature) => {
+                  const active = creatorFeatures.includes(feature);
+                  return (
+                    <button
+                      key={feature}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() =>
+                        setCreatorFeatures((current) =>
+                          active ? current.filter((item) => item !== feature) : [...current, feature],
+                        )
+                      }
+                      className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                        active ? 'bg-gradient-to-r from-[#FF4D67] to-[#FF5CF0] text-white' : 'border border-white/10 bg-white/5 text-white/60 hover:bg-white/10'
+                      }`}
+                    >
+                      {feature}
+                    </button>
+                  );
+                })}
+              </div>
+            </fieldset>
+            <div className="mb-2 grid grid-cols-2 gap-2">
+              <label className="block text-xs font-semibold text-white/70">
+                Sticker emoji
+                <input className="input mt-1 h-9 w-full py-1 text-center text-base" value={creatorSticker} onChange={(event) => setCreatorSticker(event.target.value)} maxLength={8} aria-label="Sticker emoji" />
+              </label>
+              <label className="block text-xs font-semibold text-white/70">
+                Beauty glow · {Math.round(creatorBeauty * 100)}%
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={creatorBeauty}
+                  onChange={(event) => setCreatorBeauty(Number(event.target.value))}
+                  className="mt-2.5 w-full accent-pink-400"
+                  aria-label="Beauty glow strength"
+                />
+              </label>
+            </div>
+            <label className="mb-3 block text-xs font-semibold text-white/70">
+              Caption
+              <input className="input mt-1 h-9 w-full py-1 text-sm" value={creatorCaption} onChange={(event) => setCreatorCaption(event.target.value)} placeholder="for you ♡" maxLength={40} />
+            </label>
+            <button type="button" className="btn-primary w-full px-4 py-2.5 text-sm" onClick={saveCreatorFilter}>
+              💖 Save & use my filter
+            </button>
+            <p className="mt-2 text-center text-[10px] text-white/35">Saved on this device. Snapchat lenses can&apos;t be imported (they&apos;re proprietary) — this creator builds yours in the same spirit.</p>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

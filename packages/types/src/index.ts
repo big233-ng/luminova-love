@@ -10,7 +10,9 @@ export type ActivityType =
   | 'music'
   | 'drawing'
   | 'snap'
-  | 'waves';
+  | 'waves'
+  | 'browse'
+  | 'studio';
 
 export type Mood =
   | 'happy' | 'sad' | 'stressed' | 'excited'

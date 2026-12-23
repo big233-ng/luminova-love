@@ -1268,7 +1268,7 @@ io.on('connection', (socket) => {
 
   socket.on(
     Events.MOVIE_SYNC,
-    async (payload: { roomId?: string; playing?: boolean; time?: unknown }, ack) => {
+    async (payload: { roomId?: string; playing?: boolean; time?: unknown; url?: string }, ack) => {
       try {
         const user = await requireUser(socket, ack);
         if (!user) return;
@@ -1276,6 +1276,14 @@ io.on('connection', (socket) => {
         const room = await resolveRoom(socket, roomId, ack);
         if (!room) return;
         const current = await movieStateFor(room.id);
+        // A late seek/pause from the previous title must not yank the new
+        // movie's position. Clients tag every frame with the title it belongs
+        // to; frames for another title are acknowledged but ignored.
+        const syncUrl = validateString(payload?.url, 1600, '');
+        if (syncUrl && current && current.url !== syncUrl) {
+          ack?.({ ok: true, state: current, stale: true });
+          return;
+        }
         const incoming = {
           roomId: room.id,
           url: current?.url ?? '',

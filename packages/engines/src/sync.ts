@@ -17,7 +17,7 @@ export function projectTime(frame: SyncFrame, now = Date.now()): number {
 export function needsCorrection(
   localTime: number,
   frame: SyncFrame,
-  toleranceSeconds = 1.25,
+  toleranceSeconds = 0.9,
   now = Date.now(),
 ): boolean {
   return Math.abs(localTime - projectTime(frame, now)) > toleranceSeconds;

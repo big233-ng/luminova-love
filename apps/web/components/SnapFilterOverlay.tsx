@@ -2,6 +2,7 @@
 
 import type { CSSProperties } from 'react';
 import {
+  DEFAULT_FACE_BOX,
   getSnapFilter,
   type SnapFaceFeature,
   type SnapFilter,
@@ -239,10 +240,26 @@ export function SnapFilterOverlay({
           style={{ background: 'radial-gradient(circle at 50% 50%, transparent 48%, rgba(0,0,0,0.38) 100%)' }}
         />
       )}
+      {filter.beauty != null && filter.beauty > 0 && (
+        <div
+          className="absolute"
+          style={{
+            left: `${DEFAULT_FACE_BOX.x * 100}%`,
+            top: `${DEFAULT_FACE_BOX.y * 100}%`,
+            width: `${DEFAULT_FACE_BOX.w * 100}%`,
+            height: `${DEFAULT_FACE_BOX.h * 100}%`,
+            background: `radial-gradient(circle at 50% 38%, rgba(255,235,240,${(filter.beauty * 0.22).toFixed(3)}) 0%, rgba(255,235,240,0) 68%)`,
+          }}
+        />
+      )}
+      {/* Features are authored for the whole frame; this group maps them into
+          the face box so ears/blush/mustache land on the person. */}
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 h-full w-full">
-        {(filter.features ?? []).map((feature) => (
-          <Feature key={feature} feature={feature} />
-        ))}
+        <g transform={`translate(${DEFAULT_FACE_BOX.x * 100} ${DEFAULT_FACE_BOX.y * 100}) scale(${DEFAULT_FACE_BOX.w} ${DEFAULT_FACE_BOX.h})`}>
+          {(filter.features ?? []).map((feature) => (
+            <Feature key={feature} feature={feature} />
+          ))}
+        </g>
       </svg>
       {!compact &&
         (filter.stickers ?? []).map((sticker, index) => <Sticker key={`${sticker.glyph}-${index}`} sticker={sticker} />)}

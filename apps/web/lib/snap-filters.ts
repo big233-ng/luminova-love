@@ -49,14 +49,32 @@ export interface SnapFilter {
   css: string;
   /** Full-frame tint drawn over the video. */
   tint?: string;
-  /** Face-anchored vector features. */
+  /** Face-anchored vector features (drawn inside the detected face box). */
   features?: SnapFaceFeature[];
   stickers?: SnapSticker[];
   caption?: string;
   captionColor?: string;
   /** Soft vignette around the frame edges. */
   vignette?: boolean;
+  /** Beauty glow intensity 0..1: soft light over the face box so skin reads smoother/brighter. */
+  beauty?: number;
 }
+
+/**
+ * Where the face is expected inside a snap frame (fractions of frame size).
+ * Features are anchored to this box — cat ears sit on the head, blush on the
+ * cheeks — instead of being scattered across the whole background. The box is
+ * sized for a centred selfie; when a face is off-centre the look still lands
+ * on the person rather than the room behind them.
+ */
+export interface SnapFaceBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export const DEFAULT_FACE_BOX: SnapFaceBox = { x: 0.24, y: 0.08, w: 0.52, h: 0.72 };
 
 const HEARTS: SnapSticker[] = [
   { glyph: '💗', x: 14, y: 24, size: 0.13, rotate: -12, opacity: 0.9 },
@@ -433,10 +451,178 @@ export const SNAP_FILTER_CATEGORIES: { id: SnapFilterCategory | 'all'; label: st
   { id: 'funny', label: 'Funny', emoji: '🤪' },
 ];
 
+/**
+ * Generated catalogue: every grade × feature-set × sticker-set combination.
+ * 12 grades × 10 face-feature sets × 9 sticker sets = 1,080 looks, plus the
+ * 23 hand-crafted filters above. They are plain data (the same shape as the
+ * hand-crafted ones), so the overlay, the canvas bake and the call filters
+ * all render them identically. The tray searches this list instead of
+ * rendering all of it at once.
+ */
+const GENERATED_GRADES: { name: string; css: string; tint: string; beauty: number }[] = [
+  { name: 'Rosy Glow', css: 'saturate(1.22) contrast(1.05) brightness(1.07)', tint: 'rgba(255,130,170,0.1)', beauty: 0.7 },
+  { name: 'Soft Skin', css: 'saturate(1.08) brightness(1.1) contrast(0.97)', tint: 'rgba(255,220,200,0.08)', beauty: 1 },
+  { name: 'Golden Hour', css: 'sepia(0.18) saturate(1.15) brightness(1.03) contrast(1.04)', tint: 'rgba(255,180,90,0.12)', beauty: 0.6 },
+  { name: 'Pastel Dream', css: 'saturate(0.92) brightness(1.12) contrast(0.94) hue-rotate(-6deg)', tint: 'rgba(200,180,255,0.1)', beauty: 0.8 },
+  { name: 'Love Letter', css: 'saturate(1.18) sepia(0.1) contrast(1.06)', tint: 'linear-gradient(135deg, rgba(255,77,103,0.16), rgba(255,150,120,0.1))', beauty: 0.5 },
+  { name: 'Moonlight', css: 'saturate(0.85) brightness(1.05) contrast(1.08) hue-rotate(8deg)', tint: 'linear-gradient(180deg, rgba(90,120,255,0.18), rgba(140,90,255,0.12))', beauty: 0.4 },
+  { name: 'Peachy', css: 'saturate(1.28) brightness(1.06) contrast(1.02)', tint: 'rgba(255,165,120,0.1)', beauty: 0.75 },
+  { name: 'Clean Pop', css: 'saturate(1.3) contrast(1.12) brightness(1.04)', tint: 'rgba(255,255,255,0.05)', beauty: 0.45 },
+  { name: 'Vintage Us', css: 'sepia(0.32) saturate(1.05) contrast(1.08) brightness(0.99)', tint: 'rgba(150,100,50,0.1)', beauty: 0.3 },
+  { name: 'Star Kissed', css: 'saturate(1.16) brightness(1.09) contrast(1.03)', tint: 'rgba(255,200,230,0.12)', beauty: 0.9 },
+  { name: 'Cuddle Warm', css: 'saturate(1.12) sepia(0.08) brightness(1.05)', tint: 'linear-gradient(180deg, rgba(255,170,190,0.14), rgba(255,190,140,0.1))', beauty: 0.65 },
+  { name: 'Fresh Face', css: 'saturate(1.1) brightness(1.13) contrast(1.0)', tint: 'rgba(180,255,230,0.06)', beauty: 0.85 },
+];
+
+const GENERATED_FEATURE_SETS: { name: string; emoji: string; features: SnapFaceFeature[] }[] = [
+  { name: 'Kitty', emoji: '🐱', features: ['cat-ears', 'whiskers', 'nose', 'blush'] },
+  { name: 'Bunny', emoji: '🐰', features: ['bunny-ears', 'nose', 'blush'] },
+  { name: 'Teddy', emoji: '🧸', features: ['bear-ears', 'nose', 'blush'] },
+  { name: 'Puppy', emoji: '🐶', features: ['dog-ears', 'nose', 'blush'] },
+  { name: 'Blush', emoji: '☺️', features: ['blush'] },
+  { name: 'Royal', emoji: '👑', features: ['crown', 'blush'] },
+  { name: 'Angel', emoji: '😇', features: ['halo', 'wings', 'blush'] },
+  { name: 'Heart Eyes', emoji: '😍', features: ['hearts-eyes', 'blush'] },
+  { name: 'Silly', emoji: '🤡', features: ['clown-nose', 'blush'] },
+  { name: 'Gentleman', emoji: '🥸', features: ['mustache', 'monocle'] },
+];
+
+const GENERATED_STICKER_SETS: { name: string; stickers: SnapSticker[] }[] = [
+  { name: 'Hearts', stickers: HEARTS },
+  { name: 'Sparkles', stickers: SPARKLES },
+  {
+    name: 'Kisses',
+    stickers: [
+      { glyph: '💋', x: 80, y: 24, size: 0.14, rotate: 14 },
+      { glyph: '💋', x: 18, y: 70, size: 0.11, rotate: -16, opacity: 0.85 },
+      { glyph: '💄', x: 16, y: 22, size: 0.1, rotate: -10 },
+    ],
+  },
+  {
+    name: 'Roses',
+    stickers: [
+      { glyph: '🌹', x: 14, y: 74, size: 0.15, rotate: -18 },
+      { glyph: '🌹', x: 86, y: 72, size: 0.13, rotate: 18 },
+      { glyph: '💗', x: 18, y: 26, size: 0.08 },
+    ],
+  },
+  {
+    name: 'Flowers',
+    stickers: [
+      { glyph: '🌸', x: 22, y: 16, size: 0.11, rotate: -12 },
+      { glyph: '🌷', x: 36, y: 10, size: 0.1 },
+      { glyph: '🌼', x: 50, y: 8, size: 0.1 },
+      { glyph: '🌺', x: 64, y: 10, size: 0.11 },
+      { glyph: '🌸', x: 78, y: 16, size: 0.11, rotate: 12 },
+    ],
+  },
+  {
+    name: 'Stars',
+    stickers: [
+      { glyph: '🌙', x: 82, y: 20, size: 0.14 },
+      { glyph: '✨', x: 18, y: 24, size: 0.09 },
+      { glyph: '⭐', x: 26, y: 68, size: 0.08 },
+      { glyph: '💫', x: 82, y: 46, size: 0.09 },
+    ],
+  },
+  {
+    name: 'Letters',
+    stickers: [
+      { glyph: '💌', x: 82, y: 22, size: 0.16, rotate: 12 },
+      { glyph: '💗', x: 16, y: 30, size: 0.11, rotate: -10 },
+      { glyph: '🤍', x: 78, y: 74, size: 0.1, rotate: 8 },
+    ],
+  },
+  {
+    name: 'Sweet',
+    stickers: [
+      { glyph: '🍯', x: 84, y: 24, size: 0.12, rotate: 8 },
+      { glyph: '🍓', x: 14, y: 76, size: 0.1 },
+      { glyph: '🧁', x: 84, y: 78, size: 0.11, rotate: -8 },
+    ],
+  },
+  { name: 'None', stickers: [] },
+];
+
+const GENERATED_CATEGORIES: SnapFilterCategory[] = ['cute', 'love', 'miss', 'funny'];
+const GENERATED_CAPTIONS = ['for you ♡', 'us, always', 'my favourite', 'xoxo', 'thinking of you', 'forever us', 'you + me', 'my person', 'missing you', 'love you more'];
+
+for (let gi = 0; gi < GENERATED_GRADES.length; gi += 1) {
+  for (let fi = 0; fi < GENERATED_FEATURE_SETS.length; fi += 1) {
+    for (let si = 0; si < GENERATED_STICKER_SETS.length; si += 1) {
+      const grade = GENERATED_GRADES[gi];
+      const face = GENERATED_FEATURE_SETS[fi];
+      const set = GENERATED_STICKER_SETS[si];
+      SNAP_FILTERS.push({
+        id: `gen-g${gi}-f${fi}-s${si}`,
+        label: `${grade.name} ${face.name}`,
+        emoji: face.emoji,
+        category: GENERATED_CATEGORIES[(gi + fi + si) % GENERATED_CATEGORIES.length],
+        css: grade.css,
+        tint: grade.tint,
+        features: face.features,
+        stickers: set.stickers,
+        caption: GENERATED_CAPTIONS[(gi * 3 + fi + si) % GENERATED_CAPTIONS.length],
+        captionColor: '#FFE1EA',
+        vignette: si % 2 === 0,
+        beauty: grade.beauty,
+      });
+    }
+  }
+}
+
+// ------------------------------------------------------- custom filters ----
+
+const CUSTOM_FILTERS_KEY = 'luminova.customSnapFilters.v1';
+let customFiltersCache: SnapFilter[] | null = null;
+
+/** Filters the couple created themselves (kept on this device). */
+export function loadCustomSnapFilters(): SnapFilter[] {
+  if (customFiltersCache) return customFiltersCache;
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_FILTERS_KEY);
+    const parsed = raw ? (JSON.parse(raw) as SnapFilter[]) : [];
+    customFiltersCache = Array.isArray(parsed) ? parsed.filter((f) => f && typeof f.id === 'string') : [];
+  } catch {
+    customFiltersCache = [];
+  }
+  return customFiltersCache;
+}
+
+export function saveCustomSnapFilter(filter: SnapFilter): SnapFilter[] {
+  const next = [filter, ...loadCustomSnapFilters().filter((f) => f.id !== filter.id)];
+  customFiltersCache = next;
+  try {
+    window.localStorage.setItem(CUSTOM_FILTERS_KEY, JSON.stringify(next));
+  } catch {
+    /* storage full/blocked: the filter still works this session */
+  }
+  return next;
+}
+
+export function deleteCustomSnapFilter(id: string): SnapFilter[] {
+  const next = loadCustomSnapFilters().filter((f) => f.id !== id);
+  customFiltersCache = next;
+  try {
+    window.localStorage.setItem(CUSTOM_FILTERS_KEY, JSON.stringify(next));
+  } catch {
+    /* ignore */
+  }
+  return next;
+}
+
+/** Built-in catalogue plus this device's custom filters (custom first). */
+export function getAllSnapFilters(): SnapFilter[] {
+  return [...loadCustomSnapFilters(), ...SNAP_FILTERS];
+}
+
 const FILTER_MAP = new Map(SNAP_FILTERS.map((filter) => [filter.id, filter]));
 
 export function getSnapFilter(id: string | null | undefined): SnapFilter {
-  return FILTER_MAP.get(id ?? '') ?? SNAP_FILTERS[0];
+  const key = id ?? '';
+  const custom = loadCustomSnapFilters().find((f) => f.id === key);
+  if (custom) return custom;
+  return FILTER_MAP.get(key) ?? SNAP_FILTERS[0];
 }
 
 /** CSS style for a live video element showing this filter. */
@@ -447,6 +633,12 @@ export function filterVideoStyle(id: string | null | undefined): string {
 
 // ------------------------------------------------------------ canvas bake ----
 
+/**
+ * Draw one face feature. Coordinates are relative to the FACE BOX (w × h is
+ * the box, origin at its top-left): ears sit above the head, blush on the
+ * cheeks, mustache under the nose — anchored to the person, not the frame.
+ * `m` is the box width.
+ */
 function drawFeature(
   ctx: CanvasRenderingContext2D,
   feature: SnapFaceFeature,
@@ -463,16 +655,16 @@ function drawFeature(
       const inner = 'rgba(255,170,190,0.9)';
       for (const side of [-1, 1]) {
         ctx.beginPath();
-        ctx.moveTo(cx + side * m * 0.12, h * 0.35);
-        ctx.lineTo(cx + side * m * 0.24, h * 0.09);
-        ctx.lineTo(cx + side * m * 0.33, h * 0.4);
+        ctx.moveTo(cx + side * m * 0.28, h * 0.3);
+        ctx.lineTo(cx + side * m * 0.42, h * 0.02);
+        ctx.lineTo(cx + side * m * 0.48, h * 0.34);
         ctx.closePath();
         ctx.fillStyle = fill;
         ctx.fill();
         ctx.beginPath();
-        ctx.moveTo(cx + side * m * 0.16, h * 0.33);
-        ctx.lineTo(cx + side * m * 0.24, h * 0.14);
-        ctx.lineTo(cx + side * m * 0.29, h * 0.36);
+        ctx.moveTo(cx + side * m * 0.34, h * 0.28);
+        ctx.lineTo(cx + side * m * 0.42, h * 0.09);
+        ctx.lineTo(cx + side * m * 0.44, h * 0.3);
         ctx.closePath();
         ctx.fillStyle = inner;
         ctx.fill();
@@ -482,14 +674,14 @@ function drawFeature(
     case 'bunny-ears': {
       for (const side of [-1, 1]) {
         ctx.save();
-        ctx.translate(cx + side * m * 0.13, h * 0.2);
+        ctx.translate(cx + side * m * 0.24, h * 0.18);
         ctx.rotate(side * 0.16);
         ctx.beginPath();
-        ctx.ellipse(0, -m * 0.2, m * 0.07, m * 0.24, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, -m * 0.22, m * 0.08, m * 0.26, 0, 0, Math.PI * 2);
         ctx.fillStyle = 'rgba(245,235,240,0.95)';
         ctx.fill();
         ctx.beginPath();
-        ctx.ellipse(0, -m * 0.2, m * 0.035, m * 0.17, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, -m * 0.2, m * 0.04, m * 0.19, 0, 0, Math.PI * 2);
         ctx.fillStyle = 'rgba(255,170,200,0.95)';
         ctx.fill();
         ctx.restore();
@@ -499,11 +691,11 @@ function drawFeature(
     case 'bear-ears': {
       for (const side of [-1, 1]) {
         ctx.beginPath();
-        ctx.arc(cx + side * m * 0.24, h * 0.3, m * 0.1, 0, Math.PI * 2);
+        ctx.arc(cx + side * m * 0.38, h * 0.16, m * 0.13, 0, Math.PI * 2);
         ctx.fillStyle = 'rgba(120,80,55,0.88)';
         ctx.fill();
         ctx.beginPath();
-        ctx.arc(cx + side * m * 0.24, h * 0.3, m * 0.055, 0, Math.PI * 2);
+        ctx.arc(cx + side * m * 0.38, h * 0.16, m * 0.07, 0, Math.PI * 2);
         ctx.fillStyle = 'rgba(230,190,150,0.9)';
         ctx.fill();
       }
@@ -512,10 +704,10 @@ function drawFeature(
     case 'dog-ears': {
       for (const side of [-1, 1]) {
         ctx.save();
-        ctx.translate(cx + side * m * 0.28, h * 0.32);
+        ctx.translate(cx + side * m * 0.42, h * 0.2);
         ctx.rotate(side * 0.35);
         ctx.beginPath();
-        ctx.ellipse(0, m * 0.08, m * 0.09, m * 0.19, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, m * 0.1, m * 0.1, m * 0.22, 0, 0, Math.PI * 2);
         ctx.fillStyle = 'rgba(110,72,45,0.88)';
         ctx.fill();
         ctx.restore();
@@ -524,12 +716,12 @@ function drawFeature(
     }
     case 'whiskers': {
       ctx.strokeStyle = 'rgba(255,255,255,0.85)';
-      ctx.lineWidth = Math.max(2, m * 0.006);
+      ctx.lineWidth = Math.max(2, m * 0.008);
       for (const side of [-1, 1]) {
         for (let i = 0; i < 3; i += 1) {
           ctx.beginPath();
-          ctx.moveTo(cx + side * m * 0.1, h * 0.56 + i * m * 0.035);
-          ctx.lineTo(cx + side * m * 0.34, h * 0.53 + i * m * 0.055);
+          ctx.moveTo(cx + side * m * 0.14, h * 0.64 + i * m * 0.04);
+          ctx.lineTo(cx + side * m * 0.46, h * 0.6 + i * m * 0.06);
           ctx.stroke();
         }
       }
@@ -537,20 +729,20 @@ function drawFeature(
     }
     case 'nose': {
       ctx.beginPath();
-      ctx.moveTo(cx - m * 0.035, h * 0.51);
-      ctx.lineTo(cx + m * 0.035, h * 0.51);
-      ctx.lineTo(cx, h * 0.555);
+      ctx.moveTo(cx - m * 0.045, h * 0.58);
+      ctx.lineTo(cx + m * 0.045, h * 0.58);
+      ctx.lineTo(cx, h * 0.64);
       ctx.closePath();
       ctx.fillStyle = 'rgba(255,130,160,0.95)';
       ctx.fill();
       break;
     }
     case 'clown-nose': {
-      const grad = ctx.createRadialGradient(cx - m * 0.02, h * 0.52 - m * 0.02, m * 0.01, cx, h * 0.54, m * 0.09);
+      const grad = ctx.createRadialGradient(cx - m * 0.025, h * 0.6 - m * 0.02, m * 0.01, cx, h * 0.62, m * 0.1);
       grad.addColorStop(0, '#ff8a8a');
       grad.addColorStop(1, '#d51f2f');
       ctx.beginPath();
-      ctx.arc(cx, h * 0.54, m * 0.075, 0, Math.PI * 2);
+      ctx.arc(cx, h * 0.62, m * 0.1, 0, Math.PI * 2);
       ctx.fillStyle = grad;
       ctx.fill();
       break;
@@ -558,13 +750,13 @@ function drawFeature(
     case 'blush': {
       for (const side of [-1, 1]) {
         const grad = ctx.createRadialGradient(
-          cx + side * m * 0.22, h * 0.57, 0,
-          cx + side * m * 0.22, h * 0.57, m * 0.13,
+          cx + side * m * 0.3, h * 0.66, 0,
+          cx + side * m * 0.3, h * 0.66, m * 0.16,
         );
         grad.addColorStop(0, 'rgba(255,120,150,0.55)');
         grad.addColorStop(1, 'rgba(255,120,150,0)');
         ctx.beginPath();
-        ctx.ellipse(cx + side * m * 0.22, h * 0.57, m * 0.14, m * 0.085, 0, 0, Math.PI * 2);
+        ctx.ellipse(cx + side * m * 0.3, h * 0.66, m * 0.17, m * 0.1, 0, 0, Math.PI * 2);
         ctx.fillStyle = grad;
         ctx.fill();
       }
@@ -572,46 +764,46 @@ function drawFeature(
     }
     case 'halo': {
       ctx.beginPath();
-      ctx.ellipse(cx, h * 0.16, m * 0.22, m * 0.055, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx, h * 0.02, m * 0.3, m * 0.07, 0, 0, Math.PI * 2);
       ctx.strokeStyle = 'rgba(255,225,120,0.95)';
-      ctx.lineWidth = Math.max(4, m * 0.025);
+      ctx.lineWidth = Math.max(4, m * 0.03);
       ctx.shadowColor = 'rgba(255,220,100,0.9)';
-      ctx.shadowBlur = m * 0.08;
+      ctx.shadowBlur = m * 0.09;
       ctx.stroke();
       break;
     }
     case 'crown': {
       ctx.beginPath();
-      ctx.moveTo(cx - m * 0.22, h * 0.25);
-      ctx.lineTo(cx - m * 0.27, h * 0.1);
-      ctx.lineTo(cx - m * 0.11, h * 0.17);
-      ctx.lineTo(cx, h * 0.06);
-      ctx.lineTo(cx + m * 0.11, h * 0.17);
-      ctx.lineTo(cx + m * 0.27, h * 0.1);
-      ctx.lineTo(cx + m * 0.22, h * 0.25);
+      ctx.moveTo(cx - m * 0.3, h * 0.14);
+      ctx.lineTo(cx - m * 0.36, h * -0.02);
+      ctx.lineTo(cx - m * 0.15, h * 0.06);
+      ctx.lineTo(cx, h * -0.06);
+      ctx.lineTo(cx + m * 0.15, h * 0.06);
+      ctx.lineTo(cx + m * 0.36, h * -0.02);
+      ctx.lineTo(cx + m * 0.3, h * 0.14);
       ctx.closePath();
       ctx.fillStyle = '#FFD93D';
       ctx.fill();
       ctx.strokeStyle = '#C9A227';
-      ctx.lineWidth = Math.max(2, m * 0.008);
+      ctx.lineWidth = Math.max(2, m * 0.01);
       ctx.stroke();
       ctx.fillStyle = '#FF5CF0';
       ctx.beginPath();
-      ctx.arc(cx, h * 0.19, m * 0.02, 0, Math.PI * 2);
+      ctx.arc(cx, h * 0.08, m * 0.025, 0, Math.PI * 2);
       ctx.fill();
       break;
     }
     case 'veil': {
-      const grad = ctx.createLinearGradient(0, h * 0.1, 0, h * 0.95);
+      const grad = ctx.createLinearGradient(0, h * 0.02, 0, h * 1.05);
       grad.addColorStop(0, 'rgba(255,255,255,0.55)');
       grad.addColorStop(1, 'rgba(255,255,255,0.05)');
       ctx.fillStyle = grad;
       for (const side of [-1, 1]) {
         ctx.beginPath();
-        ctx.moveTo(cx + side * m * 0.08, h * 0.2);
-        ctx.quadraticCurveTo(cx + side * m * 0.42, h * 0.5, cx + side * m * 0.34, h * 0.95);
-        ctx.lineTo(cx + side * m * 0.17, h * 0.92);
-        ctx.quadraticCurveTo(cx + side * m * 0.2, h * 0.5, cx + side * m * 0.04, h * 0.24);
+        ctx.moveTo(cx + side * m * 0.1, h * 0.1);
+        ctx.quadraticCurveTo(cx + side * m * 0.56, h * 0.55, cx + side * m * 0.46, h * 1.08);
+        ctx.lineTo(cx + side * m * 0.24, h * 1.04);
+        ctx.quadraticCurveTo(cx + side * m * 0.28, h * 0.55, cx + side * m * 0.06, h * 0.14);
         ctx.closePath();
         ctx.fill();
       }
@@ -619,13 +811,13 @@ function drawFeature(
     }
     case 'mustache': {
       ctx.fillStyle = 'rgba(45,28,22,0.9)';
-      const y = h * 0.61;
+      const y = h * 0.7;
       for (const side of [-1, 1]) {
         ctx.beginPath();
-        ctx.ellipse(cx + side * m * 0.075, y, m * 0.09, m * 0.045, side * 0.32, 0, Math.PI * 2);
+        ctx.ellipse(cx + side * m * 0.09, y, m * 0.11, m * 0.05, side * 0.32, 0, Math.PI * 2);
         ctx.fill();
         ctx.beginPath();
-        ctx.ellipse(cx + side * m * 0.15, y + m * 0.03, m * 0.05, m * 0.025, side * 0.5, 0, Math.PI * 2);
+        ctx.ellipse(cx + side * m * 0.19, y + m * 0.035, m * 0.06, m * 0.028, side * 0.5, 0, Math.PI * 2);
         ctx.fill();
       }
       break;
@@ -636,10 +828,10 @@ function drawFeature(
         for (let i = 0; i < 3; i += 1) {
           ctx.beginPath();
           ctx.ellipse(
-            cx + side * (m * 0.38 + i * m * 0.05),
-            h * 0.55 + i * m * 0.07,
-            m * 0.13 - i * m * 0.02,
-            m * 0.05,
+            cx + side * (m * 0.5 + i * m * 0.06),
+            h * 0.6 + i * m * 0.08,
+            m * 0.16 - i * m * 0.025,
+            m * 0.06,
             side * (-0.5 + i * 0.25),
             0,
             Math.PI * 2,
@@ -652,9 +844,9 @@ function drawFeature(
     case 'hearts-eyes': {
       ctx.fillStyle = '#FF4D67';
       for (const side of [-1, 1]) {
-        const x = cx + side * m * 0.13;
-        const y = h * 0.46;
-        const s = m * 0.055;
+        const x = cx + side * m * 0.17;
+        const y = h * 0.5;
+        const s = m * 0.065;
         ctx.beginPath();
         ctx.moveTo(x, y + s * 0.9);
         ctx.bezierCurveTo(x - s * 1.7, y - s * 0.3, x - s * 0.6, y - s * 1.5, x, y - s * 0.45);
@@ -665,13 +857,13 @@ function drawFeature(
     }
     case 'monocle': {
       ctx.strokeStyle = 'rgba(255,215,120,0.95)';
-      ctx.lineWidth = Math.max(3, m * 0.013);
+      ctx.lineWidth = Math.max(3, m * 0.016);
       ctx.beginPath();
-      ctx.arc(cx + m * 0.13, h * 0.46, m * 0.1, 0, Math.PI * 2);
+      ctx.arc(cx + m * 0.17, h * 0.5, m * 0.13, 0, Math.PI * 2);
       ctx.stroke();
       ctx.beginPath();
-      ctx.moveTo(cx + m * 0.2, h * 0.53);
-      ctx.quadraticCurveTo(cx + m * 0.26, h * 0.68, cx + m * 0.22, h * 0.76);
+      ctx.moveTo(cx + m * 0.26, h * 0.58);
+      ctx.quadraticCurveTo(cx + m * 0.34, h * 0.76, cx + m * 0.3, h * 0.86);
       ctx.stroke();
       break;
     }
@@ -747,7 +939,25 @@ export function drawSnapFilter(
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
   }
-  for (const feature of filter.features ?? []) drawFeature(ctx, feature, w, h, m);
+  // Face box: features + beauty glow anchor to the person, not the frame.
+  const box = DEFAULT_FACE_BOX;
+  const fw = Math.max(1, w * box.w);
+  const fh = Math.max(1, h * box.h);
+  const fx = w * box.x;
+  const fy = h * box.y;
+  if (filter.beauty && filter.beauty > 0) {
+    ctx.save();
+    const glow = ctx.createRadialGradient(fx + fw / 2, fy + fh * 0.42, 0, fx + fw / 2, fy + fh * 0.42, Math.max(fw, fh) * 0.62);
+    glow.addColorStop(0, `rgba(255,235,240,${(filter.beauty * 0.22).toFixed(3)})`);
+    glow.addColorStop(1, 'rgba(255,235,240,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(fx - fw * 0.2, fy - fh * 0.15, fw * 1.4, fh * 1.25);
+    ctx.restore();
+  }
+  ctx.save();
+  ctx.translate(fx, fy);
+  for (const feature of filter.features ?? []) drawFeature(ctx, feature, fw, fh, fw);
+  ctx.restore();
   for (const sticker of filter.stickers ?? []) {
     ctx.save();
     ctx.globalAlpha = sticker.opacity ?? 1;

@@ -62,6 +62,42 @@ declare global {
   }
 }
 
+/**
+ * Safe YouTube reads. During a track switch the old iframe player is torn
+ * down while effects from the previous track may still run; calling
+ * getCurrentTime()/seekTo() on the dead player throws, and a throw inside an
+ * effect trips the route error boundary ("a tiny wobble"). Never let a dying
+ * player take the page down: failed reads return 0, failed commands no-op.
+ */
+function ytTime(player: YouTubePlayer | null | undefined): number {
+  if (!player) return 0;
+  try {
+    const value = player.getCurrentTime();
+    return Number.isFinite(value) ? Math.max(0, value) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function ytDuration(player: YouTubePlayer | null | undefined): number {
+  if (!player) return 0;
+  try {
+    const value = player.getDuration();
+    return Number.isFinite(value) ? Math.max(0, value) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function ytCall(player: YouTubePlayer | null | undefined, action: () => void): void {
+  if (!player) return;
+  try {
+    action();
+  } catch {
+    /* player mid-teardown (track switch): the fresh player applies state */
+  }
+}
+
 let soundCloudApiPromise: Promise<SoundCloudApi> | null = null;
 let youtubeApiPromise: Promise<YouTubeApi> | null = null;
 
@@ -621,9 +657,9 @@ export function MusicPanel({
     const player = youtubePlayerRef.current;
     if (!player) return;
     lastYouTubeCommandAtRef.current = Date.now();
-    if (action === 'play') player.playVideo();
-    else if (action === 'pause') player.pauseVideo();
-    else player.seekTo(time, true);
+    if (action === 'play') ytCall(player, () => player.playVideo());
+    else if (action === 'pause') ytCall(player, () => player.pauseVideo());
+    else ytCall(player, () => player.seekTo(time, true));
   }, []);
 
   const handleYouTubeReady = useCallback((player: YouTubePlayer) => {
@@ -631,17 +667,17 @@ export function MusicPanel({
     const current = currentStateRef.current;
     if (current?.kind !== 'youtube') return;
     lastYouTubeCommandAtRef.current = Date.now();
-    player.seekTo(current.time, true);
-    if (current.playing) player.playVideo();
-    else player.pauseVideo();
+    ytCall(player, () => player.seekTo(current.time, true));
+    if (current.playing) ytCall(player, () => player.playVideo());
+    else ytCall(player, () => player.pauseVideo());
   }, []);
 
   const handleYouTubeStateChange = useCallback((player: YouTubePlayer, nextState: number) => {
     const api = window.YT;
     if (!api) return;
-    const currentTime = Math.max(0, player.getCurrentTime());
+    const currentTime = ytTime(player);
     setLocalTime(currentTime);
-    setDuration(Math.max(0, player.getDuration()));
+    setDuration(ytDuration(player));
 
     if (nextState === api.PlayerState.ENDED) {
       setPlaying(false);
@@ -676,7 +712,7 @@ export function MusicPanel({
       const audio = audioRef.current;
       if (!audio) return;
       // Only correct real drift: seeking on every late frame makes playback stutter.
-      if (firstUpdateForTrack || Math.abs(audio.currentTime - state.time) > 2.5) {
+      if (firstUpdateForTrack || Math.abs(audio.currentTime - state.time) > 1.5) {
         try {
           audio.currentTime = state.time;
         } catch {
@@ -696,15 +732,20 @@ export function MusicPanel({
     } else if (state.kind === 'youtube') {
       const player = youtubePlayerRef.current;
       if (!player) return;
-      const local = Math.max(0, player.getCurrentTime());
-      if (firstUpdateForTrack || Math.abs(local - state.time) > 2.5) {
+      const local = ytTime(player);
+      if (firstUpdateForTrack || Math.abs(local - state.time) > 1.5) {
         commandYouTube('seek', state.time);
       }
       commandYouTube(state.playing ? 'play' : 'pause');
     } else if (state.kind === 'soundcloud' && soundcloudWidgetRef.current) {
-      soundcloudWidgetRef.current.seekTo(state.time * 1000);
-      if (state.playing) soundcloudWidgetRef.current.play();
-      else soundcloudWidgetRef.current.pause();
+      // A widget from the previous track can throw while its iframe reloads.
+      try {
+        soundcloudWidgetRef.current.seekTo(state.time * 1000);
+        if (state.playing) soundcloudWidgetRef.current.play();
+        else soundcloudWidgetRef.current.pause();
+      } catch {
+        /* track just switched; the fresh widget applies state on READY */
+      }
     }
   }, [commandYouTube, state]);
 
@@ -766,7 +807,8 @@ export function MusicPanel({
     if (!playing || !activeKind) return;
     // Position heartbeats every few seconds from both partners: either side
     // keeps the shared timeline fresh, and a late frame never restarts a song
-    // because drift under 2.5s is ignored.
+    // because drift under 1.5s is ignored. 2s cadence keeps both players
+    // within a beat of each other without flooding the socket.
     const timer = window.setInterval(() => {
       const current = currentStateRef.current;
       if (!current || !current.playing) return;
@@ -777,9 +819,9 @@ export function MusicPanel({
       } else if (current.kind === 'youtube') {
         const player = youtubePlayerRef.current;
         if (!player) return;
-        const time = Math.max(0, player.getCurrentTime());
+        const time = ytTime(player);
         setLocalTime(time);
-        setDuration(Math.max(0, player.getDuration()));
+        setDuration(ytDuration(player));
         sync(true, time);
       } else if (current.kind === 'soundcloud') {
         const widget = soundcloudWidgetRef.current;
@@ -792,7 +834,7 @@ export function MusicPanel({
         });
         widget.getDuration((milliseconds) => setDuration(milliseconds / 1000));
       }
-    }, 4000);
+    }, 2000);
     return () => window.clearInterval(timer);
   }, [sync, playing, state?.kind]);
 
@@ -829,8 +871,12 @@ export function MusicPanel({
     } else if (state?.kind === 'youtube') {
       commandYouTube(next ? 'play' : 'pause');
     } else if (state?.kind === 'soundcloud') {
-      if (next) soundcloudWidgetRef.current?.play();
-      else soundcloudWidgetRef.current?.pause();
+      try {
+        if (next) soundcloudWidgetRef.current?.play();
+        else soundcloudWidgetRef.current?.pause();
+      } catch {
+        /* widget reloading after a switch */
+      }
     }
     sync(next, localTime);
     onAction('MUSIC_PLAY');
@@ -841,7 +887,13 @@ export function MusicPanel({
     setLocalTime(next);
     if (state?.kind === 'audio' && audioRef.current) audioRef.current.currentTime = next;
     else if (state?.kind === 'youtube') commandYouTube('seek', next);
-    else if (state?.kind === 'soundcloud') soundcloudWidgetRef.current?.seekTo(next * 1000);
+    else if (state?.kind === 'soundcloud') {
+      try {
+        soundcloudWidgetRef.current?.seekTo(next * 1000);
+      } catch {
+        /* widget reloading after a switch */
+      }
+    }
     sync(playing, next);
   }, [commandYouTube, localTime, sync, playing, state]);
 

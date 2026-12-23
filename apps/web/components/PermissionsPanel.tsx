@@ -8,7 +8,7 @@ type PermState = 'granted' | 'prompt' | 'denied' | 'unsupported' | 'unknown';
 type RowKey = 'camera' | 'microphone' | 'notifications' | 'location';
 
 const BROWSER_HELP =
-  'If you blocked a permission earlier, tap the lock / tune icon in the address bar and set it back to “Allow” — then press the button again. Luminova never rejects a permission for you.';
+  'If you blocked a permission earlier, tap the lock / tune icon in the address bar and set it back to “Allow” — then press the button again. Luminova never rejects a permission for you. On Android Chrome this is in ⋮ → Site settings → Camera/Microphone; granting there makes the next call connect with no extra steps.';
 
 const OPEN_EVENT = 'luminova:open-permissions';
 

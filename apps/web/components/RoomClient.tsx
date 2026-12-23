@@ -66,7 +66,7 @@ import { PermissionsPanel } from './PermissionsPanel';
 import { TimelinePanel } from './TimelinePanel';
 import { PICTIONARY_PROMPTS } from '@/lib/game-prompts';
 import { scrollToElement } from '@/lib/scroll';
-import { uploadAuthFor } from '@/lib/upload-client';
+import { uploadAuthFor, uploadMedia } from '@/lib/upload-client';
 
 // The activity panels are split into their own chunks: a phone only downloads
 // the tab it is actually looking at instead of the whole room bundle.
@@ -108,6 +108,14 @@ const SnapPanel = dynamic(() => import('./SnapPanel').then((mod) => mod.SnapPane
   ssr: false,
   loading: panelLoading,
 });
+const BrowsePanel = dynamic(() => import('./BrowsePanel').then((mod) => mod.BrowsePanel), {
+  ssr: false,
+  loading: panelLoading,
+});
+const StudioPanel = dynamic(() => import('./StudioPanel').then((mod) => mod.StudioPanel), {
+  ssr: false,
+  loading: panelLoading,
+});
 
 const TONIGHT_PROMPTS = [
   'What is one tiny thing I did today that made you smile?',
@@ -145,6 +153,8 @@ const ACTIVITY_META: Record<ActivityType, { emoji: string; label: string; sub: s
   chat: { emoji: '💬', label: 'Just talk', sub: 'Chat, voice notes, stickers and GIFs', tint: '#FF4D67' },
   snap: { emoji: '📸', label: 'Couple snaps', sub: 'Filtered photos & videos, live co-host snaps', tint: '#FF5CF0' },
   waves: { emoji: '🌊', label: 'Waves', sub: '70 little rituals for two', tint: '#22D3EE' },
+  browse: { emoji: '🧭', label: 'Browse together', sub: 'Videos, songs, movies, news & the web — all playable in sync', tint: '#FBBF24' },
+  studio: { emoji: '🎚️', label: 'Music studio', sub: 'Record over a beat, mix it, keep your song', tint: '#34D399' },
 };
 
 interface SocketResponse<T = unknown> {
@@ -175,6 +185,11 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
     kind: 'image' | 'video';
     key: number;
   } | null>(null);
+  // Live snap invites captured at room level (the Snap panel may be unmounted
+  // while the partner is on another tab — the invite must still arrive).
+  const [snapInviteFrom, setSnapInviteFrom] = useState<string | null>(null);
+  const [pendingSnapOffer, setPendingSnapOffer] = useState<RTCSessionDescriptionInit | null>(null);
+  const [snapJoinKey, setSnapJoinKey] = useState(0);
   const wantedSnapRef = useRef(searchParams.get('tab') === 'snap');
   // Phone layout switches between the "Together" stage view and the selected
   // panel view; choosing any tab opens its panel automatically.
@@ -204,9 +219,47 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
     return () => window.clearTimeout(timer);
   }, [snapAlert]);
 
+  // Room-level snap invite listener: works from any tab. The offer is stored
+  // here and handed to SnapPanel when the partner joins the snap.
+  useEffect(() => {
+    if (!session) return;
+    const socket = getSocket();
+    type SnapSignalLike = { type?: string; sdp?: RTCSessionDescriptionInit };
+    const onSignal = (payload: { fromUserId?: string; toUserId?: string; signal?: SnapSignalLike }) => {
+      if (!payload?.fromUserId || payload.toUserId !== session.id || !payload.signal) return;
+      if (payload.signal.type === 'invite') {
+        setSnapInviteFrom(payload.fromUserId);
+      } else if (payload.signal.type === 'offer' && payload.signal.sdp) {
+        setPendingSnapOffer(payload.signal.sdp);
+        setSnapInviteFrom(payload.fromUserId);
+      } else if (payload.signal.type === 'decline' || payload.signal.type === 'bye') {
+        setSnapInviteFrom(null);
+        setPendingSnapOffer(null);
+      }
+    };
+    socket.on(Events.SNAP_SIGNAL, onSignal);
+    return () => {
+      socket.off(Events.SNAP_SIGNAL, onSignal);
+    };
+  }, [session]);
+
+  // Stale invites expire on their own so the banner never lingers forever.
+  useEffect(() => {
+    if (!snapInviteFrom) return;
+    const timer = window.setTimeout(() => {
+      setSnapInviteFrom(null);
+      setPendingSnapOffer(null);
+    }, 90_000);
+    return () => window.clearTimeout(timer);
+  }, [snapInviteFrom]);
+
   useEffect(() => {
     activityRef.current = activity;
   }, [activity]);
+
+  useEffect(() => {
+    movieUrlRef.current = state.movie?.url ?? '';
+  }, [state.movie?.url]);
 
   // Opening the drawer (or a new message while it is open) clears the badge.
   useEffect(() => {
@@ -221,6 +274,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
   const [showInvite, setShowInvite] = useState(false);
   const offlineTimersRef = useRef<Record<string, number>>({});
   const roomIdRef = useRef<string>('');
+  const movieUrlRef = useRef<string>('');
   const lastInteractionRef = useRef(0);
   const sfxEnabledRef = useRef(false);
   const autoMirrorRef = useRef(true);
@@ -830,6 +884,32 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
     getSocket().emit(Events.CHAT_DELETE, { roomId: roomIdRef.current, messageId });
   }, []);
 
+  // In-call recordings (and studio exports) land in chat as audio messages.
+  const sendAudioBlob = useCallback(
+    async (blob: Blob, filename: string) => {
+      if (!uploadAuth) return;
+      try {
+        const { url } = await uploadMedia({
+          auth: uploadAuth,
+          kind: 'audio',
+          blob,
+          filename,
+          encryptKey: secureRef.current?.key ?? null,
+        });
+        sendMessage(url, 'audio');
+      } catch {
+        // Keep the recording reachable even if the chat upload hiccups.
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = filename;
+        link.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+      }
+    },
+    [sendMessage, uploadAuth],
+  );
+
   // The movie player can hand a title to the chat ("Send this title").
   useEffect(() => {
     const onShare = (event: Event) => {
@@ -868,7 +948,14 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
 
   const syncMovie = useCallback((playing: boolean, time: number) => {
     if (!roomIdRef.current) return;
-    getSocket().emit(Events.MOVIE_SYNC, { roomId: roomIdRef.current, playing, time });
+    // Tag every frame with the title it belongs to so the server can drop
+    // late seeks from a previous movie (same guard as music).
+    getSocket().emit(Events.MOVIE_SYNC, {
+      roomId: roomIdRef.current,
+      playing,
+      time,
+      url: movieUrlRef.current || undefined,
+    });
   }, []);
 
   const loadMedia = useCallback((
@@ -888,7 +975,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
       title: title ?? url,
     }, (ack: { ok?: boolean } | undefined) => {
       // Start playback for both of you as soon as the title is loaded.
-      if (ack?.ok) getSocket().emit(Events.MOVIE_SYNC, { roomId: rid, playing: true, time: 0 });
+      if (ack?.ok) getSocket().emit(Events.MOVIE_SYNC, { roomId: rid, playing: true, time: 0, url });
     });
     emitAction('TAP');
   }, [activity, emitAction]);
@@ -1206,6 +1293,12 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
                   partnerOnline={partnerOnlineNow}
                   onSendMessage={sendMessage}
                   onAction={emitAction}
+                  incomingOffer={pendingSnapOffer}
+                  joinRequestKey={snapJoinKey}
+                  onInviteConsumed={() => {
+                    setPendingSnapOffer(null);
+                    setSnapInviteFrom(null);
+                  }}
                 />
               ) : activity === 'world' ? (
                 <WorldPanel
@@ -1269,6 +1362,33 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
                     ))}
                   </div>
                 </div>
+              ) : activity === 'browse' ? (
+                <BrowsePanel
+                  onWatchTogether={(url, title) => {
+                    loadMedia(url, 'movie', 'other', title);
+                    gotoActivity('movie');
+                  }}
+                  onListenTogether={(url, kind, title, artist) => {
+                    const youtubeId = /[?&]v=([\w-]{6,})/.exec(url)?.[1];
+                    loadMusic(url, kind, {
+                      queue: [
+                        {
+                          id: youtubeId ?? url,
+                          title,
+                          artist,
+                          preview: url,
+                          kind,
+                          ...(youtubeId ? { youtubeId } : {}),
+                        },
+                      ],
+                      queueIndex: 0,
+                      autoplay: true,
+                    });
+                    gotoActivity('music');
+                  }}
+                />
+              ) : activity === 'studio' ? (
+                <StudioPanel onSendAudio={sendAudioBlob} />
               ) : (
                 <div className="flex min-h-[400px] flex-col items-center justify-center gap-4 text-center">
                   <span className="text-6xl">💬</span>
@@ -1414,6 +1534,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
             onMusicSync={syncMusic}
             onMusicAction={emitAction}
             onMusicLyrics={saveLyrics}
+            onSendRecording={(blob) => void sendAudioBlob(blob, `call-recording-${Date.now()}.webm`)}
           />
           <PushSetup userId={session.id} />
           <PermissionsPanel />
@@ -1473,6 +1594,58 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
               Open snap ↗
             </span>
           </motion.button>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {snapInviteFrom && activity !== 'snap' && (
+          <motion.div
+            key={`snap-invite-${snapInviteFrom}`}
+            initial={{ opacity: 0, y: -10, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -8 }}
+            className="mb-3 flex w-full flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#FF5CF0]/50 bg-gradient-to-r from-[#FF4D67]/30 to-[#FF5CF0]/20 px-4 py-3 shadow-[0_16px_40px_-16px_rgba(255,77,103,0.7)] backdrop-blur"
+            role="alert"
+          >
+            <p className="text-sm font-medium text-white">
+              <motion.span
+                className="mr-1.5 inline-block"
+                animate={{ rotate: [0, -10, 10, 0] }}
+                transition={{ duration: 1.6, repeat: Infinity }}
+                aria-hidden="true"
+              >
+                📸
+              </motion.span>
+              <strong>{partner?.name ?? 'Your partner'}</strong> wants to <strong>Snap together</strong> live!
+            </p>
+            <span className="flex gap-2">
+              <button
+                type="button"
+                className="btn-primary px-4 py-1.5 text-xs"
+                onClick={() => {
+                  gotoActivity('snap');
+                  setSnapJoinKey((key) => key + 1);
+                }}
+              >
+                Join live snap 💖
+              </button>
+              <button
+                type="button"
+                className="btn-ghost px-3 py-1.5 text-xs"
+                onClick={() => {
+                  setSnapInviteFrom(null);
+                  setPendingSnapOffer(null);
+                  getSocket().emit(Events.SNAP_SIGNAL, {
+                    roomId: roomIdRef.current,
+                    toUserId: snapInviteFrom,
+                    signal: { type: 'decline' },
+                  });
+                }}
+              >
+                Later
+              </button>
+            </span>
+          </motion.div>
         )}
       </AnimatePresence>
 

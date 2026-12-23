@@ -164,7 +164,6 @@ export function WorldPanel({
   const decoItems = ['🌳 tree', '🏮 lantern', '🪑 bench', '⛲ fountain', '🧺 picnic', '🎐 windchime'] as const;
   const decoKey = (item: string) => item.split(' ')[0];
   const placed = new Set((world?.decoration?.placed ?? '').split(',').filter(Boolean));
-  const decoPositions = ['left-[12%] top-[55%]', 'left-[30%] top-[68%]', 'left-[52%] top-[60%]', 'left-[70%] top-[70%]', 'left-[84%] top-[58%]', 'left-[62%] top-[48%]'];
 
   const patchDecoration = useCallback((patch: Record<string, string>) => {
     onUpdate({ decoration: { ...(world?.decoration ?? {}), ...patch } });
@@ -194,14 +193,118 @@ export function WorldPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [placed, onAction, patchDecoration]);
 
+  // --- Home diorama: exterior + enterable rooms (view syncs to partner) ---
+  const view = (world?.decoration?.view as string) || 'exterior';
+  const setView = useCallback(
+    (next: string) => {
+      patchDecoration({ view: next });
+      onAction('WORLD_DECORATE');
+    },
+    [onAction, patchDecoration],
+  );
+  const roomPlaced = useCallback(
+    (room: string) => new Set((world?.decoration?.[`placed-${room}`] ?? '').split(',').filter(Boolean)),
+    [world?.decoration],
+  );
+  const toggleRoomDeco = useCallback(
+    (room: string, emoji: string) => {
+      const next = roomPlaced(room);
+      if (next.has(emoji)) next.delete(emoji);
+      else next.add(emoji);
+      patchDecoration({ [`placed-${room}`]: [...next].join(',') });
+      onAction('WORLD_DECORATE');
+    },
+    [onAction, patchDecoration, roomPlaced],
+  );
+
+  const ROOMS: Record<string, { label: string; emoji: string; wall: string; items: { emoji: string; label: string; pos: string }[]; deco: string[] }> = {
+    kitchen: {
+      label: 'Kitchen', emoji: '🍳', wall: 'linear-gradient(180deg,#fde68a33,#92400e22)',
+      items: [
+        { emoji: '🍳', label: 'stove', pos: 'left-[8%] top-[52%]' },
+        { emoji: '🧊', label: 'fridge', pos: 'right-[10%] top-[38%]' },
+        { emoji: '☕', label: 'kettle', pos: 'left-[38%] top-[58%]' },
+        { emoji: '🧺', label: 'basket', pos: 'left-[62%] top-[66%]' },
+        { emoji: '🪟', label: 'window', pos: 'left-[42%] top-[14%]' },
+        { emoji: '🐱', label: 'kitchen cat', pos: 'right-[26%] top-[72%]' },
+      ],
+      deco: ['🌿 herbs', '🍓 fruit bowl', '🕯️ candle', '🧲 magnets', '🍞 bread'],
+    },
+    hall: {
+      label: 'Hall', emoji: '🛋️', wall: 'linear-gradient(180deg,#fbcfe833,#7c2d1222)',
+      items: [
+        { emoji: '🛋️', label: 'sofa', pos: 'left-[12%] top-[58%]' },
+        { emoji: '📺', label: 'TV', pos: 'right-[12%] top-[30%]' },
+        { emoji: '🪴', label: 'plant', pos: 'left-[44%] top-[64%]' },
+        { emoji: '🕯️', label: 'lamp', pos: 'right-[48%] top-[52%]' },
+        { emoji: '📚', label: 'books', pos: 'left-[70%] top-[58%]' },
+        { emoji: '🧸', label: 'rug', pos: 'left-[38%] top-[76%]' },
+      ],
+      deco: ['🖼️ photos', '🎸 guitar', '🛟 cushion', '🪩 disco', '🌙 fairy lights'],
+    },
+    bedroom: {
+      label: 'Bedroom', emoji: '🛏️', wall: 'linear-gradient(180deg,#c7d2fe33,#312e8122)',
+      items: [
+        { emoji: '🛏️', label: 'bed', pos: 'left-[14%] top-[56%]' },
+        { emoji: '💡', label: 'bedside lamp', pos: 'left-[46%] top-[52%]' },
+        { emoji: '🗄️', label: 'wardrobe', pos: 'right-[10%] top-[36%]' },
+        { emoji: '🪞', label: 'mirror', pos: 'left-[68%] top-[26%]' },
+        { emoji: '🌙', label: 'night window', pos: 'left-[38%] top-[12%]' },
+        { emoji: '🧸', label: 'teddy', pos: 'right-[30%] top-[68%]' },
+      ],
+      deco: ['📖 bedtime book', '🕯️ scented candle', '🌧️ rain sounds', '💌 love notes', '⭐ glow stars'],
+    },
+    dining: {
+      label: 'Dining', emoji: '🍽️', wall: 'linear-gradient(180deg,#fda4af33,#88133722)',
+      items: [
+        { emoji: '🍽️', label: 'table', pos: 'left-[30%] top-[54%]' },
+        { emoji: '🪑', label: 'chairs', pos: 'right-[18%] top-[62%]' },
+        { emoji: '🕯️', label: 'candles', pos: 'left-[52%] top-[44%]' },
+        { emoji: '🍷', label: 'glasses', pos: 'left-[44%] top-[62%]' },
+        { emoji: '🌹', label: 'roses', pos: 'right-[38%] top-[48%]' },
+        { emoji: '🐶', label: 'dinner dog', pos: 'right-[8%] top-[74%]' },
+      ],
+      deco: ['🍓 dessert', '🎂 cake', '🥂 toast', '🎶 playlist', '💐 flowers'],
+    },
+  };
+  const roomData = ROOMS[view];
+  const flowerEmojis = ['🌸', '🌷', '🌻', '🌺', '🌼', '🍄'];
+
   return (
     <div className="flex h-full flex-col gap-4">
+      {/* Room tabs — step inside together */}
+      <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Where in our home">
+        {[
+          { id: 'exterior', label: '🏡 Outside', tint: '#FFD93D' },
+          { id: 'kitchen', label: '🍳 Kitchen', tint: '#FBBF24' },
+          { id: 'hall', label: '🛋️ Hall', tint: '#FB923C' },
+          { id: 'bedroom', label: '🛏️ Bedroom', tint: '#818CF8' },
+          { id: 'dining', label: '🍽️ Dining', tint: '#FB7185' },
+        ].map((tabItem) => (
+          <button
+            key={tabItem.id}
+            type="button"
+            role="tab"
+            aria-selected={view === tabItem.id}
+            onClick={() => setView(tabItem.id)}
+            className={`rounded-full px-3.5 py-2 text-[13px] font-semibold transition ${
+              view === tabItem.id
+                ? 'text-white shadow-lg'
+                : 'border border-white/10 bg-white/5 text-white/60 hover:bg-white/10 hover:text-white'
+            }`}
+            style={view === tabItem.id ? { background: `linear-gradient(135deg, ${tabItem.tint}, #FF5CF0 140%)` } : undefined}
+          >
+            {tabItem.label}
+          </button>
+        ))}
+      </div>
+
       <motion.div
-        className="relative flex min-h-[360px] flex-1 items-end overflow-hidden rounded-3xl border border-white/15 p-6"
-        animate={{ background: backgroundGradient }}
+        className="relative flex min-h-[380px] flex-1 items-end overflow-hidden rounded-3xl border border-white/15 p-6"
+        animate={{ background: view === 'exterior' ? backgroundGradient : (roomData?.wall ?? backgroundGradient) }}
         transition={{ duration: 1.2 }}
         role="img"
-        aria-label={`${season.label} season with ${currentWeather} weather`}
+        aria-label={view === 'exterior' ? `${season.label} season with ${currentWeather} weather — our home outside` : `${roomData?.label} inside our home`}
       >
         <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
           {Array.from({ length: 22 }).map((_, i) => (
@@ -209,33 +312,162 @@ export function WorldPanel({
               key={i}
               className="absolute text-xl opacity-70"
               style={{ left: `${(i * 41) % 96}%` }}
-              animate={{ y: [-10, 320], opacity: [0, 0.8, 0], rotate: [0, 180] }}
+              animate={{ y: [-10, 340], opacity: [0, 0.8, 0], rotate: [0, 180] }}
               transition={{ duration: 8 + (i % 5) * 2, repeat: Infinity, delay: i * 0.4 }}
             >
               {particleEmoji}
             </motion.span>
           ))}
         </div>
-        
-        {decoItems.map((item, i) => placed.has(decoKey(item)) && (
-          <motion.span
-            key={item}
-            initial={{ opacity: 0, scale: 0.6, y: 8 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            className={`absolute z-10 text-3xl ${decoPositions[i]}`}
-            aria-hidden="true"
-          >
-            {decoKey(item)}
-          </motion.span>
-        ))}
+
+        {view === 'exterior' ? (
+          <div className="pointer-events-none absolute inset-0" aria-hidden="true">
+            {/* sun / moon + clouds */}
+            <motion.span className="absolute right-[12%] top-[8%] text-4xl" animate={{ y: [0, -6, 0] }} transition={{ duration: 5, repeat: Infinity }}>
+              {currentWeather === 'snow' ? '🌨️' : seasonId === 'winter' ? '🌙' : '☀️'}
+            </motion.span>
+            {['left-[8%] top-[10%]', 'left-[38%] top-[6%]', 'right-[6%] top-[20%]'].map((pos, i) => (
+              <motion.span key={pos} className={`absolute text-3xl opacity-80 ${pos}`} animate={{ x: [0, 14, 0] }} transition={{ duration: 9 + i * 3, repeat: Infinity }}>
+                ☁️
+              </motion.span>
+            ))}
+            {/* house: roof, walls, door, lit windows, chimney smoke */}
+            <div className="absolute bottom-[21%] left-1/2 w-[min(340px,72%)] -translate-x-1/2">
+              <div className="relative mx-auto h-0 w-0 border-b-[64px] border-l-[52px] border-r-[52px] border-b-[#7c2d12] border-l-transparent border-r-transparent" />
+              <motion.span className="absolute -top-9 right-[22%] text-base" animate={{ y: [-2, -12], opacity: [0.3, 0.9, 0.2] }} transition={{ duration: 3.5, repeat: Infinity }}>
+                💨
+              </motion.span>
+              <div className="relative border border-white/20 bg-gradient-to-b from-[#fdf6ec]/95 to-[#f3e2c7]/95 px-3 pb-1 pt-2 shadow-[0_18px_40px_-12px_rgba(0,0,0,0.6)]">
+                <div className="flex items-end justify-between gap-2">
+                  <span className="rounded-sm bg-amber-200 px-1.5 py-0.5 text-sm shadow-inner">🪟</span>
+                  <span className="grid h-12 w-9 place-items-center rounded-t-lg bg-[#92400e] text-lg">🚪</span>
+                  <span className="rounded-sm bg-amber-200 px-1.5 py-0.5 text-sm shadow-inner">🪟</span>
+                </div>
+                {/* balcony */}
+                <div className="relative mx-auto mt-1 flex w-[62%] items-center justify-between border-t-4 border-[#92400e] bg-black/5 px-2 pb-0.5 pt-1 text-sm">
+                  <span>🪑</span><span>🌹</span><span>🪑</span>
+                  <span className="absolute -top-1 left-0 right-0 border-t border-dashed border-[#92400e]/70" />
+                </div>
+              </div>
+            </div>
+            {/* road with a passing car */}
+            <div className="absolute bottom-0 left-0 right-0 h-[13%] bg-[#27272a]/95">
+              <div className="absolute left-0 right-0 top-1/2 -translate-y-1/2 border-t-2 border-dashed border-amber-200/80" />
+              <motion.span className="absolute bottom-[38%] text-2xl" animate={{ x: ['-6vw', '106vw'] }} transition={{ duration: 11, repeat: Infinity, ease: 'linear' }}>
+                🚗
+              </motion.span>
+              <span className="absolute bottom-[30%] left-[6%] text-lg">🚶‍♀️</span>
+              <span className="absolute bottom-[30%] right-[10%] text-lg">🚶</span>
+            </div>
+            {/* garden ground: flowers grow with the garden level, animals wander */}
+            <div className="absolute bottom-[12%] left-0 right-0 h-[9%] bg-gradient-to-b from-emerald-400/50 to-emerald-700/60" />
+            {placed.has('🌳') && <span className="absolute bottom-[18%] left-[6%] text-4xl">🌳</span>}
+            {Array.from({ length: garden }).map((_, i) => (
+              <motion.span
+                key={i}
+                className="absolute text-lg"
+                style={{ left: `${6 + i * 8.5}%`, bottom: `${13 + (i % 2) * 2}%` }}
+                animate={{ rotate: [-4, 4, -4] }}
+                transition={{ duration: 3 + (i % 3), repeat: Infinity }}
+              >
+                {flowerEmojis[i % flowerEmojis.length]}
+              </motion.span>
+            ))}
+            <motion.span className="absolute bottom-[15%] text-2xl" animate={{ x: [0, 26, 0] }} transition={{ duration: 7, repeat: Infinity }} style={{ left: '18%' }}>
+              🐶
+            </motion.span>
+            <motion.span className="absolute bottom-[16%] text-xl" animate={{ y: [0, -8, 0], x: [0, -18, 0] }} transition={{ duration: 5, repeat: Infinity }} style={{ right: '22%' }}>
+              🦋
+            </motion.span>
+            <motion.span className="absolute bottom-[20%] text-lg" animate={{ x: [0, 16, 0], y: [0, -5, 0] }} transition={{ duration: 6, repeat: Infinity }} style={{ left: '55%' }}>
+              🐝
+            </motion.span>
+            {/* play tent + fountain / pool */}
+            {placed.has('⛲') && (
+              <span className="absolute bottom-[14%] right-[6%] text-3xl">
+                ⛲
+                <motion.span className="block text-xs" animate={{ opacity: [0.4, 1, 0.4] }} transition={{ duration: 2, repeat: Infinity }}>💦</motion.span>
+              </span>
+            )}
+            {/* little pool that fills as the garden blooms */}
+            {garden >= 4 && (
+              <span className="absolute bottom-[12.5%] right-[16%] flex h-7 w-24 items-center justify-center overflow-hidden rounded-[50%] border border-sky-200/60 bg-gradient-to-b from-sky-300/80 to-sky-500/80 text-[11px] shadow-lg">
+                <motion.span animate={{ x: [-4, 4, -4] }} transition={{ duration: 3, repeat: Infinity }}>🌊💧🌊</motion.span>
+              </span>
+            )}
+            {garden >= 3 && <span className="absolute bottom-[15%] left-[24%] text-2xl">🛝</span>}
+            {garden >= 6 && <span className="absolute bottom-[16%] left-[58%] text-2xl">🐇</span>}
+            {placed.has('🧺') && <span className="absolute bottom-[14%] left-[34%] text-2xl">🧺</span>}
+            {placed.has('🏮') && <span className="absolute bottom-[20%] right-[30%] text-2xl">🏮</span>}
+            {placed.has('🪑') && <span className="absolute bottom-[15%] left-[46%] text-2xl">🪑</span>}
+            {placed.has('🎐') && <span className="absolute bottom-[22%] left-[26%] text-xl">🎐</span>}
+          </div>
+        ) : (
+          roomData && (
+            <div className="pointer-events-none absolute inset-0" aria-hidden="true">
+              {/* floor with a touch of perspective */}
+              <div className="absolute bottom-0 left-[-10%] right-[-10%] h-[34%] origin-bottom bg-gradient-to-b from-amber-900/40 to-amber-950/70" style={{ transform: 'perspective(500px) rotateX(38deg)' }} />
+              {roomData.items.map((item, i) => (
+                <motion.span
+                  key={item.label}
+                  className={`absolute text-4xl ${item.pos}`}
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: i * 0.08 }}
+                >
+                  {item.emoji}
+                </motion.span>
+              ))}
+              {[...roomPlaced(view)].map((emoji, i) => (
+                <motion.span
+                  key={emoji}
+                  className="absolute text-2xl"
+                  style={{ left: `${10 + i * 15}%`, top: `${12 + (i % 2) * 46}%` }}
+                  initial={{ scale: 0.5, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                >
+                  {emoji}
+                </motion.span>
+              ))}
+              <motion.span className="absolute right-[8%] top-[10%] text-2xl" animate={{ y: [0, -5, 0] }} transition={{ duration: 4, repeat: Infinity }}>
+                ✨
+              </motion.span>
+            </div>
+          )
+        )}
 
         <div className="relative z-10">
           <p className="font-hand text-3xl">our little world</p>
           <p className="text-sm text-white/70">
-            {currentWeather} · {season.label}
+            {view === 'exterior'
+              ? `${currentWeather} · ${season.label} · our home & garden`
+              : `${roomData?.label} · together inside`}
           </p>
         </div>
       </motion.div>
+
+      {view !== 'exterior' && roomData && (
+        <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-3">
+          <p className="mb-1.5 text-xs text-white/50">Decorate the {roomData.label.toLowerCase()} — your partner sees it instantly:</p>
+          <div className="flex flex-wrap gap-1.5">
+            {roomData.deco.map((item) => {
+              const emoji = item.split(' ')[0];
+              const active = roomPlaced(view).has(emoji);
+              return (
+                <button
+                  key={item}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => toggleRoomDeco(view, emoji)}
+                  className={`rounded-full px-2.5 py-1.5 text-xs transition ${active ? 'bg-white/20 text-white' : 'bg-white/5 text-white/60 hover:bg-white/10'}`}
+                >
+                  {item}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-4">

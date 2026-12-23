@@ -7,9 +7,9 @@ import type { InteractionAction, MusicQueueItem, MusicState } from '@luminova/ty
 import { Events } from '@/lib/events';
 import { getSocket } from '@/lib/socket';
 import {
-  SNAP_FILTERS,
   SNAP_FILTER_CATEGORIES,
   filterVideoStyle,
+  getAllSnapFilters,
   getSnapFilter,
   type SnapFilterCategory,
 } from '@/lib/snap-filters';
@@ -99,6 +99,7 @@ export function CallPanel({
   onMusicSync,
   onMusicAction,
   onMusicLyrics,
+  onSendRecording,
 }: {
   roomId: string | null;
   myId: string;
@@ -112,6 +113,8 @@ export function CallPanel({
   onMusicSync?: (playing: boolean, time: number, autoplay?: boolean) => void;
   onMusicAction?: (action: InteractionAction) => void;
   onMusicLyrics?: (lyrics: string) => void;
+  /** Send an in-call recording (mixed local + partner audio) into the room chat. */
+  onSendRecording?: (blob: Blob) => void;
 }) {
   const [status, setStatus] = useState<CallStatus>('idle');
   const [error, setError] = useState('');
@@ -127,6 +130,7 @@ export function CallPanel({
   const [filterCategory, setFilterCategory] = useState<SnapFilterCategory | 'all'>('all');
   const [musicDockOpen, setMusicDockOpen] = useState(false);
   const [musicDockMounted, setMusicDockMounted] = useState(false);
+  const [recordingCall, setRecordingCall] = useState(false);
 
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
@@ -137,6 +141,10 @@ export function CallPanel({
   const iceQueueRef = useRef<RTCIceCandidateInit[]>([]);
   const localVideoRef = useRef<HTMLVideoElement>(null);
   const remoteVideoRef = useRef<HTMLVideoElement>(null);
+  const callRecorderRef = useRef<MediaRecorder | null>(null);
+  const callChunksRef = useRef<Blob[]>([]);
+  const callAudioCtxRef = useRef<AudioContext | null>(null);
+  const callNodesRef = useRef<AudioNode[]>([]);
   const propsRef = useRef({ roomId, myId, partnerId });
   propsRef.current = { roomId, myId, partnerId };
   const callStateRef = useRef({ status, sharing });
@@ -155,6 +163,16 @@ export function CallPanel({
   }, []);
 
   const cleanup = useCallback(() => {
+    const recorder = callRecorderRef.current;
+    callRecorderRef.current = null;
+    if (recorder && recorder.state !== 'inactive') {
+      try {
+        recorder.stop();
+      } catch {
+        /* already stopped */
+      }
+    }
+    setRecordingCall(false);
     localStreamRef.current?.getTracks().forEach((track) => track.stop());
     screenStreamRef.current?.getTracks().forEach((track) => track.stop());
     pendingScreenRef.current?.getTracks().forEach((track) => track.stop());
@@ -198,11 +216,25 @@ export function CallPanel({
     return pc;
   }, [sendSignal]);
 
-  const startLocalMedia = useCallback(async (pc: RTCPeerConnection) => {
+  const startLocalMedia = useCallback(async (pc: RTCPeerConnection, mode: 'audio' | 'video' = 'video') => {
     if (!navigator.mediaDevices?.getUserMedia) {
       throw new DOMException('Media devices are unavailable in this browser.', 'NotFoundError');
     }
     let stream: MediaStream;
+    if (mode === 'audio') {
+      // Voice-only: the browser shows a microphone prompt only. This is the
+      // reliable path on phones where the camera is blocked/busy, and the
+      // native OS prompt appears because getUserMedia runs in this tap.
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+      localStreamRef.current = stream;
+      if (localVideoRef.current) localVideoRef.current.srcObject = stream;
+      stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+      setCamOff(true);
+      setError('');
+      return stream;
+    }
     try {
       stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } },
@@ -274,13 +306,15 @@ export function CallPanel({
     }
   }, []);
 
-  const callPartner = useCallback(async () => {
+  const callPartner = useCallback(async (mode: 'audio' | 'video' = 'video') => {
     const target = propsRef.current.partnerId;
     if (!target || !propsRef.current.roomId) return;
     setError('');
     try {
       const pc = ensurePeerConnection(target);
-      await startLocalMedia(pc);
+      // getUserMedia runs synchronously inside this tap, so Android shows its
+      // native permission prompt and granting it validates automatically.
+      await startLocalMedia(pc, mode);
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
       sendSignal(target, { type: 'offer', sdp: offer });
@@ -322,6 +356,94 @@ export function CallPanel({
     sendHangup(propsRef.current.partnerId);
     cleanup();
   }, [cleanup, sendHangup]);
+
+  /** Stop an in-call recording and hand the mixed audio to the room chat. */
+  const stopCallRecording = useCallback(() => {
+    const recorder = callRecorderRef.current;
+    callRecorderRef.current = null;
+    if (recorder && recorder.state !== 'inactive') {
+      try {
+        recorder.stop();
+      } catch {
+        /* already stopped */
+      }
+    }
+    setRecordingCall(false);
+  }, []);
+
+  /**
+   * Record the call (your mic + your partner's voice mixed together).
+   * The file lands in chat as a voice note so you both keep it.
+   */
+  const toggleCallRecord = useCallback(() => {
+    if (recordingCall) {
+      stopCallRecording();
+      return;
+    }
+    if (typeof MediaRecorder === 'undefined') {
+      setError('Recording is not supported in this browser.');
+      return;
+    }
+    const local = localStreamRef.current;
+    const remote = remoteStreamRef.current;
+    if (!local?.getAudioTracks().length && !remote?.getAudioTracks().length) {
+      setError('No microphone audio to record yet — unmute first, then record.');
+      return;
+    }
+    try {
+      const ctx = callAudioCtxRef.current ?? new AudioContext();
+      callAudioCtxRef.current = ctx;
+      void ctx.resume().catch(() => undefined);
+      const dest = ctx.createMediaStreamDestination();
+      const nodes: AudioNode[] = [];
+      const addStream = (stream: MediaStream | null) => {
+        if (!stream || stream.getAudioTracks().length === 0) return;
+        const source = ctx.createMediaStreamSource(stream);
+        source.connect(dest);
+        nodes.push(source);
+      };
+      addStream(local);
+      addStream(remote);
+      callNodesRef.current = nodes;
+      const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find((type) =>
+        MediaRecorder.isTypeSupported(type),
+      );
+      const recorder = new MediaRecorder(dest.stream, mime ? { mimeType: mime } : undefined);
+      callRecorderRef.current = recorder;
+      callChunksRef.current = [];
+      recorder.ondataavailable = (event) => {
+        if (event.data.size) callChunksRef.current.push(event.data);
+      };
+      recorder.onstop = () => {
+        callNodesRef.current.forEach((node) => {
+          try {
+            node.disconnect();
+          } catch {
+            /* already gone */
+          }
+        });
+        callNodesRef.current = [];
+        const blob = new Blob(callChunksRef.current, { type: recorder.mimeType || 'audio/webm' });
+        callChunksRef.current = [];
+        if (blob.size === 0) return;
+        if (onSendRecording) {
+          onSendRecording(blob);
+          setError('🎙️ Call recording saved to your chat 💌');
+        } else {
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = `luminova-call-${Date.now()}.webm`;
+          link.click();
+          window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+        }
+      };
+      recorder.start(500);
+      setRecordingCall(true);
+    } catch {
+      setError('Could not start call recording. Check microphone access and try again.');
+    }
+  }, [onSendRecording, recordingCall, stopCallRecording]);
 
   const toggleMute = useCallback(() => {
     const stream = localStreamRef.current;
@@ -448,9 +570,11 @@ export function CallPanel({
     }
   }, [status, expanded, showFilters, sharing, partnerSharing]);
 
-  const visibleFilters = SNAP_FILTERS.filter(
-    (filter) => filterCategory === 'all' || filter.category === filterCategory,
-  );
+  // Custom filters first, then the catalogue; cap the tray so 1,100+ looks
+  // stay a smooth horizontal scroll instead of thousands of buttons.
+  const visibleFilters = getAllSnapFilters()
+    .filter((filter) => filterCategory === 'all' || filter.category === filterCategory)
+    .slice(0, 60);
   const overlaysVisible = !sharing && !partnerSharing;
 
   // "Watch together" shortcuts from the movie player: start/join the call and
@@ -533,15 +657,26 @@ export function CallPanel({
           📞 Answer {partnerName ?? 'partner'}
         </motion.button>
       ) : (
-        <button
-          type="button"
-          onClick={() => void callPartner()}
-          disabled={!partnerId || !roomId || inCall}
-          className="btn-ghost text-sm disabled:cursor-not-allowed disabled:opacity-40"
-          title={partnerId ? (partnerOnline ? 'Call your partner' : 'Partner is offline — they will see it when they join') : 'Your partner needs to join first'}
-        >
-          📞 Call{partnerName ? ` ${partnerName}` : ''}
-        </button>
+        <span className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => void callPartner('audio')}
+            disabled={!partnerId || !roomId || inCall}
+            className="btn-ghost text-sm disabled:cursor-not-allowed disabled:opacity-40"
+            title={partnerId ? 'Voice call — your phone will ask for microphone access' : 'Your partner needs to join first'}
+          >
+            📞 Voice
+          </button>
+          <button
+            type="button"
+            onClick={() => void callPartner('video')}
+            disabled={!partnerId || !roomId || inCall}
+            className="btn-ghost text-sm disabled:cursor-not-allowed disabled:opacity-40"
+            title={partnerId ? 'Video call — your phone will ask for camera and microphone' : 'Your partner needs to join first'}
+          >
+            🎥 Video
+          </button>
+        </span>
       )}
 
       {inCall && (
@@ -739,6 +874,18 @@ export function CallPanel({
                 </button>
                 <button type="button" onClick={() => setShowFilters((v) => !v)} aria-pressed={showFilters} className={`flex h-10 items-center gap-1.5 rounded-full px-3 text-sm font-medium transition ${showFilters ? 'bg-gradient-to-r from-[#FF4D67] to-[#FF5CF0] text-white' : 'bg-white/10 hover:bg-white/20'}`} title="Cute couple filters for the call — pick one for yourself or your partner">
                   ✨ {showFilters ? 'Hide filters' : 'Filters'}
+                </button>
+                <button
+                  type="button"
+                  onClick={toggleCallRecord}
+                  aria-pressed={recordingCall}
+                  className={`flex h-10 items-center gap-1.5 rounded-full px-3 text-sm font-medium transition ${recordingCall ? 'bg-[#FF4D67] text-white' : 'bg-white/10 hover:bg-white/20'}`}
+                  title={recordingCall ? 'Stop recording — the audio is saved to your chat' : 'Record this call (both voices) and save it to chat'}
+                >
+                  <motion.span animate={recordingCall ? { scale: [1, 1.35, 1] } : undefined} transition={{ duration: 1.1, repeat: Infinity }} aria-hidden="true">
+                    {recordingCall ? '⏹' : '⏺'}
+                  </motion.span>
+                  {recordingCall ? 'Stop' : 'Record'}
                 </button>
                 {callMusicAvailable && (
                   <button
