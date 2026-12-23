@@ -15,6 +15,12 @@ export const metadata: Metadata = {
     statusBarStyle: 'black-translucent',
   },
   formatDetection: { telephone: false },
+  // Google Search Console proof-of-ownership for the OAuth consent screen.
+  // Set GOOGLE_SITE_VERIFICATION on the host (Render) to the token Search
+  // Console shows for the "HTML tag" method, then redeploy and press Verify.
+  verification: {
+    google: process.env.GOOGLE_SITE_VERIFICATION,
+  },
 };
 
 export const viewport: Viewport = {

@@ -118,6 +118,25 @@ values into the Render dashboard (or your host's secret store) rather than commi
   sync. During a call, `CallPanel` offers a compact "In-call music" dock so both people hear the same song
   while call filters remain available and usable.
 
+### Google sign-in / account linking (OAuth consent screen)
+- In Google Cloud Console → APIs & Services → OAuth consent screen:
+  - **App home page**: `https://luminova-love.onrender.com` (the site root - do **not** use the callback URL).
+  - **Privacy policy**: `https://luminova-love.onrender.com/privacy`
+  - **Terms of service**: `https://luminova-love.onrender.com/terms`
+  - **Authorized domain**: `onrender.com`
+  - **Authorized redirect URI** (Credentials → your OAuth client → Web application):
+    `https://luminova-love.onrender.com/api/link/google/callback`
+- Google must also be able to confirm the home page belongs to you ("website ... is not registered to you"):
+  1. Add a **URL-prefix** property for `https://luminova-love.onrender.com/` in [Search Console](https://search.google.com/search-console).
+  2. Choose the **HTML tag** verification method and copy the token.
+  3. Set `GOOGLE_SITE_VERIFICATION=<token>` in Render → Environment. The root layout renders
+     `<meta name="google-site-verification" content="...">` when it is set.
+  4. Redeploy, open the property and press **Verify** in Search Console.
+  5. Google asks you to wait 24 hours before retrying the OAuth consent-screen verification.
+- "Connect Google" also needs `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `OAUTH_SECRET` in the Render environment.
+- Direct visits to `/api/link/google/callback` return a friendly 200 page (not a redirect), so the URL is never
+  reported as "unresponsive"; use the site root as the home page URL anyway.
+
 ## Notes
 - **Chat encryption is end-to-end.** The AES-GCM room key is created in the browser and travels only in the
   invite link fragment (`/room/CODE?token=...\#k=...`). Servers store ciphertext (`e2ee1.…`) and cannot read it.
