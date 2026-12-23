@@ -61,6 +61,7 @@ import { CharacterStage } from './CharacterStage';
 import { CharacterStudio } from './CharacterStudio';
 import { keywordEmote } from '@/lib/chat-mood';
 import { ChatPanel, type SendableKind } from './ChatPanel';
+import type { SavedPlaylist } from './MusicPanel';
 import { PushSetup } from './PushSetup';
 import { PermissionsPanel } from './PermissionsPanel';
 import { TimelinePanel } from './TimelinePanel';
@@ -127,6 +128,10 @@ const StudioPanel = dynamic(() => import('./StudioPanel').then((mod) => mod.Stud
   ssr: false,
   loading: panelLoading,
 });
+const DatesPanel = dynamic(() => import('./DatesPanel').then((mod) => mod.DatesPanel), {
+  ssr: false,
+  loading: panelLoading,
+});
 
 const TONIGHT_PROMPTS = [
   'What is one tiny thing I did today that made you smile?',
@@ -166,6 +171,7 @@ const ACTIVITY_META: Record<ActivityType, { emoji: string; label: string; sub: s
   waves: { emoji: '🌊', label: 'Waves', sub: '70 little rituals for two', tint: '#22D3EE' },
   browse: { emoji: '🧭', label: 'Browse together', sub: 'Videos, songs, movies, news & the web — all playable in sync', tint: '#FBBF24' },
   studio: { emoji: '🎚️', label: 'Music studio', sub: 'Record over a beat, mix it, keep your song', tint: '#34D399' },
+  dates: { emoji: '💘', label: 'Dates & surprises', sub: 'Plan virtual & real dates, secrets and everything in between', tint: '#FF4D67' },
 };
 
 interface SocketResponse<T = unknown> {
@@ -1017,6 +1023,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
       queueIndex?: number;
       playing?: boolean;
       autoplay?: boolean;
+      repeat?: MusicState['repeat'];
       fromIndex?: number;
       fromUrl?: string;
       time?: number;
@@ -1032,7 +1039,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
     emitAction('MUSIC_PLAY');
   }, [emitAction]);
 
-  const syncMusic = useCallback((playing: boolean, time: number, autoplay?: boolean, url?: string) => {
+  const syncMusic = useCallback((playing: boolean, time: number, autoplay?: boolean, url?: string, repeat?: MusicState['repeat']) => {
     if (!roomIdRef.current) return;
     getSocket().emit(Events.MUSIC_SYNC, {
       roomId: roomIdRef.current,
@@ -1040,6 +1047,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
       time,
       ...(url ? { url } : {}),
       ...(autoplay === undefined ? {} : { autoplay }),
+      ...(repeat === undefined ? {} : { repeat }),
     });
   }, []);
 
@@ -1164,6 +1172,23 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
       patch,
     });
   }, []);
+
+  // Saved music playlists live in wave 71 state (shared, like date plans).
+  const savedPlaylists = useMemo<SavedPlaylist[]>(() => {
+    const raw = state.waves.find((wave) => wave.waveId === 71)?.state?.playlists;
+    if (!Array.isArray(raw)) return [];
+    return raw.filter(
+      (entry): entry is SavedPlaylist =>
+        Boolean(entry) &&
+        typeof entry === 'object' &&
+        typeof (entry as SavedPlaylist).id === 'string' &&
+        Array.isArray((entry as SavedPlaylist).items),
+    );
+  }, [state.waves]);
+  const savePlaylists = useCallback(
+    (list: SavedPlaylist[]) => updateWave(71, { playlists: list }),
+    [updateWave],
+  );
 
   const checkout = useCallback(async (priceId: string) => {
     if (!session || !state.room) {
@@ -1290,6 +1315,8 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
                   onSync={syncMusic}
                   onAction={emitAction}
                   onLyrics={saveLyrics}
+                  savedPlaylists={savedPlaylists}
+                  onSavedPlaylistsChange={savePlaylists}
                   />
                 </div>
               ) : activity === 'drawing' ? (
@@ -1427,6 +1454,15 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
                 />
               ) : activity === 'studio' ? (
                 <StudioPanel onSendAudio={sendAudioBlob} />
+              ) : activity === 'dates' ? (
+                <DatesPanel
+                  wave={state.waves.find((wave) => wave.waveId === 71) ?? null}
+                  userId={session.id}
+                  partnerId={partner?.id ?? null}
+                  partnerName={partner?.name ?? null}
+                  onUpdate={(patch) => updateWave(71, patch)}
+                  onAction={emitAction}
+                />
               ) : (
                 <div className="flex min-h-[400px] flex-col items-center justify-center gap-4 text-center">
                   <span className="text-6xl">💬</span>
@@ -1573,6 +1609,8 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
             onMusicAction={emitAction}
             onMusicLyrics={saveLyrics}
             onSendRecording={(blob) => void sendAudioBlob(blob, `call-recording-${Date.now()}.webm`)}
+            savedPlaylists={savedPlaylists}
+            onSavedPlaylistsChange={savePlaylists}
           />
           <PushSetup userId={session.id} />
           <PermissionsPanel />

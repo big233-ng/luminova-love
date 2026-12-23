@@ -12,7 +12,8 @@ export type ActivityType =
   | 'snap'
   | 'waves'
   | 'browse'
-  | 'studio';
+  | 'studio'
+  | 'dates';
 
 export type Mood =
   | 'happy' | 'sad' | 'stressed' | 'excited'
@@ -338,6 +339,9 @@ export interface MusicQueueItem {
   kind?: MusicState['kind'];
 }
 
+/** Whether the shared music queue repeats after the last track. */
+export type MusicRepeatMode = 'off' | 'all' | 'one';
+
 export interface MusicState {
   roomId: string;
   url: string;
@@ -352,6 +356,8 @@ export interface MusicState {
   queueIndex?: number;
   /** Whether the queue advances when a track ends. */
   autoplay?: boolean;
+  /** Repeat behaviour at track/queue end (shared, like autoplay). */
+  repeat?: MusicRepeatMode;
   /** Lyrics the couple is writing together (shared, not persisted to the DB). */
   lyrics?: string;
 }

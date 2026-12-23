@@ -11,6 +11,7 @@ const activities: { id: ActivityType; emoji: string; label: string; tint: string
   { id: 'games', emoji: '🎮', label: 'Games', tint: '#8A2BE2' },
   { id: 'music', emoji: '🎵', label: 'Music', tint: '#34D399' },
   { id: 'studio', emoji: '🎚️', label: 'Studio', tint: '#34D399' },
+  { id: 'dates', emoji: '💘', label: 'Dates', tint: '#FF4D67' },
   { id: 'browse', emoji: '🧭', label: 'Browse', tint: '#FBBF24' },
   { id: 'drawing', emoji: '🎨', label: 'Draw', tint: '#4DA6FF' },
   { id: 'snap', emoji: '📸', label: 'Snap', tint: '#FF5CF0' },

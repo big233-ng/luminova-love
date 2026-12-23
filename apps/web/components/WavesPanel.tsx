@@ -17,6 +17,7 @@ import { SleepModePanel } from './SleepModePanel';
 import { JournalPanel } from './JournalPanel';
 import { RitualsPanel } from './RitualsPanel';
 import { CalendarPanel } from './CalendarPanel';
+import { DatesPanel } from './DatesPanel';
 import { OutfitsPanel } from './OutfitsPanel';
 import { PhotoAlbumPanel } from './PhotoAlbumPanel';
 import { StickersPanel } from './StickersPanel';
@@ -479,6 +480,16 @@ export function WavesPanel({
                 <CalendarPanel
                   wave={state}
                   userId={userId}
+                  onUpdate={(patch) => update(wave.id, patch)}
+                  onAction={onAction}
+                />
+              )}
+
+              {wave.id === 71 && (
+                <DatesPanel
+                  wave={state}
+                  userId={userId}
+                  partnerId={partnerId}
                   onUpdate={(patch) => update(wave.id, patch)}
                   onAction={onAction}
                 />

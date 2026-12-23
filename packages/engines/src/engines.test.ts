@@ -94,11 +94,12 @@ test('InteractionTracker classifies observable input without inferring emotion',
   assert.equal(tracker.classify({ kind: 'scroll' }), 'SCROLL');
 });
 
-test('the Couple OS exposes all 70 waves with unique IDs', () => {
-  assert.equal(WAVE_CATALOG.length, 70);
-  assert.equal(new Set(WAVE_CATALOG.map((wave) => wave.id)).size, 70);
+test('the Couple OS exposes all 71 waves with unique IDs', () => {
+  assert.equal(WAVE_CATALOG.length, 71);
+  assert.equal(new Set(WAVE_CATALOG.map((wave) => wave.id)).size, 71);
   assert.equal(WAVE_CATALOG[0].id, 1);
   assert.equal(WAVE_CATALOG[69].id, 70);
+  assert.equal(WAVE_CATALOG[70].id, 71);
 });
 
 test('chess engine: opening moves, fool mate is checkmate', () => {

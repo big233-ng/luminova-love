@@ -25,6 +25,7 @@ import type {
   MovieQueueItem,
   MovieSyncState,
   MusicQueueItem,
+  MusicRepeatMode,
   MusicState,
   Room,
   StylePackId,
@@ -436,13 +437,18 @@ function validateNumber(value: unknown, min: number, max: number, defaultValue: 
 function validateActivity(value: unknown): ActivityType {
   const activities: ActivityType[] = [
     'movie', 'anime', 'games', 'chat', 'world', 'characters', 'music', 'drawing', 'snap', 'waves',
+    'browse', 'studio', 'dates',
   ];
   return activities.includes(value as ActivityType) ? value as ActivityType : 'movie';
 }
 
+function validateRepeat(value: unknown, fallback: MusicRepeatMode = 'off'): MusicRepeatMode {
+  return value === 'all' || value === 'one' || value === 'off' ? value : fallback;
+}
+
 function validateWaveId(value: unknown): WaveId | null {
   const id = Number(value);
-  return Number.isInteger(id) && id >= 1 && id <= 70 ? id as WaveId : null;
+  return Number.isInteger(id) && id >= 1 && id <= 71 ? id as WaveId : null;
 }
 
 function validateWavePatch(value: unknown): Record<string, unknown> | null {
@@ -2005,6 +2011,7 @@ io.on('connection', (socket) => {
         queue?: unknown;
         queueIndex?: unknown;
         autoplay?: unknown;
+        repeat?: unknown;
         fromIndex?: unknown;
         fromUrl?: string;
       },
@@ -2045,6 +2052,7 @@ io.on('connection', (socket) => {
           }
           const playing = payload?.playing === undefined ? false : validateBoolean(payload.playing);
           const autoplay = payload?.autoplay === undefined ? true : validateBoolean(payload.autoplay);
+          const repeat = validateRepeat(payload?.repeat, previous?.repeat ?? 'off');
           const saved = await db.setMusic(room.id, {
             roomId: room.id,
             url: parsed.url,
@@ -2061,6 +2069,7 @@ io.on('connection', (socket) => {
             queue,
             queueIndex,
             autoplay,
+            repeat,
           };
           rememberMusic(room.id, state);
           ack?.({ ok: true, state });
@@ -2076,7 +2085,7 @@ io.on('connection', (socket) => {
   socket.on(
     Events.MUSIC_SYNC,
     async (
-      payload: { roomId?: string; playing?: boolean; time?: unknown; autoplay?: unknown; url?: string },
+      payload: { roomId?: string; playing?: boolean; time?: unknown; autoplay?: unknown; repeat?: unknown; url?: string },
       ack,
     ) => {
       try {
@@ -2105,6 +2114,7 @@ io.on('connection', (socket) => {
             playing: validateBoolean(payload?.playing),
             time: sanitizeTime(payload?.time),
             ...(payload?.autoplay === undefined ? {} : { autoplay: validateBoolean(payload.autoplay) }),
+            ...(payload?.repeat === undefined ? {} : { repeat: validateRepeat(payload.repeat, current.repeat ?? 'off') }),
             updatedAt: Date.now(),
             updatedBy: user.id,
           };

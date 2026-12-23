@@ -188,7 +188,11 @@ function YouTubePlayerView({
 
     return () => {
       disposed = true;
-      player?.destroy();
+      try {
+        player?.destroy();
+      } catch {
+        /* player already torn down by a track switch */
+      }
     };
   }, [videoId, playlistId]);
 
@@ -371,12 +375,21 @@ async function searchDeezer(query: string, source: 'preview' | 'full' = 'preview
   };
 }
 
+export interface SavedPlaylist {
+  id: string;
+  name: string;
+  items: MusicQueueItem[];
+  createdAt: number;
+}
+
 export function MusicPanel({
   state,
   onLoad,
   onSync,
   onAction,
   onLyrics,
+  savedPlaylists = [],
+  onSavedPlaylistsChange,
   compact = false,
 }: {
   state: MusicState | null;
@@ -390,15 +403,19 @@ export function MusicPanel({
       queueIndex?: number;
       playing?: boolean;
       autoplay?: boolean;
+      repeat?: MusicState['repeat'];
       fromIndex?: number;
       fromUrl?: string;
       time?: number;
     },
   ) => void;
-  onSync: (playing: boolean, time: number, autoplay?: boolean, url?: string) => void;
+  onSync: (playing: boolean, time: number, autoplay?: boolean, url?: string, repeat?: MusicState['repeat']) => void;
   onAction: (action: InteractionAction) => void;
   /** Writes the shared lyrics pad (both partners see the same text). */
   onLyrics?: (lyrics: string) => void;
+  /** Saved playlists shared with your partner (stored in the room, wave 71). */
+  savedPlaylists?: SavedPlaylist[];
+  onSavedPlaylistsChange?: (list: SavedPlaylist[]) => void;
 }) {
   const [url, setUrl] = useState('');
   const [error, setError] = useState('');
@@ -413,6 +430,8 @@ export function MusicPanel({
   const [shelfNote, setShelfNote] = useState('');
   const [musicSearch, setMusicSearch] = useState('');
   const [selectedTrack, setSelectedTrack] = useState<{ id: string; title: string } | null>(null);
+  const [savingPlaylist, setSavingPlaylist] = useState(false);
+  const [playlistName, setPlaylistName] = useState('');
   const [resolving, setResolving] = useState(false);
   const [lyrics, setLyrics] = useState('');
   const lyricsEditingRef = useRef(false);
@@ -435,6 +454,13 @@ export function MusicPanel({
   const queue = state?.queue ?? [];
   const queueIndex = typeof state?.queueIndex === 'number' ? state.queueIndex : -1;
   const autoplay = state?.autoplay !== false;
+  const repeat = state?.repeat ?? 'off';
+  const repeatMeta =
+    repeat === 'all'
+      ? { icon: '🔁', label: 'Repeat all' }
+      : repeat === 'one'
+        ? { icon: '🔂', label: 'Repeat one' }
+        : { icon: '🔁', label: 'Repeat off' };
 
   useEffect(() => {
     currentStateRef.current = state;
@@ -442,9 +468,14 @@ export function MusicPanel({
 
   // Every sync is tagged with the track it was measured on; the server ignores
   // a late heartbeat from the previous song after the queue advanced.
-  const sync = useCallback((playing: boolean, time: number, autoplay?: boolean) => {
-    onSync(playing, time, autoplay, currentStateRef.current?.url);
+  const sync = useCallback((playing: boolean, time: number, autoplay?: boolean, repeat?: MusicState['repeat']) => {
+    onSync(playing, time, autoplay, currentStateRef.current?.url, repeat);
   }, [onSync]);
+
+  const cycleRepeat = useCallback(() => {
+    const next = repeat === 'off' ? 'all' : repeat === 'all' ? 'one' : 'off';
+    sync(playing, localTime, autoplay, next);
+  }, [autoplay, localTime, playing, repeat, sync]);
 
   // Shared lyrics pad: the room's text only replaces the textarea while the
   // user is not typing in it (editing is tracked with focus/blur).
@@ -544,11 +575,17 @@ export function MusicPanel({
         queueIndex: index,
         playing: true,
         autoplay: options.autoplay !== false,
+        repeat: currentStateRef.current?.repeat ?? 'off',
         ...(options.fromIndex !== undefined ? { fromIndex: options.fromIndex } : {}),
         ...(options.fromUrl ? { fromUrl: options.fromUrl } : {}),
       });
       if (youtubeId) setShelfNote('Playing the full song on YouTube together.');
       onAction('MUSIC_PLAY');
+    } catch {
+      // A failed switch must degrade to a message, never to the error page.
+      if (token === resolveTokenRef.current) {
+        setError('Could not switch to that song. Try again, or pick another title.');
+      }
     } finally {
       if (token === resolveTokenRef.current) setResolving(false);
     }
@@ -565,16 +602,103 @@ export function MusicPanel({
     void launchAt(list, index, { autoplay: true });
   }, [launchAt, shelfTracks]);
 
+  // ------------------------------------------------------------- playlists --
+  const saveQueueAsPlaylist = useCallback(() => {
+    if (!onSavedPlaylistsChange || !queue.length) return;
+    const name = playlistName.trim() || '💖 Our playlist';
+    const list = [
+      ...savedPlaylists,
+      {
+        id: `pl-${Date.now().toString(36)}`,
+        name: name.slice(0, 40),
+        items: queue.slice(0, 100),
+        createdAt: Date.now(),
+      },
+    ].slice(-20);
+    onSavedPlaylistsChange(list);
+    setSavingPlaylist(false);
+    setPlaylistName('');
+    setShelfNote(`Saved "${name}" with ${queue.length} songs 💾 — your partner can play it too.`);
+    onAction('MUSIC_PLAY');
+  }, [onAction, onSavedPlaylistsChange, playlistName, queue, savedPlaylists]);
+
+  const addTrackToPlaylist = useCallback(
+    (track: DeezerTrack) => {
+      if (!onSavedPlaylistsChange) return;
+      const item = queueItemFromTrack(track);
+      const existing = savedPlaylists;
+      const target = existing[existing.length - 1];
+      const next = target
+        ? existing.map((playlist, playlistIndex) =>
+            playlistIndex === existing.length - 1
+              ? { ...playlist, items: [...playlist.items, item].slice(0, 100) }
+              : playlist,
+          )
+        : [{ id: `pl-${Date.now().toString(36)}`, name: '💖 Our playlist', items: [item], createdAt: Date.now() }];
+      onSavedPlaylistsChange(next);
+      setShelfNote(`Added "${track.title}" to "${target?.name ?? '💖 Our playlist'}" ➕`);
+      onAction('TAP');
+    },
+    [onAction, onSavedPlaylistsChange, savedPlaylists],
+  );
+
+  const playSavedPlaylist = useCallback(
+    (playlist: SavedPlaylist) => {
+      if (playlist.items.length) void launchAt(playlist.items, 0, { autoplay: true });
+    },
+    [launchAt],
+  );
+
+  const deleteSavedPlaylist = useCallback(
+    (id: string) => {
+      onSavedPlaylistsChange?.(savedPlaylists.filter((playlist) => playlist.id !== id));
+    },
+    [onSavedPlaylistsChange, savedPlaylists],
+  );
+
   const playQueueIndex = useCallback((nextIndex: number) => {
     const current = currentStateRef.current;
     const list = current?.queue ?? [];
-    if (!current || nextIndex < 0 || nextIndex >= list.length) return;
+    if (!current || !list.length) return;
+    // Repeat-all wraps past the end back to the first song.
+    const wrapped = nextIndex >= list.length && current.repeat === 'all' ? 0 : nextIndex;
+    if (wrapped < 0 || wrapped >= list.length) return;
     const index = typeof current.queueIndex === 'number' ? current.queueIndex : -1;
-    void launchAt(list, nextIndex, {
+    void launchAt(list, wrapped, {
       ...(index >= 0 ? { fromIndex: index, fromUrl: current.url } : {}),
       autoplay: current.autoplay !== false,
     });
   }, [launchAt]);
+
+  /** Restart the current track from zero (repeat-one), syncing both players. */
+  const restartTrack = useCallback(() => {
+    const current = currentStateRef.current;
+    if (!current) return;
+    setLocalTime(0);
+    setPlaying(true);
+    if (current.kind === 'audio' && audioRef.current) {
+      try {
+        audioRef.current.currentTime = 0;
+      } catch {
+        /* metadata not ready */
+      }
+      void audioRef.current.play().catch(() => undefined);
+    } else if (current.kind === 'youtube') {
+      const player = youtubePlayerRef.current;
+      if (player) {
+        ytCall(player, () => player.seekTo(0, true));
+        ytCall(player, () => player.playVideo());
+      }
+    } else if (current.kind === 'soundcloud') {
+      try {
+        soundcloudWidgetRef.current?.seekTo(0);
+        soundcloudWidgetRef.current?.play();
+      } catch {
+        /* widget reloading */
+      }
+    }
+    sync(true, 0);
+  }, [sync]);
 
   // Called by whichever client hits the end of a track. Both may fire at the
   // same moment; the server accepts only the first load for `fromIndex` and
@@ -587,8 +711,26 @@ export function MusicPanel({
     const last = lastAdvanceRef.current;
     if (last.url === current.url && Date.now() - last.at < 4000) return;
     lastAdvanceRef.current = { url: current.url, at: Date.now() };
+    const mode = current.repeat ?? 'off';
+    if (mode === 'one') {
+      restartTrack();
+      return;
+    }
     const list = current.queue ?? [];
     const index = typeof current.queueIndex === 'number' ? current.queueIndex : -1;
+    if (mode === 'all') {
+      if (!list.length) {
+        restartTrack();
+        return;
+      }
+      const nextIndex = index + 1 < list.length ? index + 1 : 0;
+      void launchAt(list, nextIndex, {
+        fromIndex: index,
+        fromUrl: current.url,
+        autoplay: true,
+      });
+      return;
+    }
     if (current.autoplay === false || index < 0 || index + 1 >= list.length) {
       sync(false, 0);
       return;
@@ -598,7 +740,7 @@ export function MusicPanel({
       fromUrl: current.url,
       autoplay: true,
     });
-  }, [launchAt, sync]);
+  }, [launchAt, restartTrack, sync]);
   advanceRef.current = advanceQueue;
 
   const drawVisualizer = useCallback(() => {
@@ -826,13 +968,19 @@ export function MusicPanel({
       } else if (current.kind === 'soundcloud') {
         const widget = soundcloudWidgetRef.current;
         if (!widget) return;
-        widget.getPosition((milliseconds) => {
-          if (!Number.isFinite(milliseconds)) return;
-          const seconds = milliseconds / 1000;
-          setLocalTime(seconds);
-          sync(true, seconds);
-        });
-        widget.getDuration((milliseconds) => setDuration(milliseconds / 1000));
+        // A widget whose iframe is reloading (track switch) throws here; a
+        // heartbeat must never take the page down with it.
+        try {
+          widget.getPosition((milliseconds) => {
+            if (!Number.isFinite(milliseconds)) return;
+            const seconds = milliseconds / 1000;
+            setLocalTime(seconds);
+            sync(true, seconds);
+          });
+          widget.getDuration((milliseconds) => setDuration(milliseconds / 1000));
+        } catch {
+          /* widget mid-switch; the fresh widget resumes heartbeats */
+        }
       }
     }, 2000);
     return () => window.clearInterval(timer);
@@ -991,6 +1139,9 @@ export function MusicPanel({
                 <button onClick={toggle} aria-label={playing ? 'Pause music' : 'Play music'} className="text-xl" title={playing ? 'Pause for both' : 'Play for both'}>
                   {playing ? '⏸' : '▶️'}
                 </button>
+                {queueIndex > 0 && (
+                  <button onClick={() => playQueueIndex(queueIndex - 1)} aria-label="Previous song" title="Previous song in queue">⏮</button>
+                )}
                 <button onClick={() => seek(-10)} aria-label="Back 10 seconds" title="Back 10 seconds">⏪</button>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[11px] font-semibold leading-tight">{nowTitle}</p>
@@ -1004,8 +1155,8 @@ export function MusicPanel({
                 </div>
                 <span className="shrink-0 font-mono text-[10px] text-white/55">{formatTime(localTime)}/{formatTime(duration)}</span>
                 <button onClick={() => seek(10)} aria-label="Forward 10 seconds" title="Forward 10 seconds">⏩</button>
-                {queue.length > 0 && queueIndex >= 0 && queueIndex < queue.length - 1 && (
-                  <button onClick={() => playQueueIndex(queueIndex + 1)} aria-label="Next song" title="Next song in queue">⏭</button>
+                {(queueIndex < queue.length - 1 || repeat === 'all') && queueIndex >= 0 && (
+                  <button onClick={() => playQueueIndex(queueIndex + 1)} aria-label="Next song" title={repeat === 'all' ? 'Next song (wraps to the first with repeat all)' : 'Next song in queue'}>⏭</button>
                 )}
               </>
             ) : (
@@ -1031,6 +1182,21 @@ export function MusicPanel({
               }`}
             >
               Autoplay {autoplay ? 'on' : 'off'}
+            </button>
+            <button
+              type="button"
+              onClick={cycleRepeat}
+              aria-pressed={repeat !== 'off'}
+              title="Repeat mode (shared): off → repeat all → repeat this song"
+              className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold transition ${
+                repeat === 'one'
+                  ? 'border-fuchsia-300/50 bg-fuchsia-400/15 text-fuchsia-100'
+                  : repeat === 'all'
+                    ? 'border-emerald-300/40 bg-emerald-400/15 text-emerald-100'
+                    : 'border-white/15 bg-white/5 text-white/50 hover:text-white/80'
+              }`}
+            >
+              {repeatMeta.icon} {repeatMeta.label}
             </button>
             {queue.slice(queueIndex + 1, queueIndex + 4).map((item, offset) => (
               <button
@@ -1226,14 +1392,17 @@ export function MusicPanel({
             <button onClick={toggle} aria-label={playing ? 'Pause music' : 'Play music'} className="text-2xl">
               {playing ? '⏸' : '▶️'}
             </button>
+            {queueIndex > 0 && (
+              <button onClick={() => playQueueIndex(queueIndex - 1)} aria-label="Previous song" title="Previous song in queue">⏮</button>
+            )}
             <button onClick={() => seek(-10)} aria-label="Back 10 seconds">⏪</button>
             <span className="font-mono text-xs">{formatTime(localTime)} / {formatTime(duration)}</span>
             <div className="h-1 flex-1 rounded-full bg-white/20" aria-label="Playback position">
               <div className="h-full rounded-full bg-gradient-to-r from-love to-rose" style={{ width: `${duration > 0 ? Math.min(100, localTime / duration * 100) : 0}%` }} />
             </div>
             <button onClick={() => seek(10)} aria-label="Forward 10 seconds">⏩</button>
-            {queue.length > 0 && queueIndex >= 0 && queueIndex < queue.length - 1 && (
-              <button onClick={() => playQueueIndex(queueIndex + 1)} aria-label="Next song" title="Next song in queue">⏭</button>
+            {(queueIndex < queue.length - 1 || repeat === 'all') && queueIndex >= 0 && (
+              <button onClick={() => playQueueIndex(queueIndex + 1)} aria-label="Next song" title={repeat === 'all' ? 'Next song (wraps to the first with repeat all)' : 'Next song in queue'}>⏭</button>
             )}
           </div>
         )}
@@ -1295,6 +1464,7 @@ export function MusicPanel({
               <span className="font-normal text-white/45"> · {queue[queueIndex]?.artist}</span>
             </span>
             {queueIndex >= 0 && (
+              <>
               <button
                 type="button"
                 onClick={() => sync(playing, localTime, !autoplay)}
@@ -1308,6 +1478,64 @@ export function MusicPanel({
               >
                 Autoplay {autoplay ? 'on' : 'off'}
               </button>
+              <button
+                type="button"
+                onClick={cycleRepeat}
+                aria-pressed={repeat !== 'off'}
+                title="Repeat mode (shared): off → repeat all → repeat this song"
+                className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold transition ${
+                  repeat === 'one'
+                    ? 'border-fuchsia-300/50 bg-fuchsia-400/15 text-fuchsia-100'
+                    : repeat === 'all'
+                      ? 'border-emerald-300/40 bg-emerald-400/15 text-emerald-100'
+                      : 'border-white/15 bg-white/5 text-white/50 hover:text-white/80'
+                }`}
+              >
+                {repeatMeta.icon} {repeatMeta.label}
+              </button>
+              {onSavedPlaylistsChange &&
+                (savingPlaylist ? (
+                  <span className="inline-flex items-center gap-1">
+                    <input
+                      className="input h-7 w-36 px-2 py-0.5 text-[11px]"
+                      value={playlistName}
+                      onChange={(event) => setPlaylistName(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') saveQueueAsPlaylist();
+                        if (event.key === 'Escape') setSavingPlaylist(false);
+                      }}
+                      placeholder="Playlist name…"
+                      maxLength={40}
+                      aria-label="Playlist name"
+                      autoFocus
+                    />
+                    <button
+                      type="button"
+                      className="rounded-full bg-emerald-400/20 px-2 py-0.5 text-[10px] font-bold text-emerald-100 transition hover:bg-emerald-400/30"
+                      onClick={saveQueueAsPlaylist}
+                    >
+                      Save 💾
+                    </button>
+                    <button
+                      type="button"
+                      className="rounded-full border border-white/15 bg-white/5 px-2 py-0.5 text-[10px] text-white/60 transition hover:text-white"
+                      onClick={() => setSavingPlaylist(false)}
+                      aria-label="Cancel saving playlist"
+                    >
+                      ✕
+                    </button>
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    className="rounded-full border border-white/15 bg-white/5 px-2 py-0.5 text-[10px] font-semibold text-white/70 transition hover:border-white/30 hover:text-white"
+                    onClick={() => setSavingPlaylist(true)}
+                    title="Save the current queue as a shared playlist you can tap to play anytime"
+                  >
+                    💾 Save queue as playlist
+                  </button>
+                ))}
+              </>
             )}
             {queueIndex < queue.length - 1 && (
               <>
@@ -1328,6 +1556,35 @@ export function MusicPanel({
                 )}
               </>
             )}
+          </div>
+        )}
+        {onSavedPlaylistsChange && savedPlaylists.length > 0 && (
+          <div className="mt-3 flex flex-wrap items-center gap-1.5" aria-label="Saved playlists">
+            <span className="mr-0.5 text-[9px] uppercase tracking-wider text-white/30">💾 playlists</span>
+            {savedPlaylists.map((playlist) => (
+              <span
+                key={playlist.id}
+                className="inline-flex items-center gap-0.5 rounded-full border border-emerald-300/30 bg-emerald-400/10 py-0.5 pl-2.5 pr-1 text-[11px] font-semibold text-emerald-100"
+              >
+                <button
+                  type="button"
+                  onClick={() => playSavedPlaylist(playlist)}
+                  title={`Play playlist ${playlist.name} (${playlist.items.length} songs) — both of you hear it`}
+                  className="transition hover:text-white"
+                >
+                  ▶ {playlist.name} · {playlist.items.length}
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Delete playlist ${playlist.name}`}
+                  title="Delete this playlist"
+                  className="grid h-5 w-5 place-items-center rounded-full text-[10px] text-emerald-100/60 transition hover:bg-rose-500/40 hover:text-white"
+                  onClick={() => deleteSavedPlaylist(playlist.id)}
+                >
+                  ✕
+                </button>
+              </span>
+            ))}
           </div>
         )}
         <div className="mt-3 flex flex-wrap gap-1.5">
@@ -1353,13 +1610,16 @@ export function MusicPanel({
             )}
             <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
             {shelfTracks.map((track) => (
-              <button
+              <div
                 key={track.id}
-                type="button"
-                onClick={() => playDeezerTrack(track)}
-                className={`group overflow-hidden rounded-xl border text-left transition hover:border-white/30 hover:bg-white/10 ${selectedTrack?.id === String(track.id) ? 'border-[#FF5CF0]/60 bg-[#FF5CF0]/10' : 'border-white/10 bg-white/[0.04]'}`}
-                aria-label={`Play ${track.full ? 'full song' : 'preview'} ${track.title} by ${track.artist.name} together`}
+                className={`group relative overflow-hidden rounded-xl border transition hover:border-white/30 hover:bg-white/10 ${selectedTrack?.id === String(track.id) ? 'border-[#FF5CF0]/60 bg-[#FF5CF0]/10' : 'border-white/10 bg-white/[0.04]'}`}
               >
+                <button
+                  type="button"
+                  onClick={() => playDeezerTrack(track)}
+                  className="block w-full text-left"
+                  aria-label={`Play ${track.full ? 'full song' : 'preview'} ${track.title} by ${track.artist.name} together`}
+                >
                 <div className="aspect-square bg-[#180f26]">
                   {track.album.cover_medium ? (
                     // eslint-disable-next-line @next/next/no-img-element
@@ -1372,7 +1632,19 @@ export function MusicPanel({
                   <p className="line-clamp-2 text-[11px] font-semibold leading-snug text-white/90">{track.title}</p>
                   <p className="mt-0.5 truncate text-[10px] text-white/45">{track.artist.name} · {track.youtubeId ? 'full song · YouTube' : track.full ? 'full song' : '30s preview'}</p>
                 </div>
-              </button>
+                </button>
+                {onSavedPlaylistsChange && (
+                  <button
+                    type="button"
+                    onClick={() => addTrackToPlaylist(track)}
+                    aria-label={`Add ${track.title} to a playlist`}
+                    title="Add to playlist (creates 💖 Our playlist if none exists) — shared with your partner"
+                    className="absolute right-1.5 top-1.5 grid h-7 w-7 place-items-center rounded-full bg-black/70 text-sm text-white/85 shadow-lg backdrop-blur transition hover:bg-[#FF5CF0] hover:text-white active:scale-90"
+                  >
+                    ➕
+                  </button>
+                )}
+              </div>
             ))}
             </div>
           </>

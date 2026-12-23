@@ -14,6 +14,7 @@ import {
   type SnapFilterCategory,
 } from '@/lib/snap-filters';
 import { SnapFilterOverlay } from './SnapFilterOverlay';
+import type { SavedPlaylist } from './MusicPanel';
 import { openPermissionsPanel } from './PermissionsPanel';
 
 const MusicPanel = dynamic(() => import('./MusicPanel').then((mod) => mod.MusicPanel), {
@@ -26,6 +27,7 @@ type MusicLoadOptions = {
   queueIndex?: number;
   playing?: boolean;
   autoplay?: boolean;
+  repeat?: MusicState['repeat'];
   fromIndex?: number;
   fromUrl?: string;
   time?: number;
@@ -100,6 +102,8 @@ export function CallPanel({
   onMusicAction,
   onMusicLyrics,
   onSendRecording,
+  savedPlaylists,
+  onSavedPlaylistsChange,
 }: {
   roomId: string | null;
   myId: string;
@@ -110,11 +114,13 @@ export function CallPanel({
   /** True while the main Music tab is mounted, so we don't create a second player. */
   musicTabOpen?: boolean;
   onMusicLoad?: (url: string, kind: MusicState['kind'], options?: MusicLoadOptions) => void;
-  onMusicSync?: (playing: boolean, time: number, autoplay?: boolean) => void;
+  onMusicSync?: (playing: boolean, time: number, autoplay?: boolean, url?: string, repeat?: MusicState['repeat']) => void;
   onMusicAction?: (action: InteractionAction) => void;
   onMusicLyrics?: (lyrics: string) => void;
   /** Send an in-call recording (mixed local + partner audio) into the room chat. */
   onSendRecording?: (blob: Blob) => void;
+  savedPlaylists?: SavedPlaylist[];
+  onSavedPlaylistsChange?: (list: SavedPlaylist[]) => void;
 }) {
   const [status, setStatus] = useState<CallStatus>('idle');
   const [error, setError] = useState('');
@@ -772,6 +778,8 @@ export function CallPanel({
                 onSync={onMusicSync!}
                 onAction={onMusicAction!}
                 onLyrics={onMusicLyrics}
+                savedPlaylists={savedPlaylists}
+                onSavedPlaylistsChange={onSavedPlaylistsChange}
               />
             </div>
           )}

@@ -184,6 +184,10 @@ export function MovieStage({
   const [muted, setMuted] = useState(false);
   const [rate, setRate] = useState(1);
   const [loop, setLoop] = useState(false);
+  const [repeatAll, setRepeatAll] = useState(false);
+  const repeatAllRef = useRef(false);
+  const historyRef = useRef<MovieQueueItem[]>([]);
+  const stateUrlRef = useRef('');
   const [theater, setTheater] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [captionsOn, setCaptionsOn] = useState(true);
@@ -604,7 +608,21 @@ export function MovieStage({
 
   const playNext = useCallback(() => {
     const [next, ...rest] = queue;
-    if (!next) return false;
+    if (!next) {
+      // Repeat all: when the queue runs out, restart from what you watched.
+      if (repeatAllRef.current) {
+        const history = historyRef.current.filter((item) => item.url !== stateUrlRef.current);
+        const [first, ...historyRest] = history;
+        if (first) {
+          onQueue?.(historyRest);
+          setSelected(null);
+          onLoad(first.url, first.mediaType, first.category, first.title);
+          onAction('TAP');
+          return true;
+        }
+      }
+      return false;
+    }
     onQueue?.(rest);
     setSelected(null);
     onLoad(next.url, next.mediaType, next.category, next.title);
@@ -732,28 +750,43 @@ export function MovieStage({
   useEffect(() => {
     const video = videoRef.current;
     if (!video || source?.kind !== 'hls' || !source.embedUrl) return;
-    if (Hls.isSupported()) {
-      const hls = new Hls();
-      hlsRef.current = hls;
-      hls.loadSource(source.embedUrl);
-      hls.attachMedia(video);
-      hls.on(Hls.Events.MANIFEST_PARSED, () => {
-        setHlsLevels(hls.levels.map((level) => ({ height: level.height, bitrate: level.bitrate })));
-        if (state?.playing) void video.play().catch(() => setPlaying(false));
-      });
-      hls.on(Hls.Events.ERROR, (_event, data) => {
-        if (data.fatal) setError('The HLS stream failed. Check the URL and CORS policy.');
-      });
+    // A bad stream URL must degrade to a message, never throw out of the
+    // effect into the route error boundary (the switch-track "wobble").
+    try {
+      if (Hls.isSupported()) {
+        const hls = new Hls();
+        hlsRef.current = hls;
+        hls.loadSource(source.embedUrl);
+        hls.attachMedia(video);
+        hls.on(Hls.Events.MANIFEST_PARSED, () => {
+          setHlsLevels(hls.levels.map((level) => ({ height: level.height, bitrate: level.bitrate })));
+          if (state?.playing) void video.play().catch(() => setPlaying(false));
+        });
+        hls.on(Hls.Events.ERROR, (_event, data) => {
+          if (data.fatal) setError('The HLS stream failed. Check the URL and CORS policy.');
+        });
+        return () => {
+          try {
+            hls.destroy();
+          } catch {
+            /* already gone */
+          }
+          hlsRef.current = null;
+        };
+      }
+      video.src = source.embedUrl;
       return () => {
-        hls.destroy();
-        hlsRef.current = null;
+        try {
+          video.removeAttribute('src');
+          video.load();
+        } catch {
+          /* element already detached */
+        }
       };
+    } catch {
+      setError('This stream could not start in the player. Try another title, or watch it via screen share.');
+      return undefined;
     }
-    video.src = source.embedUrl;
-    return () => {
-      video.removeAttribute('src');
-      video.load();
-    };
   }, [source?.kind, source?.embedUrl, state?.playing]);
 
   // Keep volume in sync with the element and the YouTube player.
@@ -792,6 +825,27 @@ export function MovieStage({
   }, [playing, isYouTube]);
 
   useEffect(() => { loopRef.current = loop; }, [loop]);
+
+  useEffect(() => { repeatAllRef.current = repeatAll; }, [repeatAll]);
+
+  // Remember what played so repeat-all can wrap the whole watch queue.
+  useEffect(() => {
+    stateUrlRef.current = state?.url ?? '';
+    if (!state?.url) return;
+    const entry: MovieQueueItem = {
+      id: `hist-${state.url}`,
+      url: state.url,
+      title: state.title,
+      mediaType: state.mediaType,
+      category: state.category,
+      addedBy: '',
+      addedAt: Date.now(),
+    };
+    const previous = historyRef.current;
+    if (previous[previous.length - 1]?.url !== state.url) {
+      historyRef.current = [...previous, entry].slice(-50);
+    }
+  }, [state?.url, state?.title, state?.mediaType, state?.category]);
 
   // Browsers block programmatic unmuted autoplay; retry once on the first tap.
   useEffect(() => {
@@ -1486,6 +1540,9 @@ export function MovieStage({
                   </select>
                   <ControlButton label={loop ? 'Loop on — tap to turn off' : 'Loop off — tap to loop'} onClick={() => setLoop((value) => !value)}>
                     <span className={`text-sm ${loop ? 'text-[#FF8FAB]' : ''}`}>🔁</span>
+                  </ControlButton>
+                  <ControlButton label={repeatAll ? 'Repeat all on — queue loops from the first title' : 'Repeat all off — tap to loop the whole queue'} onClick={() => setRepeatAll((value) => !value)}>
+                    <span className={`text-[10px] font-bold ${repeatAll ? 'text-[#FF8FAB]' : 'text-white/70'}`}>🔁 ALL</span>
                   </ControlButton>
                   <ControlButton label={captionsOn ? 'Hide subtitles' : 'Show subtitles'} onClick={() => setCaptionsOn((value) => !value)}>
                     <span className={`text-xs font-bold ${captionsOn ? 'text-[#FF8FAB]' : 'text-white/70'}`}>CC</span>

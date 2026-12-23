@@ -8,7 +8,7 @@ export type WaveId =
   | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40
   | 41 | 42 | 43 | 44 | 45 | 46 | 47 | 48 | 49 | 50
   | 51 | 52 | 53 | 54 | 55 | 56 | 57 | 58 | 59 | 60
-  | 61 | 62 | 63 | 64 | 65 | 66 | 67 | 68 | 69 | 70;
+  | 61 | 62 | 63 | 64 | 65 | 66 | 67 | 68 | 69 | 70 | 71;
 
 export interface WaveDefinition {
   id: WaveId;
@@ -97,6 +97,7 @@ export const WAVE_CATALOG: readonly WaveDefinition[] = [
   { id: 68, title: 'Editors', description: 'Edit shared notes, outfits and world values.', category: 'creative', requirement: 'none' },
   { id: 69, title: 'Monetisation', description: 'Real Stripe Checkout adapter with explicit configuration.', category: 'creative', requirement: 'payment' },
   { id: 70, title: 'Advanced AI', description: 'Real provider-backed companion context and responses.', category: 'creative', requirement: 'provider' },
+  { id: 71, title: 'Date planner & surprises', description: 'Plan virtual and real-life dates, keep surprises secret until reveal, and organise everything together.', category: 'creative', requirement: 'none' },
 ] as const;
 
 export function waveDefinition(id: WaveId): WaveDefinition {
