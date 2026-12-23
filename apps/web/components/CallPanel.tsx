@@ -4,12 +4,22 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Events } from '@/lib/events';
 import { getSocket } from '@/lib/socket';
+import {
+  SNAP_FILTERS,
+  SNAP_FILTER_CATEGORIES,
+  filterVideoStyle,
+  getSnapFilter,
+  type SnapFilterCategory,
+} from '@/lib/snap-filters';
+import { SnapFilterOverlay } from './SnapFilterOverlay';
 
 type CallSignal =
   | { type: 'offer'; sdp: RTCSessionDescriptionInit }
   | { type: 'answer'; sdp: RTCSessionDescriptionInit }
   | { type: 'ice'; candidate: RTCIceCandidateInit }
-  | { type: 'share'; sharing: boolean };
+  | { type: 'share'; sharing: boolean }
+  | { type: 'filter'; filterId: string }
+  | { type: 'setFilter'; filterId: string };
 
 type CallStatus = 'idle' | 'calling' | 'incoming' | 'connected';
 
@@ -79,6 +89,11 @@ export function CallPanel({
   const [sharing, setSharing] = useState(false);
   const [partnerSharing, setPartnerSharing] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [myFilter, setMyFilter] = useState('none');
+  const [partnerFilter, setPartnerFilter] = useState('none');
+  const [filterTarget, setFilterTarget] = useState<'me' | 'partner'>('me');
+  const [showFilters, setShowFilters] = useState(false);
+  const [filterCategory, setFilterCategory] = useState<SnapFilterCategory | 'all'>('all');
 
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
@@ -126,6 +141,10 @@ export function CallPanel({
     setSharing(false);
     setPartnerSharing(false);
     setExpanded(false);
+    setMyFilter('none');
+    setPartnerFilter('none');
+    setFilterTarget('me');
+    setShowFilters(false);
     setStatus('idle');
   }, []);
 
@@ -335,6 +354,10 @@ export function CallPanel({
         }
       } else if (signal.type === 'share') {
         setPartnerSharing(signal.sharing);
+      } else if (signal.type === 'filter') {
+        setPartnerFilter(signal.filterId);
+      } else if (signal.type === 'setFilter') {
+        setMyFilter(signal.filterId);
       } else if (signal.type === 'ice') {
         const pc = pcRef.current;
         if (pc && pc.remoteDescription) void pc.addIceCandidate(signal.candidate).catch(() => undefined);
@@ -353,6 +376,43 @@ export function CallPanel({
   }, [applyScreen, cleanup, flushIce]);
 
   useEffect(() => () => cleanup(), [cleanup]);
+
+  // Keep the partner's view of my filters in sync for the whole call.
+  useEffect(() => {
+    if (status !== 'connected' || !partnerId) return;
+    sendSignal(partnerId, { type: 'filter', filterId: myFilter });
+  }, [myFilter, partnerId, sendSignal, status]);
+
+  const chooseCallFilter = useCallback((nextId: string) => {
+    if (filterTarget === 'partner') {
+      setPartnerFilter(nextId);
+      if (propsRef.current.partnerId) {
+        sendSignal(propsRef.current.partnerId, { type: 'setFilter', filterId: nextId });
+      }
+    } else {
+      setMyFilter(nextId);
+    }
+  }, [filterTarget, sendSignal]);
+
+  // Attach streams whenever the video elements mount/unmount (e.g. when the
+  // filter tray opens or the layout expands).
+  useEffect(() => {
+    const local = localVideoRef.current;
+    if (local && localStreamRef.current && local.srcObject !== localStreamRef.current) {
+      local.srcObject = localStreamRef.current;
+      void local.play().catch(() => undefined);
+    }
+    const remote = remoteVideoRef.current;
+    if (remote && remoteStreamRef.current && remote.srcObject !== remoteStreamRef.current) {
+      remote.srcObject = remoteStreamRef.current;
+      void remote.play().catch(() => undefined);
+    }
+  }, [status, expanded, showFilters, sharing, partnerSharing]);
+
+  const visibleFilters = SNAP_FILTERS.filter(
+    (filter) => filterCategory === 'all' || filter.category === filterCategory,
+  );
+  const overlaysVisible = !sharing && !partnerSharing;
 
   // "Watch together" shortcuts from the movie player: start/join the call and
   // host the screen so both partners stay in the Luminova room together.
@@ -453,9 +513,17 @@ export function CallPanel({
             </p>
           )}
           <div className={`relative bg-[#180f26] ${expanded ? 'min-h-0 flex-1' : 'aspect-video'}`}>
-            <video ref={remoteVideoRef} autoPlay playsInline className={`h-full w-full ${sharing || partnerSharing ? 'object-contain' : 'object-cover'}`} aria-label="Partner video" />
+            <video
+              ref={remoteVideoRef}
+              autoPlay
+              playsInline
+              className={`h-full w-full ${sharing || partnerSharing ? 'object-contain' : 'object-cover'}`}
+              style={{ filter: overlaysVisible ? filterVideoStyle(partnerFilter) : 'none' }}
+              aria-label="Partner video"
+            />
+            {overlaysVisible && <SnapFilterOverlay filterId={partnerFilter} />}
             {status !== 'connected' && (
-              <div className="absolute inset-0 grid place-items-center text-center">
+              <div className="absolute inset-0 z-20 grid place-items-center text-center">
                 <div>
                   <p className="text-4xl">{status === 'incoming' ? '📞' : '💗'}</p>
                   <p className="mt-2 text-sm text-white/75">
@@ -464,8 +532,103 @@ export function CallPanel({
                 </div>
               </div>
             )}
-            <video ref={localVideoRef} autoPlay playsInline muted className="absolute bottom-2 right-2 h-20 w-28 rounded-xl border border-white/30 object-cover" aria-label="Your video" />
+            {(status === 'calling' || status === 'connected') && (camOff ? (
+              <div className="absolute bottom-2 right-2 z-10 grid h-20 w-28 place-items-center rounded-xl border border-white/30 bg-black/70 text-xl" aria-label="Camera off">
+                📷
+              </div>
+            ) : (
+              <div className="absolute bottom-2 right-2 z-10 h-20 w-28 overflow-hidden rounded-xl border border-white/30 bg-black">
+                <video
+                  ref={localVideoRef}
+                  autoPlay
+                  playsInline
+                  muted
+                  className="h-full w-full scale-x-[-1] object-cover"
+                  style={{ filter: overlaysVisible ? filterVideoStyle(myFilter) : 'none' }}
+                  aria-label="Your video"
+                />
+                {overlaysVisible && <SnapFilterOverlay filterId={myFilter} compact />}
+              </div>
+            ))}
+            {overlaysVisible && (myFilter !== 'none' || partnerFilter !== 'none') && status === 'connected' && (
+              <div className="pointer-events-none absolute left-2 top-2 z-10 flex flex-wrap gap-1">
+                {partnerFilter !== 'none' && (
+                  <span className="rounded-full bg-black/55 px-2 py-0.5 text-[10px] font-semibold text-pink-100 backdrop-blur">
+                    {getSnapFilter(partnerFilter).emoji} {getSnapFilter(partnerFilter).label}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
+
+          {showFilters && status === 'connected' && (
+            <div className="border-t border-white/10 bg-[#120b1e] px-2.5 pb-2 pt-2">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5">
+                <div className="flex items-center gap-1 rounded-full border border-white/10 bg-black/25 p-0.5">
+                  <span className="pl-1.5 text-[10px] font-medium text-white/45">Filter for</span>
+                  {(['me', 'partner'] as const).map((target) => (
+                    <button
+                      key={target}
+                      type="button"
+                      onClick={() => setFilterTarget(target)}
+                      aria-pressed={filterTarget === target}
+                      className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold transition ${
+                        filterTarget === target
+                          ? 'bg-gradient-to-r from-[#FF4D67] to-[#FF5CF0] text-white'
+                          : 'text-white/55 hover:text-white'
+                      }`}
+                    >
+                      {target === 'me' ? 'Me' : partnerName ?? 'Partner'}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {SNAP_FILTER_CATEGORIES.map((cat) => (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => setFilterCategory(cat.id)}
+                      aria-pressed={filterCategory === cat.id}
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-semibold transition ${
+                        filterCategory === cat.id
+                          ? 'bg-white/20 text-white'
+                          : 'text-white/45 hover:text-white/80'
+                      }`}
+                    >
+                      {cat.emoji} {cat.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="scroll-thin flex gap-1.5 overflow-x-auto pb-1">
+                {visibleFilters.map((filter) => {
+                  const activeId = filterTarget === 'partner' ? partnerFilter : myFilter;
+                  const selected = activeId === filter.id && overlaysVisible;
+                  return (
+                    <button
+                      key={filter.id}
+                      type="button"
+                      onClick={() => chooseCallFilter(filter.id)}
+                      aria-pressed={selected}
+                      className={`flex w-[64px] shrink-0 flex-col items-center gap-0.5 rounded-xl border px-1 py-1.5 text-center transition ${
+                        selected
+                          ? 'border-[#FF5CF0] bg-[#FF5CF0]/15 shadow-[0_8px_20px_-10px_rgba(255,92,240,0.8)]'
+                          : 'border-white/10 bg-white/[0.04] hover:border-white/25 hover:bg-white/[0.08]'
+                      }`}
+                    >
+                      <span className="text-lg" aria-hidden="true">{filter.emoji}</span>
+                      <span className="text-[9.5px] font-semibold leading-tight text-white/80">{filter.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="mt-1 text-center text-[10px] text-white/40">
+                {filterTarget === 'partner'
+                  ? `Pick a look for ${partnerName ?? 'your partner'} — it appears on their camera too.`
+                  : 'Your filter appears on your camera and on your partner’s view of you.'}
+              </p>
+            </div>
+          )}
 
           {error && <p className="px-3 pt-2 text-xs text-[#FF8FAB]" role="alert">{error}</p>}
 
@@ -482,6 +645,9 @@ export function CallPanel({
                 </button>
                 <button type="button" onClick={toggleCamera} aria-pressed={camOff} className="grid h-10 w-10 place-items-center rounded-full bg-white/10 text-lg transition hover:bg-white/20" title={camOff ? 'Turn camera on' : 'Turn camera off'}>
                   {camOff ? '📷' : '🎥'}
+                </button>
+                <button type="button" onClick={() => setShowFilters((v) => !v)} aria-pressed={showFilters} className={`flex h-10 items-center gap-1.5 rounded-full px-3 text-sm font-medium transition ${showFilters ? 'bg-gradient-to-r from-[#FF4D67] to-[#FF5CF0] text-white' : 'bg-white/10 hover:bg-white/20'}`} title="Cute couple filters for the call — pick one for yourself or your partner">
+                  ✨ {showFilters ? 'Hide filters' : 'Filters'}
                 </button>
                 <button type="button" onClick={() => void toggleShare()} aria-pressed={sharing} className={`flex h-10 items-center gap-1.5 rounded-full px-3 text-sm font-medium transition ${sharing ? 'bg-[#FF5CF0]/40 text-pink-50' : 'bg-white/10 hover:bg-white/20'}`} title={sharing ? 'Stop sharing screen' : 'Share your screen so your partner can watch along (share just the movie window/tab for privacy)'}>
                   {sharing ? '🖥️ Stop sharing' : '📺 Share screen'}

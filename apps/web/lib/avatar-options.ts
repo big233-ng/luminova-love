@@ -13,32 +13,53 @@ import type {
 /** Every option the avatar studio can offer, shared by the page and preview. */
 
 export const SKIN_TONES = [
+  '#FFE9DA',
   '#FFE6D2',
   '#FFD3B6',
+  '#F7C6A3',
   '#F3C99B',
   '#E3AF7E',
+  '#D69A68',
   '#C68B5B',
   '#A46B45',
+  '#8F5A3A',
   '#7C4A2D',
   '#5A3420',
+  '#4A2A18',
 ];
 
 export const HAIR_COLORS = [
   '#221621',
+  '#2B2F45',
   '#3B2331',
   '#5B3148',
+  '#6B4A3A',
   '#8A4B33',
   '#C98B4B',
   '#E8C77A',
   '#B23A48',
   '#7B5BA8',
+  '#D9D4E0',
 ];
 
-export const EYE_COLORS = ['#3E2A33', '#5B3646', '#3B6E8F', '#4E7A5A', '#7A5AA8', '#2A1622'];
+export const EYE_COLORS = ['#3E2A33', '#5B3646', '#3B6E8F', '#4E7A5A', '#7A5AA8', '#6B5A2E', '#6E7A86', '#2A1622'];
 
-export const ACCENTS = ['#FF4D67', '#FF5CF0', '#4DA6FF', '#7FFFD4', '#FFD93D', '#FF8A50'];
+export const ACCENTS = ['#FF4D67', '#FF5CF0', '#4DA6FF', '#7FFFD4', '#FFD93D', '#FF8A50', '#A855F7', '#F472B6'];
 
-export const OUTFIT_COLORS = ['#5A2A4A', '#2F3E6B', '#3E5B4A', '#6B3B2F', '#4A2F6B', '#8A2B3E'];
+export const OUTFIT_COLORS = [
+  '#5A2A4A',
+  '#2F3E6B',
+  '#3E5B4A',
+  '#6B3B2F',
+  '#4A2F6B',
+  '#8A2B3E',
+  '#1E1E2A',
+  '#E8DCCB',
+  '#D94F70',
+  '#2E7D8A',
+  '#E8B84B',
+  '#7C9A6D',
+];
 
 export const SHOE_COLORS = ['#2A1622', '#FFFFFF', '#FF4D67', '#8A2B3E', '#3E5B4A', '#C98B4B', '#FFD93D'];
 

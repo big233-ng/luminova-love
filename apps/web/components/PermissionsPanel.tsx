@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 
 type PermState = 'granted' | 'prompt' | 'denied' | 'unsupported' | 'unknown';
@@ -54,6 +55,10 @@ export function PermissionsPanel() {
   const [busy, setBusy] = useState<RowKey | 'screen' | null>(null);
   const [messages, setMessages] = useState<Partial<Record<RowKey | 'screen', string>>>({});
   const [secureContext, setSecureContext] = useState(true);
+  // The popover is portaled to <body>: the header's backdrop-blur creates a
+  // stacking context that would otherwise paint it behind the room layout.
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
 
   const refresh = useCallback(async () => {
     const [cam, mic, loc] = await Promise.all([
@@ -216,14 +221,15 @@ export function PermissionsPanel() {
         🔐 Permissions
       </button>
 
-      <AnimatePresence>
+      {mounted && createPortal(
+        <AnimatePresence>
         {open && (
           <motion.div
             initial={{ opacity: 0, y: -6, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -6, scale: 0.98 }}
             transition={{ duration: 0.16 }}
-            className="absolute right-0 top-[calc(100%+8px)] z-[70] w-[min(360px,calc(100vw-1.5rem))] rounded-2xl border border-white/15 bg-[#1a0f2b]/95 p-3 text-left shadow-2xl backdrop-blur-xl"
+            className="scroll-thin fixed right-3 top-16 z-[120] max-h-[calc(100dvh-5rem)] w-[min(380px,calc(100vw-1.5rem))] overflow-y-auto rounded-2xl border border-white/15 bg-[#1a0f2b]/95 p-3 text-left shadow-2xl backdrop-blur-xl"
           >
             <div className="mb-2 flex items-start justify-between gap-2">
               <div>
@@ -295,7 +301,9 @@ export function PermissionsPanel() {
             <p className="mt-2 text-[10px] leading-relaxed text-white/35">{BROWSER_HELP}</p>
           </motion.div>
         )}
-      </AnimatePresence>
+        </AnimatePresence>,
+        document.body,
+      )}
     </div>
   );
 }

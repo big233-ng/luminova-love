@@ -76,26 +76,334 @@ const MOODS: { id: GameDef['mood'] | 'all'; label: string }[] = [
   { id: 'all', label: 'All' }, { id: 'cozy', label: 'Cozy' }, { id: 'flirty', label: 'Flirty' }, { id: 'deep', label: 'Deep' }, { id: 'playful', label: 'Playful' },
 ];
 const QUESTION_LADDER = {
-  light: ['What is your go-to comfort meal when you have had a long day?','What song can you never skip when it comes on?','What is the funniest thing that happened to you this week?','If we could teleport anywhere for dinner tonight, where are we going?','What is a tiny habit of mine that you secretly find cute?','What movie or show could you rewatch 10 times without getting bored?','What made you laugh out loud this week?','What snack should we always have on a call?','What app do you open first when you wake up?','What is your perfect lazy Sunday?','What is one small thing you are looking forward to?','What is your favorite way to wind down at night?'],
-  personal: ['What was your exact first impression of me?','When did you first realize you really liked me?','What is one thing I do that instantly makes you feel cared for?','What is a goal you want to achieve in the next year that we have not talked about much?','What does your ideal lazy Sunday morning look like when we are finally together?','What is one memory of us that always makes you smile when you think about it?','What is something you wish I knew without you having to say it?','What moment made you realize I was different?','What is one thing we do that feels like home?','What is a compliment you have been holding back?','What do you brag about when you talk about us?','What is one thing you want me to ask you more often?'],
-  deep: ['What is one fear you have about relationships that you rarely share?','How do you best like to be comforted when you are stressed or overwhelmed?','What is something you are proud of yourself for overcoming?','Where do you picture the two of us five years from now?','Is there anything you have been wanting to ask me lately?','What is a dream you have quietly given up on, and why?','What do you need most from me when you are anxious?','What is one apology you have never heard?','What does commitment look like to you on a hard day?','What is a fear about the future you want us to face together?'],
+  light: [
+    'What is your go-to comfort meal when you have had a long day?',
+    'What song can you never skip when it comes on?',
+    'What is the funniest thing that happened to you this week?',
+    'If we could teleport anywhere for dinner tonight, where are we going?',
+    'What is a tiny habit of mine that you secretly find cute?',
+    'What movie or show could you rewatch 10 times without getting bored?',
+    'What made you laugh out loud this week?',
+    'What snack should we always have on a call?',
+    'What app do you open first when you wake up?',
+    'What is your perfect lazy Sunday?',
+    'What is one small thing you are looking forward to?',
+    'What is your favorite way to wind down at night?',
+    'What is the best thing you ate recently?',
+    'Which of my outfits do you think about the most?',
+    'What is a weird talent you have?',
+    'What emoji do you use way too much?',
+    'What is your dream pet, and what would we name it?',
+    'If our love story were a movie title, what would it be?',
+    'What is your favorite thing about the city you live in?',
+    'What is the most useless fact you know?',
+    'Coffee, tea, or something else? How do you actually like it?',
+    'What is the best gift you have ever received?',
+    'What is one thing you want to learn this year?',
+    'Which season feels the most like us?',
+    'What is your ideal midnight snack run?',
+    'What is a phrase you say all the time without noticing?',
+    'What is one app you could never delete?',
+    'If you had a free afternoon and no plans, what would you do?',
+    'What is the nicest thing a stranger has done for you?',
+    'What is your go-to karaoke song?',
+  ],
+  personal: [
+    'What was your exact first impression of me?',
+    'When did you first realize you really liked me?',
+    'What is one thing I do that instantly makes you feel cared for?',
+    'What is a goal you want to achieve in the next year that we have not talked about much?',
+    'What does your ideal lazy Sunday morning look like when we are finally together?',
+    'What is one memory of us that always makes you smile when you think about it?',
+    'What is something you wish I knew without you having to say it?',
+    'What moment made you realize I was different?',
+    'What is one thing we do that feels like home?',
+    'What is a compliment you have been holding back?',
+    'What do you brag about when you talk about us?',
+    'What is one thing you want me to ask you more often?',
+    'What is a small ritual from your childhood you want us to keep?',
+    'What do you think I understand about you better than anyone else?',
+    'When do you feel the most like yourself around me?',
+    'What is one thing you are nervous to tell me, even though it is small?',
+    'Which of our conversations changed how you saw me?',
+    'What is something you want us to be known for as a couple?',
+    'What is one way you feel we have grown since we met?',
+    'What is a part of your day you wish you could share with me in person?',
+    'What is the first thing you would do if we had a whole weekend together?',
+    'What is one tiny promise you want to make me right now?',
+    'What is something you have forgiven me for that I never noticed?',
+    'What is a thing I do that makes you feel safe?',
+    'What is a song that now reminds you of me, and why?',
+    'What is one thing you want to get better at as a partner?',
+    'What was the moment you knew you could be yourself with me?',
+    'What is something about your family you think I should know better?',
+    'What is one thing we disagree on that you secretly find funny?',
+    'What is a silly dream you would actually love to chase with me?',
+  ],
+  deep: [
+    'What is one fear you have about relationships that you rarely share?',
+    'How do you best like to be comforted when you are stressed or overwhelmed?',
+    'What is something you are proud of yourself for overcoming?',
+    'Where do you picture the two of us five years from now?',
+    'Is there anything you have been wanting to ask me lately?',
+    'What is a dream you have quietly given up on, and why?',
+    'What do you need most from me when you are anxious?',
+    'What is one apology you have never heard?',
+    'What does commitment look like to you on a hard day?',
+    'What is a fear about the future you want us to face together?',
+    'What is something you want me to understand about your childhood?',
+    'When have you felt the most alone, and what helped?',
+    'What is a belief about love you have changed your mind about?',
+    'What is one way you would like us to handle arguments better?',
+    'What is something you want to be remembered for?',
+    'What is the hardest thing about loving someone from far away for you?',
+    'What is a version of your future self you are working toward?',
+    'What is one thing you need more space for in your life?',
+    'What is a conversation we keep avoiding that might bring us closer?',
+    'What makes you feel truly respected by a partner?',
+    'What is something you are scared to want out loud?',
+    'What is one way I could support your dreams better?',
+    'What is a lesson from your past you do not want us to repeat?',
+    'What does being chosen by someone mean to you?',
+    'What is one thing about getting older that excites you?',
+    'What is a boundary you are learning to keep?',
+    'What do you think we are really good at as a team?',
+    'What is something you pray or hope for quietly?',
+    'When do you feel most proud of me?',
+    'What is one thing you would tell your younger self about love?',
+  ],
 } as const;
 const TRUTH_DARE = {
   sweet: {
-    truths: ['What is your favorite photo of us (or of me) on your phone right now?','What is the best compliment I have ever given you?','What small thing I do makes your day better?','What is the cutest thing I have ever said half-asleep?','What is your favorite memory from the first week we talked?','What is one thing about me that made you smile today?'],
-    dares: ['Send a 15-second voice note describing what you would do if I were sitting next to you.','Show the last photo in your camera roll — no deleting.','Give me your best 30-second hyping-up speech.','Send a selfie with the biggest smile you can manage right now.','Type a heart with every word of your next message.','Do your best impression of me ordering food.'],
+    truths: [
+      'What is your favorite photo of us (or of me) on your phone right now?',
+      'What is the best compliment I have ever given you?',
+      'What small thing I do makes your day better?',
+      'What is the cutest thing I have ever said half-asleep?',
+      'What is your favorite memory from the first week we talked?',
+      'What is one thing about me that made you smile today?',
+      'What nickname do you secretly want to call me?',
+      'What song would play when I walk into a room?',
+      'What is the sweetest thing I have done without realizing?',
+      'What is a tiny detail about me you never want to forget?',
+      'Which photo of mine is your favorite, and why?',
+      'What would you write in a 3-word love note to me?',
+      'What is one thing we did that still gives you butterflies?',
+      'What is your favorite time of day to talk to me?',
+      'What is something you tell your friends about me?',
+      'What is the best food memory we share?',
+      'What is one thing about us that feels like a fairytale?',
+      'What is your favorite way I say your name?',
+      'What is a small future moment you daydream about?',
+      'What is something you want to thank me for today?',
+    ],
+    dares: [
+      'Send a 15-second voice note describing what you would do if I were sitting next to you.',
+      'Show the last photo in your camera roll — no deleting.',
+      'Give me your best 30-second hyping-up speech.',
+      'Send a selfie with the biggest smile you can manage right now.',
+      'Type a heart with every word of your next message.',
+      'Do your best impression of me ordering food.',
+      'Write a two-line poem about our day and send it.',
+      'Take a photo of something near you that reminds you of us.',
+      'Whisper “I like you” in the most dramatic voice you can.',
+      'Send me a voice note of the first song that comes to mind when you think of me.',
+      'Draw a tiny heart on your hand and show me.',
+      'Give me three compliments in three different accents.',
+      'Describe me using only five emojis.',
+      'Send the last emoji you used and explain why it is basically us.',
+      'Make up a cute nickname for us on the spot and use it in a sentence.',
+      'Point your camera at your favorite thing in the room and tell me why.',
+      'Sing one line of our song as sweetly as you can.',
+      'Send a voice note pretending to leave me a cute voicemail.',
+      'Write a tiny bucket-list item for us on your notes app and show me.',
+      'Give me a 10-second hug through the screen — describe it while you do.',
+    ],
   },
   spicy: {
-    truths: ['What is the first physical feature of mine that caught your eye?','What outfit of mine is your absolute favorite?','When was the last time you daydreamed about me during the day?','What is one thing I do that you find unfairly attractive?','What is a date idea you have been too shy to suggest?','What was the moment you wanted to kiss me the most?'],
-    dares: ['Do a 15-second slow-motion wink and smirk without laughing.','Whisper your favorite thing about me close to the mic.','Deliver the cheesiest pickup line you know with a straight face.','Send a voice note saying my name in your most dramatic voice.','Text me three emojis that describe how you feel right now — no explaining.','Hold a flirtatious stare at the camera for 20 seconds.'],
+    truths: [
+      'What is the first physical feature of mine that caught your eye?',
+      'What outfit of mine is your absolute favorite?',
+      'When was the last time you daydreamed about me during the day?',
+      'What is one thing I do that you find unfairly attractive?',
+      'What is a date idea you have been too shy to suggest?',
+      'What was the moment you wanted to kiss me the most?',
+      'What is your favorite way to flirt with me?',
+      'What is something I wear that makes you look twice?',
+      'What is a romantic movie scene you want us to recreate?',
+      'What is the most attractive thing about my personality?',
+      'What is a pet name you would love to use more often?',
+      'What is the cheesiest thought you have had about me?',
+      'Where would your dream romantic getaway with me be?',
+      'What is one thing you want me to whisper to you?',
+      'What is your favorite kind of kiss?',
+      'What is a moment you felt truly wanted by me?',
+      'What is one flirty emoji that always gets your attention?',
+      'What is something about me that makes you shy in a good way?',
+      'What is a slow song you want to dance with me to?',
+      'What is a small gesture that makes you melt instantly?',
+    ],
+    dares: [
+      'Do a 15-second slow-motion wink and smirk without laughing.',
+      'Whisper your favorite thing about me close to the mic.',
+      'Deliver the cheesiest pickup line you know with a straight face.',
+      'Send a voice note saying my name in your most dramatic voice.',
+      'Text me three emojis that describe how you feel right now — no explaining.',
+      'Hold a flirtatious stare at the camera for 20 seconds.',
+      'Describe our dream date in a movie-trailer voice.',
+      'Send a voice note saying “hey gorgeous” like it is a song lyric.',
+      'Use one of my shirts or hoodies in a photo and look proud of it.',
+      'Tell me your favorite memory of us in a slow, dramatic whisper.',
+      'Give a 10-second toast to our future together.',
+      'Pick a song lyric that describes me and send it without context.',
+      'Send a selfie with your best smoulder.',
+      'Flirt with me using only plant names for 20 seconds.',
+      'Write a one-line romance novel about us.',
+      'Compliment my smile, then my eyes, then my laugh — in that order.',
+      'Send a voice note of you saying “come here” (as smoothly as possible).',
+      'Propose a secret handshake for us and describe it.',
+      'Rate my flirting skills out of 10 and tell me how to level up.',
+      'Send a blurry artsy photo and caption it like a romantic film poster.',
+    ],
   },
   bold: {
-    truths: ['What is one thing on your romantic bucket list that you want us to try together?','What is your biggest turn-on that has nothing to do with physical touch?','What is one thing you want more of when we are together?','What is a fantasy date you would never admit to anyone but me?','What is the boldest thing you have wanted to say to me but held back?','What makes you feel most wanted by me?'],
-    dares: ['Let your partner pick a flirty caption for your next post (delete after 1 hour).','Recreate a cute pose from a photo on camera right now.','Hold eye contact on video for 45 seconds — first to laugh owes two dares.','Send the most dramatic goodnight voice note you can.','Describe our dream night together in exactly three sentences.','Let your partner choose your next ringtone from a voice note you record now.'],
+    truths: [
+      'What is one thing on your romantic bucket list that you want us to try together?',
+      'What is your biggest turn-on that has nothing to do with physical touch?',
+      'What is one thing you want more of when we are together?',
+      'What is a fantasy date you would never admit to anyone but me?',
+      'What is the boldest thing you have wanted to say to me but held back?',
+      'What makes you feel most wanted by me?',
+      'What is a risk you would take for us if you knew it would work out?',
+      'What is one way you want me to take charge more often?',
+      'What is something you want to try that scares you a little?',
+      'What is the most romantic thing you have ever imagined saying to me?',
+      'What is a secret wish you have for our next anniversary?',
+      'What is one thing you would change about how we say goodnight?',
+      'What is a dream you have never told anyone because it feels too big?',
+      'What is the boldest promise you would make me right now?',
+      'What is one thing you want us to be braver about together?',
+      'What is something you wish I would be more spontaneous about?',
+      'What is a question you are afraid to hear the answer to?',
+      'What is the most honest thing you can say about how you feel right now?',
+      'What is a way you want to surprise me this month?',
+      'What is something you want us to fight for together?',
+    ],
+    dares: [
+      'Let your partner pick a flirty caption for your next post (delete after 1 hour).',
+      'Recreate a cute pose from a photo on camera right now.',
+      'Hold eye contact on video for 45 seconds — first to laugh owes two dares.',
+      'Send the most dramatic goodnight voice note you can.',
+      'Describe our dream night together in exactly three sentences.',
+      'Let your partner choose your next ringtone from a voice note you record now.',
+      'Send your partner a bold prediction for the next time you meet.',
+      'Give a 20-second motivational speech about why you are a great catch.',
+      'Tell your partner one thing you want to do together this year that you have never done.',
+      'Send a photo of your most confident face and own it.',
+      'Write a two-sentence secret confession and hit send without editing.',
+      'Let your partner pick your profile song for the next 24 hours.',
+      'Say the most honest compliment you have been holding back.',
+      'Send a voice note describing your ideal date in five words or fewer.',
+      'Do a runway walk on camera and blow me a kiss.',
+      'Let your partner ask you one unexpected question, and answer honestly.',
+      'Tell me one thing you forgive me for without me asking.',
+      'Send a message as if it were the last text you could ever send me.',
+      'Share a dream you have never said out loud.',
+      'Give your partner one bold dare to do within the next hour.',
+    ],
   },
 } as const;
-const KNOW_ME = ['My exact coffee/tea or favorite drink order:','My biggest pet peeve:','My dream vacation destination:','The food I would refuse to eat even for $100:','My favorite time of day:','One talent or skill I wish I had:','My go-to karaoke song:','The way I usually fall asleep (position/routine):','My favorite scent on a person:','What I\'m most likely doing if I don\'t text back for 2 hours:','The gift I would secretly love to receive:','My most-used emoji and why:','The childhood memory I tell best:','What instantly ruins my mood:','My comfort show or movie:','The compliment I never get tired of hearing:'];
-const WOULD_YOU_RATHER = [['A surprise visit tomorrow','A planned dream vacation next month'],['Cook together on call','Watch a movie together in silence'],['A long handwritten letter','A sweet voice note every morning'],['Slow dance in the kitchen','Stargaze on a rooftop'],['Matching hoodies','Matching phone wallpapers'],['A cozy rainy day in','A spontaneous city adventure'],['Re-read our old messages','Make a new memory right now'],['One long hug','A thousand little kisses'],['A home-cooked dinner date','A fancy restaurant we dressed up for'],['Wake up early to see the sunrise together','Stay up all night talking'],['A pet we raise together','A tiny balcony garden'],['A playlist made for me','A poem written for me'],['A road trip with no plan','A weekend cabin with no signal'],['Dance in the rain','Sing badly in the car'],['Breakfast in bed','Midnight snacks together'],['A slow burn romance','A love-at-first-sight story']];
+const KNOW_ME = [
+  'My exact coffee/tea or favorite drink order:',
+  'My biggest pet peeve:',
+  'My dream vacation destination:',
+  'The food I would refuse to eat even for $100:',
+  'My favorite time of day:',
+  'One talent or skill I wish I had:',
+  'My go-to karaoke song:',
+  'The way I usually fall asleep (position/routine):',
+  'My favorite scent on a person:',
+  'What I am most likely doing if I do not text back for 2 hours:',
+  'The gift I would secretly love to receive:',
+  'My most-used emoji and why:',
+  'The childhood memory I tell best:',
+  'What instantly ruins my mood:',
+  'My comfort show or movie:',
+  'The compliment I never get tired of hearing:',
+  'My least favorite chore:',
+  'What I always order at a restaurant:',
+  'The app I spend the most time on:',
+  'My dream job as a kid:',
+  'What I would spend a surprise $1,000 on:',
+  'My favorite thing to do on a rainy day:',
+  'The nickname my family uses for me:',
+  'My most controversial food opinion:',
+  'How I actually like my eggs or breakfast:',
+  'The song that always puts me in a good mood:',
+  'My favorite season and why:',
+  'What I do when I am nervous:',
+  'My go-to outlet when I am stressed:',
+  'The type of date I would plan for us:',
+  'My weirdest fear:',
+  'The movie that always makes me cry:',
+  'What I think my best quality is:',
+  'The first thing I notice about a person:',
+  'My dream home would look like:',
+  'The animal I relate to most:',
+  'What time I usually get hungry at night:',
+  'The color I wear most:',
+  'My favorite board or card game:',
+  'What I would grab first in a fire (after people and pets):',
+  'The emoji that describes my personality:',
+  'My favorite thing about mornings:',
+  'The snack I never share:',
+  'How many alarms I set before waking up:',
+  'My dream car or ride:',
+  'The place I feel the calmest:',
+  'My favorite holiday tradition:',
+  'What I would name a star after us:',
+  'The thing I am most proud of this year:',
+  'My favorite way to be cheered up:',
+];
+const WOULD_YOU_RATHER = [
+  ['A surprise visit tomorrow','A planned dream vacation next month'],
+  ['Cook together on call','Watch a movie together in silence'],
+  ['A long handwritten letter','A sweet voice note every morning'],
+  ['Slow dance in the kitchen','Stargaze on a rooftop'],
+  ['Matching hoodies','Matching phone wallpapers'],
+  ['A cozy rainy day in','A spontaneous city adventure'],
+  ['Re-read our old messages','Make a new memory right now'],
+  ['One long hug','A thousand little kisses'],
+  ['A home-cooked dinner date','A fancy restaurant we dressed up for'],
+  ['Wake up early to see the sunrise together','Stay up all night talking'],
+  ['A pet we raise together','A tiny balcony garden'],
+  ['A playlist made for me','A poem written for me'],
+  ['A road trip with no plan','A weekend cabin with no signal'],
+  ['Dance in the rain','Sing badly in the car'],
+  ['Breakfast in bed','Midnight snacks together'],
+  ['A slow burn romance','A love-at-first-sight story'],
+  ['Hold hands in public','Steal a kiss in the rain'],
+  ['A picnic by the sea','A movie night fort at home'],
+  ['Matching tattoos','Matching promise rings'],
+  ['A love letter every month','A surprise date every month'],
+  ['A trip to see the northern lights','A trip to a tropical island'],
+  ['Coffee together every morning','Tea together every night'],
+  ['Be big spoon','Be little spoon'],
+  ['A loud fun wedding','A tiny elopement just us'],
+  ['Adopt a dog','Adopt a cat'],
+  ['A house by the beach','A cabin in the mountains'],
+  ['Sing karaoke in front of strangers','Dance in front of our friends'],
+  ['A whole day without phones','A whole day in bed watching shows'],
+  ['Always know what I am thinking','Always know what I am feeling'],
+  ['Recreate our first date','Plan our best date ever'],
+  ['A jar of date ideas','A jar of reasons I love you'],
+  ['A cozy bookstore date','A late-night dessert run'],
+  ['A matching set of mugs','A matching set of keychains'],
+  ['An early morning walk','A midnight drive'],
+  ['Movie premieres together','Concert tickets together'],
+  ['A shared journal','A shared photo album'],
+  ['A secret language','A secret handshake'],
+];
 const DATE_ROULETTE = ['Same-song slow dance on call','Order the same dessert and rate it','Build a shared playlist of 5 songs','Draw each other in 60 seconds','Plan our next real-life date minute by minute','Watch the same sunset/moon (send a pic)','Write a 4-line poem about us','Show-and-tell: one object that reminds you of us'];
 const LOVE_DICE_ACTIONS = ['compliment','confess','dare','memory','plan','flirt'];
 const LOVE_DICE_VIBES = ['sweet','silly','bold','soft','dramatic','secret'];
@@ -2005,8 +2313,49 @@ function StickmanDuel({ state, myId, partnerId, patch, bump, onAction }: any) {
       </div>
       <motion.svg key={`${myPose}-${theirPose}-${turn ?? 'end'}`} viewBox="0 0 640 170" className="w-full" initial={{ x: theirPose === 'hurt' ? 6 : 0 }} animate={{ x: 0 }} transition={{ type: 'spring', stiffness: 260, damping: 12 }} aria-label="Stickman duel arena">
         <line x1={20} y1={152} x2={620} y2={152} stroke="rgba(255,255,255,0.25)" strokeWidth={3} strokeLinecap="round" />
-        <g transform="translate(170 150)"><StickFigure pose={myPose} color="#FF8FAB" ko={myPose === 'ko'} /></g>
-        <g transform="translate(470 150)"><StickFigure pose={theirPose} color="#7FD4FF" flip ko={theirPose === 'ko'} /></g>
+        {/* lunging fighters: attacks close the distance, hits knock the receiver back */}
+        <motion.g
+          animate={{ x: myPose === 'punch' ? 34 : myPose === 'kick' ? 48 : myPose === 'hurt' ? -20 : myPose === 'block' ? -8 : 0 }}
+          transition={{ type: 'spring', stiffness: 520, damping: 15 }}
+        >
+          <g transform="translate(170 150)"><StickFigure pose={myPose} color="#FF8FAB" ko={myPose === 'ko'} /></g>
+        </motion.g>
+        <motion.g
+          animate={{ x: theirPose === 'punch' ? -34 : theirPose === 'kick' ? -48 : theirPose === 'hurt' ? 20 : theirPose === 'block' ? 8 : 0 }}
+          transition={{ type: 'spring', stiffness: 520, damping: 15 }}
+        >
+          <g transform="translate(470 150)"><StickFigure pose={theirPose} color="#7FD4FF" flip ko={theirPose === 'ko'} /></g>
+        </motion.g>
+        {/* speed streaks behind whoever is attacking */}
+        {(myPose === 'punch' || myPose === 'kick') && (
+          <motion.g key={`speed-me-${turn}`} initial={{ opacity: 0, x: -10 }} animate={{ opacity: [0, 0.8, 0], x: 16 }} transition={{ duration: 0.45 }}>
+            {[70, 90, 110].map((y, i) => <line key={i} x1={118 - i * 6} y1={y} x2={86 - i * 6} y2={y} stroke="rgba(255,143,171,0.55)" strokeWidth={2.5} strokeLinecap="round" />)}
+          </motion.g>
+        )}
+        {(theirPose === 'punch' || theirPose === 'kick') && (
+          <motion.g key={`speed-them-${turn}`} initial={{ opacity: 0, x: 10 }} animate={{ opacity: [0, 0.8, 0], x: -16 }} transition={{ duration: 0.45 }}>
+            {[70, 90, 110].map((y, i) => <line key={i} x1={522 + i * 6} y1={y} x2={554 + i * 6} y2={y} stroke="rgba(127,212,255,0.55)" strokeWidth={2.5} strokeLinecap="round" />)}
+          </motion.g>
+        )}
+        {/* impact bursts on the receiving fighter */}
+        {theirPose === 'hurt' && (
+          <motion.text key={`hit-them-${turn}`} x={444} y={76} textAnchor="middle" fontSize={34} initial={{ scale: 0.3, opacity: 0 }} animate={{ scale: [0.3, 1.4, 1], opacity: [0, 1, 0] }} transition={{ duration: 0.6 }}>💥</motion.text>
+        )}
+        {myPose === 'hurt' && (
+          <motion.text key={`hit-me-${turn}`} x={196} y={76} textAnchor="middle" fontSize={34} initial={{ scale: 0.3, opacity: 0 }} animate={{ scale: [0.3, 1.4, 1], opacity: [0, 1, 0] }} transition={{ duration: 0.6 }}>💥</motion.text>
+        )}
+        {/* heal sparkles */}
+        {(myPose === 'heal' || theirPose === 'heal') && [0, 1, 2].map((i) => (
+          <motion.text
+            key={`heal-${i}-${turn}`}
+            x={myPose === 'heal' ? 150 + i * 18 : 450 + i * 18}
+            y={70}
+            fontSize={16}
+            initial={{ opacity: 0, y: 80 }}
+            animate={{ opacity: [0, 1, 0], y: [80, 46, 20] }}
+            transition={{ duration: 0.9, delay: i * 0.12 }}
+          >✨</motion.text>
+        ))}
         {winner && <text x={320} y={60} textAnchor="middle" fontSize={34} fontWeight={800} fill="#FFD93D">K.O.!</text>}
       </motion.svg>
     </div>

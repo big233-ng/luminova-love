@@ -49,6 +49,49 @@ async function searchDeezer(query: string, limit: number): Promise<MusicTrack[]>
     }));
 }
 
+type DeezerTrackRow = {
+  id: number;
+  title: string;
+  artist?: { name: string };
+  album?: { title: string; cover_medium?: string };
+  preview?: string;
+  duration?: number;
+};
+
+function toPreviewTrack(track: DeezerTrackRow, fallbackArtist = 'Unknown artist'): MusicTrack {
+  return {
+    id: track.id,
+    title: track.title,
+    artist: { name: track.artist?.name ?? fallbackArtist },
+    album: { title: track.album?.title ?? '', cover_medium: track.album?.cover_medium },
+    preview: track.preview as string,
+    duration: track.duration ?? 30,
+    kind: 'preview',
+  };
+}
+
+/**
+ * When the query names an artist, return that artist's whole top catalogue
+ * instead of a dozen mixed search hits.
+ */
+async function searchDeezerArtist(query: string, limit: number): Promise<MusicTrack[]> {
+  const artistPayload = await fetchJson<{ data?: Array<{ id?: number; name?: string }> }>(
+    `https://api.deezer.com/search/artist?q=${encodeURIComponent(query)}&limit=1`,
+  );
+  const artist = artistPayload.data?.[0];
+  if (!artist?.id || !artist.name) return [];
+  const wanted = query.toLowerCase().trim();
+  const name = artist.name.toLowerCase();
+  // Only when the search really names that artist - not a loose word match.
+  if (!wanted || !(name.includes(wanted) || wanted.includes(name))) return [];
+  const top = await fetchJson<{ data?: DeezerTrackRow[] }>(
+    `https://api.deezer.com/artist/${artist.id}/top?limit=${limit}`,
+  );
+  return (top.data ?? [])
+    .filter((track) => track.preview)
+    .map((track) => toPreviewTrack(track, artist.name));
+}
+
 /** "312.4" seconds or "5:12" -> seconds. */
 function parseArchiveLength(raw: string | undefined): number {
   if (!raw) return 0;
@@ -183,7 +226,7 @@ function scoreYouTubeHit(hit: YouTubeHit, title: string, artist: string, duratio
 
 export async function GET(request: NextRequest) {
   const query = (request.nextUrl.searchParams.get('q') ?? '').trim().slice(0, 120);
-  const limit = Math.min(24, Math.max(1, Number.parseInt(request.nextUrl.searchParams.get('limit') ?? '12', 10) || 12));
+  const limit = Math.min(50, Math.max(1, Number.parseInt(request.nextUrl.searchParams.get('limit') ?? '12', 10) || 12));
   const source = request.nextUrl.searchParams.get('source') === 'archive'
     ? 'archive'
     : request.nextUrl.searchParams.get('source') === 'youtube'
@@ -251,6 +294,13 @@ export async function GET(request: NextRequest) {
       { ok: false, source: 'archive', tracks: [], error: 'No full songs matched that search. Try the artist name, or paste a track link.' },
       { status: 404 },
     );
+  }
+
+  try {
+    const artistTracks = await searchDeezerArtist(query, limit);
+    if (artistTracks.length) return NextResponse.json({ ok: true, source: 'deezer-artist', tracks: artistTracks });
+  } catch {
+    // Fall through to the normal track search.
   }
 
   try {

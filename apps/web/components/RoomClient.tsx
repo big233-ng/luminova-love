@@ -96,6 +96,10 @@ const WavesPanel = dynamic(() => import('./WavesPanel').then((mod) => mod.WavesP
   ssr: false,
   loading: panelLoading,
 });
+const SnapPanel = dynamic(() => import('./SnapPanel').then((mod) => mod.SnapPanel), {
+  ssr: false,
+  loading: panelLoading,
+});
 
 const TONIGHT_PROMPTS = [
   'What is one tiny thing I did today that made you smile?',
@@ -131,6 +135,7 @@ const ACTIVITY_META: Record<ActivityType, { emoji: string; label: string; sub: s
   world: { emoji: '🌍', label: 'Our world', sub: 'Decorate the little place you share', tint: '#FFD93D' },
   characters: { emoji: '🧸', label: 'Avatars', sub: 'Restyle the two of you, live', tint: '#FF5CF0' },
   chat: { emoji: '💬', label: 'Just talk', sub: 'Chat, voice notes, stickers and GIFs', tint: '#FF4D67' },
+  snap: { emoji: '📸', label: 'Couple snaps', sub: 'Filtered photos & videos, live co-host snaps', tint: '#FF5CF0' },
   waves: { emoji: '🌊', label: 'Waves', sub: '70 little rituals for two', tint: '#22D3EE' },
 };
 
@@ -1078,6 +1083,16 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
                   onGameAction={(game, action, patch) => {
                     getSocket().emit(Events.GAME_ACTION, { roomId: roomIdRef.current, game, action, patch });
                   }}
+                />
+              ) : activity === 'snap' ? (
+                <SnapPanel
+                  roomId={state.room?.id ?? activeRoomId}
+                  myId={session.id}
+                  myName={session.name}
+                  partnerId={partner?.id ?? null}
+                  partnerName={partner?.name ?? null}
+                  partnerOnline={partnerOnlineNow}
+                  onAction={emitAction}
                 />
               ) : activity === 'world' ? (
                 <WorldPanel

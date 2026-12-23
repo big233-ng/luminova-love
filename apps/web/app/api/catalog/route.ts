@@ -451,12 +451,25 @@ const KDRAMA_TITLES = [
   'When Life Gives You Tangerines', 'Resident Playbook', 'Bon Appétit, Your Majesty',
   'Dynamite Kiss', 'Would You Marry Me?', 'Squid Game',
   'Our Unwritten Seoul', 'Head Over Heels', 'My Dearest Nemesis', 'The Potato Lab',
+  'King the Land', 'Destined With You', 'See You in My 19th Life', 'My Demon',
+  'Castaway Diva', 'Welcome to Samdal-ri', 'Doctor Slump', 'Queen of Divorce',
+  'Hierarchy', 'The Midnight Romance in Hagwon', "Serendipity's Embrace",
+  'No Gain No Love', 'Love in the Big City', 'When the Stars Gossip',
+  'The Divorce Insurance', 'Dear X', 'The Trunk', 'Way Back Love',
+  'Tempest', 'Trigger', 'The First Night with the Duke', 'Marry You',
+  'Pump Up the Healthy Love', 'Beyond the Bar', 'Last Summer', 'Nice to Not Meet You',
 ];
 const CDRAMA_TITLES = [
   'Blossoms in Adversity', 'The Double', 'Love Game in Eastern Fantasy',
   'Flourished Peony', 'The First Frost', 'Joy of Life', 'Growing Pains',
   'The Princess Royal', 'Are You the One', 'Legend of Female General',
   'Loves Ambition', 'The Best Thing',
+  'Story of Kunning Palace', 'Till the End of the Moon', 'Hidden Love',
+  'When I Fly Towards You', 'My Journey to You', 'Wonderland of Love',
+  'The Last Immortal', 'The Legend of Shen Li', 'In Blossom', "Love's Rebellion",
+  'The Rise of Ning', 'Fangs of Fortune', 'Moonlight Mystique', 'The White Olive Tree',
+  'Si Jin', 'Perfect Match', 'Kill My Sins', 'The Prisoner of Beauty',
+  'The Glory', 'Les Belles', 'Guardians of the Dafeng', 'The Blossoming Love',
 ];
 
 interface TVMazeShow {

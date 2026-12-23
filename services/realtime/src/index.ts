@@ -17,6 +17,7 @@ import type {
   Character,
   DrawingStroke,
   EmoteType,
+  GameState,
   InteractionAction,
   MediaCategory,
   MediaShelfEntry,
@@ -399,7 +400,7 @@ function validateNumber(value: unknown, min: number, max: number, defaultValue: 
 
 function validateActivity(value: unknown): ActivityType {
   const activities: ActivityType[] = [
-    'movie', 'anime', 'games', 'chat', 'world', 'characters', 'music', 'drawing', 'waves',
+    'movie', 'anime', 'games', 'chat', 'world', 'characters', 'music', 'drawing', 'snap', 'waves',
   ];
   return activities.includes(value as ActivityType) ? value as ActivityType : 'movie';
 }
@@ -536,6 +537,51 @@ function rememberMusic(roomId: string, state: MusicState): void {
 // ----------------------------------------------------------- presence ------
 // Last-seen lives in memory too: a failed database write must never make a
 // connected partner look offline or get their seat reclaimed by the sweep.
+// Games: keep the newest state in memory so both partners see a move the
+// instant it happens, while the database write happens right after (debounced
+// but never dropping keys — each flush sends every key changed since the last
+// one).
+type GameMemory = {
+  state: GameState;
+  pending: Record<string, unknown> | null;
+  timer: NodeJS.Timeout | null;
+};
+const gameMemory = new Map<string, GameMemory>();
+const gameKey = (roomId: string, game: string) => `${roomId}:${game}`;
+
+function gameCachePut(roomId: string, game: string, state: GameState) {
+  const key = gameKey(roomId, game);
+  const existing = gameMemory.get(key);
+  if (existing) {
+    existing.state = state;
+    return existing;
+  }
+  const entry: GameMemory = { state, pending: null, timer: null };
+  gameMemory.set(key, entry);
+  return entry;
+}
+
+function gameCacheGet(roomId: string, game: string): GameState | null {
+  return gameMemory.get(gameKey(roomId, game))?.state ?? null;
+}
+
+function queueGamePersist(roomId: string, game: string, patch: Record<string, unknown>) {
+  const key = gameKey(roomId, game);
+  const entry = gameMemory.get(key);
+  if (!entry) return;
+  entry.pending = { ...(entry.pending ?? {}), ...patch };
+  if (entry.timer) return;
+  entry.timer = setTimeout(() => {
+    const pending = entry.pending;
+    entry.pending = null;
+    entry.timer = null;
+    if (!pending) return;
+    void db.patchGame(roomId, game, pending).catch((error) => {
+      console.warn('[game] background save failed:', error);
+    });
+  }, 250);
+}
+
 const presenceMemory = new Map<string, number>();
 function markSeen(userId: string): void {
   presenceMemory.set(userId, Date.now());
@@ -1270,6 +1316,43 @@ io.on('connection', (socket) => {
   );
 
   socket.on(
+    Events.SNAP_SIGNAL,
+    async (payload: { roomId?: string; toUserId?: string; signal?: unknown }, ack) => {
+      try {
+        const user = await requireUser(socket, ack);
+        if (!user) return;
+        const roomId = validateString(payload?.roomId, 64, '');
+        const room = await resolveRoom(socket, roomId, ack);
+        if (!room) return;
+        const toUserId = validateString(payload?.toUserId, 64, '');
+        const signal = payload?.signal;
+        if (!toUserId || toUserId === user.id || !signal || typeof signal !== 'object' || Array.isArray(signal)) {
+          ack?.({ ok: false, error: 'Invalid snap signal.' });
+          return;
+        }
+        if (JSON.stringify(signal).length > 32768) {
+          ack?.({ ok: false, error: 'Snap signal too large.' });
+          return;
+        }
+        ack?.({ ok: true });
+        io.to(room.id).emit(Events.SNAP_SIGNAL, { fromUserId: user.id, toUserId, signal });
+        const type = (signal as { type?: string }).type;
+        if (type === 'invite') {
+          void notifyAll({
+            title: `${user.name} wants to Snap together 📸`,
+            body: 'Tap to join the live snap with filters.',
+            url: `/room/${room.code}?token=${room.inviteToken}`,
+            tag: 'snap',
+          });
+        }
+      } catch (error) {
+        ack?.({ ok: false, error: 'Failed to relay snap signal.' });
+        console.error('[snap:signal] Error:', error);
+      }
+    },
+  );
+
+  socket.on(
     Events.LIVE_FACE,
     async (payload: { roomId?: string; weights?: Record<string, unknown> }, ack) => {
       try {
@@ -1409,11 +1492,25 @@ io.on('connection', (socket) => {
           ack?.({ ok: false, error: 'A game action is required.' });
           return;
         }
-        let state;
+        let state: GameState;
         if (payload.action === 'reset') {
+          const cached = gameMemory.get(gameKey(room.id, game));
+          if (cached?.timer) clearTimeout(cached.timer);
+          if (cached) {
+            cached.timer = null;
+            cached.pending = null;
+          }
           state = await db.resetGame(room.id, game);
+          gameCachePut(room.id, game, state);
+          ack?.({ ok: true, state });
+          io.to(room.id).emit(Events.GAME_STATE, state);
+          return;
         } else if (payload.action === 'open') {
-          state = await db.openGame(room.id, game);
+          state = gameCacheGet(room.id, game) ?? await db.openGame(room.id, game);
+          gameCachePut(room.id, game, state);
+          ack?.({ ok: true, state });
+          io.to(room.id).emit(Events.GAME_STATE, state);
+          return;
         } else if (payload.action === 'patch') {
           const raw = payload.patch && typeof payload.patch === 'object' && !Array.isArray(payload.patch)
             ? (payload.patch as Record<string, unknown>)
@@ -1429,13 +1526,60 @@ io.on('connection', (socket) => {
             ack?.({ ok: false, error: 'Game update is too large.' });
             return;
           }
+          const current = gameCacheGet(room.id, game);
+          if (current) {
+            // Instant: merge in memory, broadcast now, persist just after.
+            state = {
+              roomId: room.id,
+              game,
+              state: { ...current.state, ...safe },
+              updatedAt: Date.now(),
+            } satisfies GameState;
+            gameCachePut(room.id, game, state);
+            queueGamePersist(room.id, game, safe);
+            ack?.({ ok: true, state });
+            io.to(room.id).emit(Events.GAME_STATE, state);
+            return;
+          }
           state = await db.patchGame(room.id, game, safe);
+          gameCachePut(room.id, game, state);
+          ack?.({ ok: true, state });
+          io.to(room.id).emit(Events.GAME_STATE, state);
+          return;
         } else {
           // tap: supported by all games; for prompt games it increments a generic counter.
+          const current = gameCacheGet(room.id, game);
+          if (current) {
+            const taps = { ...((current.state.taps as Record<string, number> | undefined) ?? {}) };
+            const nextTaps = (taps[user.id] ?? 0) + 1;
+            taps[user.id] = nextTaps;
+            const target = game === 'tap-race' ? 20 : 100;
+            const glowIncrement = game === 'heart-link' ? 6 : game === 'tap-race' ? 5 : 4;
+            const glow = game === 'tap-race'
+              ? Math.min(100, nextTaps * 5)
+              : Math.min(100, (Number(current.state.glow) || 0) + glowIncrement);
+            const winner = game === 'tap-race' && nextTaps >= target
+              ? user.id
+              : ((current.state.winner as string | null) ?? null);
+            const patch = { glow, taps, target, winner };
+            state = {
+              roomId: room.id,
+              game,
+              state: { ...current.state, ...patch },
+              updatedAt: Date.now(),
+            } satisfies GameState;
+            gameCachePut(room.id, game, state);
+            queueGamePersist(room.id, game, patch);
+            ack?.({ ok: true, state });
+            io.to(room.id).emit(Events.GAME_STATE, state);
+            return;
+          }
           state = await db.tapGame(room.id, game, user.id);
+          gameCachePut(room.id, game, state);
+          ack?.({ ok: true, state });
+          io.to(room.id).emit(Events.GAME_STATE, state);
+          return;
         }
-        ack?.({ ok: true, state });
-        io.to(room.id).emit(Events.GAME_STATE, state);
       } catch (error) {
         ack?.({ ok: false, error: 'Failed to update game.' });
         console.error('[game:action] Error:', error);

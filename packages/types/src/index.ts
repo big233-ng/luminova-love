@@ -9,6 +9,7 @@ export type ActivityType =
   | 'characters'
   | 'music'
   | 'drawing'
+  | 'snap'
   | 'waves';
 
 export type Mood =

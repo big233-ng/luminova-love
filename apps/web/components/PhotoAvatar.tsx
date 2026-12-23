@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Character, FaceShape } from '@luminova/types';
 import { CharacterView } from '@luminova/ui';
-import { EYE_COLORS, FACE_SHAPES, HAIR_COLORS, SKIN_TONES } from '@/lib/avatar-options';
+import { EYE_COLORS, FACE_SHAPES, HAIR_COLORS, OUTFIT_COLORS, SKIN_TONES } from '@/lib/avatar-options';
 
 function hexToRgb(hex: string): [number, number, number] {
   const clean = hex.replace('#', '');
@@ -42,6 +42,9 @@ interface SampledLook {
   skinTone: string;
   hairColor: string;
   eyeColor: string;
+  outfitColor: string | null;
+  accessoryGuess: string | null;
+  browGuess: string | null;
   faceShape: FaceShape;
   hairGuess: string | null;
   detected: boolean;
@@ -248,9 +251,36 @@ export function PhotoAvatar({
       let eyeColor = EYE_COLORS[0];
       let faceShape: FaceShape = 'oval';
       let hairGuess: string | null = null;
+      let outfitSample: string | null = null;
+      let accessoryGuess: string | null = null;
+      let browGuess: string | null = null;
+
+      /** Share of dark pixels in a relative frame region (0..1). */
+      const darkShare = (fx0: number, fy0: number, fx1: number, fy1: number): number => {
+        const x0 = Math.max(0, Math.floor(width * fx0));
+        const y0 = Math.max(0, Math.floor(height * fy0));
+        const x1 = Math.min(width, Math.ceil(width * fx1));
+        const y1 = Math.min(height, Math.ceil(height * fy1));
+        if (x1 <= x0 || y1 <= y0) return 0;
+        const data = ctx.getImageData(x0, y0, x1 - x0, y1 - y0).data;
+        let dark = 0;
+        let total = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          total++;
+          const lum = data[i] * 0.3 + data[i + 1] * 0.59 + data[i + 2] * 0.11;
+          if (lum < 92) dark++;
+        }
+        return total ? dark / total : 0;
+      };
 
       if (box) {
         const { x, y, w, h } = box;
+        // --- outfit: sample the shoulders / chest area under the chin
+        const outfitBox = rel(x, y, w, h, width, height, 0.02, 1.08, 0.96, 0.72);
+        const outfitRegion =
+          regionStats(ctx, width, height, outfitBox.x0, outfitBox.y0, Math.min(1, outfitBox.x1), Math.min(1, outfitBox.y1), 'nonskin') ??
+          regionStats(ctx, width, height, outfitBox.x0, outfitBox.y0, Math.min(1, outfitBox.x1), Math.min(1, outfitBox.y1), 'any');
+        if (outfitRegion && outfitRegion.count > 140) outfitSample = nearest(outfitRegion.hex, OUTFIT_COLORS);
         // --- skin: cheeks + forehead centre
         const skin =
           regionStats(ctx, width, height, ...Object.values(rel(x, y, w, h, width, height, 0.34, 0.42, 0.32, 0.26)) as [number, number, number, number], 'skin') ??
@@ -316,6 +346,26 @@ export function PhotoAvatar({
         else if (crown && belowRatio < 0.07 && sidesVolume > 0.12) hairGuess = 'short';
         // Keep the user's current hairstyle when the guess is not confident.
         if (hairGuess === 'short' && (character.presentation === 'feminine' || !character.presentation)) hairGuess = null;
+
+        // --- accessory: strong dark bridge + dark eye band reads as eyewear
+        const eyeBand = rel(x, y, w, h, width, height, 0.16, 0.31, 0.68, 0.18);
+        const bridge = rel(x, y, w, h, width, height, 0.43, 0.36, 0.14, 0.11);
+        const leftCorner = rel(x, y, w, h, width, height, 0.12, 0.33, 0.1, 0.12);
+        const rightCorner = rel(x, y, w, h, width, height, 0.78, 0.33, 0.1, 0.12);
+        const eyeDark = darkShare(eyeBand.x0, eyeBand.y0, eyeBand.x1, eyeBand.y1);
+        const bridgeDark = darkShare(bridge.x0, bridge.y0, bridge.x1, bridge.y1);
+        const cornerDark = Math.max(
+          darkShare(leftCorner.x0, leftCorner.y0, leftCorner.x1, leftCorner.y1),
+          darkShare(rightCorner.x0, rightCorner.y0, rightCorner.x1, rightCorner.y1),
+        );
+        if (eyeDark > 0.56 && bridgeDark > 0.3) accessoryGuess = 'sunglasses';
+        else if (bridgeDark > 0.34 && cornerDark > 0.24 && eyeDark > 0.12 && eyeDark < 0.55) accessoryGuess = 'glasses';
+
+        // --- brows: a dense dark band just above the eyes suggests bold brows
+        const browBand = rel(x, y, w, h, width, height, 0.18, 0.24, 0.64, 0.12);
+        const browDark = darkShare(browBand.x0, browBand.y0, browBand.x1, browBand.y1);
+        if (browDark > 0.3) browGuess = 'bold';
+        else if (browDark > 0.16) browGuess = 'arched';
       } else {
         // No face box — fall back to gentle centre-region sampling.
         const skin = regionStats(ctx, width, height, 0.38, 0.36, 0.62, 0.62, 'any');
@@ -324,9 +374,11 @@ export function PhotoAvatar({
           regionStats(ctx, width, height, 0.32, 0.02, 0.68, 0.14, 'any');
         const eyeL = regionStats(ctx, width, height, 0.4, 0.43, 0.46, 0.5, 'dark');
         const eyeR = regionStats(ctx, width, height, 0.54, 0.43, 0.6, 0.5, 'dark');
+        const outfit = regionStats(ctx, width, height, 0.16, 0.78, 0.84, 0.98, 'nonskin');
         if (skin) skinTone = nearest(skin.hex, SKIN_TONES);
         if (hair) hairColor = nearest(hair.hex, HAIR_COLORS);
         if (eyeL || eyeR) eyeColor = nearest((eyeL ?? eyeR)!.hex, EYE_COLORS);
+        if (outfit && outfit.count > 140) outfitSample = nearest(outfit.hex, OUTFIT_COLORS);
       }
 
       // Stylized preview card: gentle posterize + saturation boost.
@@ -348,12 +400,18 @@ export function PhotoAvatar({
         faceShape,
       };
       if (hairGuess) patch.hairStyle = hairGuess;
+      if (outfitSample) patch.outfitColor = outfitSample;
+      if (accessoryGuess) patch.accessory = accessoryGuess as Character['accessory'];
+      if (browGuess) patch.browStyle = browGuess as Character['browStyle'];
 
       setSampled({
         patch,
         skinTone,
         hairColor,
         eyeColor,
+        outfitColor: outfitSample,
+        accessoryGuess,
+        browGuess,
         faceShape,
         hairGuess,
         detected,
@@ -456,11 +514,25 @@ export function PhotoAvatar({
               <span className="inline-flex items-center gap-1.5"><span className="h-4 w-4 rounded-full ring-1 ring-white/30" style={{ background: sampled.skinTone }} />Skin</span>
               <span className="inline-flex items-center gap-1.5"><span className="h-4 w-4 rounded-full ring-1 ring-white/30" style={{ background: sampled.hairColor }} />Hair</span>
               <span className="inline-flex items-center gap-1.5"><span className="h-4 w-4 rounded-full ring-1 ring-white/30" style={{ background: sampled.eyeColor }} />Eyes</span>
+              {sampled.outfitColor && (
+                <span className="inline-flex items-center gap-1.5"><span className="h-4 w-4 rounded-full ring-1 ring-white/30" style={{ background: sampled.outfitColor }} />Outfit</span>
+              )}
               <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px]">Face: {faceLabel}</span>
               {sampled.hairGuess && (
                 <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px]">Hair style: {sampled.hairGuess.replace('-', ' ')}</span>
               )}
+              {sampled.accessoryGuess && (
+                <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px]">Accessory: {sampled.accessoryGuess}</span>
+              )}
+              {sampled.browGuess && (
+                <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px]">Brows: {sampled.browGuess}</span>
+              )}
             </div>
+            <p className="text-[10px] leading-relaxed text-white/40">
+              {sampled.detected
+                ? 'Tip: better light and facing a window make face shape, hair and eyewear guesses even more accurate — and every guess stays editable below.'
+                : 'Tip: bright, even lighting and a straight-on angle improve the next capture. You can also tap any option below to change it.'}
+            </p>
             <div className="flex flex-wrap gap-2">
               <button type="button" onClick={apply} className="btn-primary px-4 py-2 text-sm">Use this 2D avatar & customize ✨</button>
               <button type="button" onClick={() => void start()} className="btn-ghost px-4 py-2 text-sm">Retake</button>

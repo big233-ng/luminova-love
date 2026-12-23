@@ -220,13 +220,19 @@ type DeezerTrack = {
 
 type MusicSearchResult = {
   tracks: DeezerTrack[];
-  source: 'deezer' | 'itunes' | 'archive' | 'youtube' | 'unknown';
+  source: 'deezer' | 'deezer-artist' | 'itunes' | 'archive' | 'youtube' | 'unknown';
   error?: string;
 };
 
 const MUSIC_SHELVES = [
   { id: 'howell', label: 'John Michael Howell', query: 'John Michael Howell love songs' },
+  { id: 'vaultboy', label: 'Vaultboy', query: 'Vaultboy' },
   { id: 'titiana', label: 'Titiana', query: 'Titiana' },
+  { id: 'keshi', label: 'Keshi', query: 'Keshi' },
+  { id: 'lauv', label: 'Lauv', query: 'Lauv' },
+  { id: 'gracie', label: 'Gracie Abrams', query: 'Gracie Abrams' },
+  { id: 'sabrina', label: 'Sabrina Carpenter', query: 'Sabrina Carpenter' },
+  { id: 'd4vd', label: 'd4vd', query: 'd4vd' },
   { id: 'love', label: 'Love songs', query: 'love songs 2025' },
   { id: 'kdrama', label: 'K-Drama OST', query: 'kdrama ost romance' },
   { id: 'cdrama', label: 'C-Drama romance', query: 'Chinese drama romantic piano' },
@@ -246,9 +252,9 @@ const MUSIC_SHELVES = [
   { id: 'throwbacks', label: 'Throwbacks', query: '2000s 90s throwback love songs' },
 ] as const;
 
-async function searchDeezer(query: string, source: 'preview' | 'full' = 'preview'): Promise<MusicSearchResult> {
+async function searchDeezer(query: string, source: 'preview' | 'full' = 'preview', limit = 12): Promise<MusicSearchResult> {
   const response = await fetch(
-    `/api/music?q=${encodeURIComponent(query)}&limit=12${source === 'full' ? '&source=youtube' : ''}`,
+    `/api/music?q=${encodeURIComponent(query)}&limit=${limit}${source === 'full' ? '&source=youtube' : ''}`,
   );
   const data = (await response.json().catch(() => null)) as {
     ok?: boolean;
@@ -292,6 +298,11 @@ export function MusicPanel({
   const [selectedDeezer, setSelectedDeezer] = useState<DeezerTrack | null>(null);
   const [resolving, setResolving] = useState(false);
   const resolveTokenRef = useRef(0);
+  // Auto-playing playlist built from the list the first song was picked from.
+  const [queue, setQueue] = useState<DeezerTrack[]>([]);
+  const [queueIndex, setQueueIndex] = useState(-1);
+  const queueRef = useRef<{ queue: DeezerTrack[]; index: number }>({ queue: [], index: -1 });
+  const playNextRef = useRef<() => void>(() => {});
   const audioRef = useRef<HTMLAudioElement>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const soundcloudWidgetRef = useRef<SoundCloudWidget | null>(null);
@@ -309,11 +320,11 @@ export function MusicPanel({
     currentStateRef.current = state;
   }, [state]);
 
-  const loadShelf = useCallback(async (query: string) => {
+  const loadShelf = useCallback(async (query: string, limit = 12) => {
     setShelfLoading(true);
     setShelfNote('');
     try {
-      const result = await searchDeezer(query, musicSource);
+      const result = await searchDeezer(query, musicSource, limit);
       setShelfTracks(result.tracks);
       if (result.source === 'youtube' && musicSource === 'full') {
         setShelfNote('Full songs streamed from YouTube.');
@@ -339,10 +350,18 @@ export function MusicPanel({
     if (info) void loadShelf(info.query);
   }, [loadShelf, shelf]);
 
-  const playDeezerTrack = useCallback(async (track: DeezerTrack) => {
+  const playDeezerTrack = useCallback(async (track: DeezerTrack, fromQueue = false) => {
     setSelectedDeezer(track);
     setError('');
     setUrl('');
+    if (!fromQueue) {
+      // Playing any song builds the playlist from the list it came from, so
+      // the next track starts automatically when this one ends.
+      const list = shelfTracks.length ? shelfTracks : [track];
+      const index = Math.max(0, list.findIndex((item) => item.id === track.id));
+      setQueue(list);
+      setQueueIndex(index);
+    }
     const token = ++resolveTokenRef.current;
     let youtubeId = track.youtubeId;
     if (!youtubeId && !track.full) {
@@ -376,7 +395,20 @@ export function MusicPanel({
     // Server loads music paused; start it for both of you right away.
     onSync(true, 0);
     onAction('MUSIC_PLAY');
-  }, [onAction, onLoad, onSync]);
+  }, [onAction, onLoad, onSync, shelfTracks]);
+
+  const playNext = useCallback(() => {
+    const { queue: list, index } = queueRef.current;
+    const nextIndex = index + 1;
+    if (nextIndex >= list.length) return;
+    setQueueIndex(nextIndex);
+    void playDeezerTrack(list[nextIndex], true);
+  }, [playDeezerTrack]);
+  playNextRef.current = playNext;
+
+  useEffect(() => {
+    queueRef.current = { queue, index: queueIndex };
+  }, [queue, queueIndex]);
 
   const drawVisualizer = useCallback(() => {
     const canvas = canvasRef.current;
@@ -459,7 +491,10 @@ export function MusicPanel({
     if (nextState === api.PlayerState.ENDED) {
       setPlaying(false);
       setLocalTime(0);
-      if (currentStateRef.current?.updatedBy === userId) onSync(false, 0);
+      if (currentStateRef.current?.updatedBy === userId) {
+        onSync(false, 0);
+        playNextRef.current();
+      }
       return;
     }
 
@@ -542,7 +577,10 @@ export function MusicPanel({
       widget.bind(api.Widget.Events.FINISH, () => {
         setPlaying(false);
         setLocalTime(0);
-        if (currentStateRef.current?.updatedBy === userId) onSync(false, 0);
+        if (currentStateRef.current?.updatedBy === userId) {
+          onSync(false, 0);
+          playNextRef.current();
+        }
       });
     }).catch((cause: unknown) => {
       if (active) setError(cause instanceof Error ? cause.message : 'SoundCloud playback is unavailable.');
@@ -665,7 +703,10 @@ export function MusicPanel({
               onTimeUpdate={(event) => setLocalTime(event.currentTarget.currentTime)}
               onEnded={() => {
                 setPlaying(false);
-                if (currentStateRef.current?.updatedBy === userId) onSync(false, 0);
+                if (currentStateRef.current?.updatedBy === userId) {
+                  onSync(false, 0);
+                  playNextRef.current();
+                }
               }}
             />
           </>
@@ -712,6 +753,9 @@ export function MusicPanel({
               <div className="h-full rounded-full bg-gradient-to-r from-love to-rose" style={{ width: `${duration > 0 ? Math.min(100, localTime / duration * 100) : 0}%` }} />
             </div>
             <button onClick={() => seek(10)} aria-label="Forward 10 seconds">⏩</button>
+            {queue.length > 0 && queueIndex >= 0 && queueIndex < queue.length - 1 && (
+              <button onClick={() => playNextRef.current()} aria-label="Next song" title="Next song in queue">⏭</button>
+            )}
           </div>
         )}
       </div>
@@ -728,11 +772,11 @@ export function MusicPanel({
               className="input h-9 w-44 py-1.5 text-xs"
               value={musicSearch}
               onChange={(event) => setMusicSearch(event.target.value)}
-              onKeyDown={(event) => { if (event.key === 'Enter' && musicSearch.trim()) void loadShelf(musicSearch.trim()); }}
+              onKeyDown={(event) => { if (event.key === 'Enter' && musicSearch.trim()) void loadShelf(musicSearch.trim(), 24); }}
               placeholder="Search love songs…"
               aria-label="Search love songs"
             />
-            <button type="button" className="btn-primary px-3 py-1.5 text-xs" onClick={() => musicSearch.trim() && void loadShelf(musicSearch.trim())}>Search</button>
+            <button type="button" className="btn-primary px-3 py-1.5 text-xs" onClick={() => musicSearch.trim() && void loadShelf(musicSearch.trim(), 24)}>Search</button>
           </div>
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-1.5">
@@ -760,6 +804,40 @@ export function MusicPanel({
               : 'Deezer/iTunes samples · full songs are fetched from YouTube on play'}
           </span>
         </div>
+        {queue.length > 1 && queueIndex >= 0 && (
+          <div className="mt-3 flex flex-wrap items-center gap-2 rounded-2xl border border-white/10 bg-black/25 px-3 py-2">
+            <span className="rounded-full bg-[#34D399]/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-200">
+              Playing {queueIndex + 1}/{queue.length}
+            </span>
+            <span className="min-w-0 truncate text-xs font-semibold text-white/85">
+              {queue[queueIndex]?.title}
+              <span className="font-normal text-white/45"> · {queue[queueIndex]?.artist?.name}</span>
+            </span>
+            {queueIndex < queue.length - 1 && (
+              <>
+                <span className="ml-auto text-[10px] uppercase tracking-wider text-white/35">Up next</span>
+                {queue.slice(queueIndex + 1, queueIndex + 5).map((item, offset) => (
+                  <button
+                    key={`${item.id}-${offset}`}
+                    type="button"
+                    onClick={() => {
+                      const nextIndex = queueIndex + 1 + offset;
+                      setQueueIndex(nextIndex);
+                      void playDeezerTrack(item, true);
+                    }}
+                    className="max-w-[190px] truncate rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] text-white/70 transition hover:border-white/25 hover:bg-white/10 hover:text-white"
+                    title={`Play ${item.title} — ${item.artist?.name}`}
+                  >
+                    ▶ {item.title}
+                  </button>
+                ))}
+                {queue.length - queueIndex - 1 > 4 && (
+                  <span className="text-[10px] text-white/40">+{queue.length - queueIndex - 5} more</span>
+                )}
+              </>
+            )}
+          </div>
+        )}
         <div className="mt-3 flex flex-wrap gap-1.5">
           {MUSIC_SHELVES.map((item) => (
             <button

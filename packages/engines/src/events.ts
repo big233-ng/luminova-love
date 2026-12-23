@@ -87,6 +87,10 @@ export const Events = {
   CALL_SIGNAL: 'call:signal',
   CALL_HANGUP: 'call:hangup',
 
+  // couple snaps (co-hosted live camera + filters, relayed through the room)
+  SNAP_SIGNAL: 'snap:signal',
+  SNAP_SENT: 'snap:sent',
+
   // live face blendshape sync (partner avatar mirrors your webcam face)
   LIVE_FACE: 'live:face',
 } as const;
