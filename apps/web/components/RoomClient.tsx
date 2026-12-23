@@ -55,6 +55,7 @@ import { GlassPanel, CharacterView } from '@luminova/ui';
 import { parseMediaUrl, parseMusicUrl, playSfx } from '@luminova/engines';
 import dynamic from 'next/dynamic';
 import { ActivityBar } from './ActivityBar';
+import { PartnerMood } from './PartnerMood';
 import { MediaShelf } from './MediaShelf';
 import { CharacterStage } from './CharacterStage';
 import { CharacterStudio } from './CharacterStudio';
@@ -1398,6 +1399,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
             <span className={`h-1.5 w-1.5 rounded-full ${partnerOnlineNow ? 'animate-pulse bg-emerald-300' : 'bg-white/30'}`} />
             {partnerOnlineNow ? `${partner?.name ?? 'Partner'} is here` : 'waiting for them'}
           </span>
+          <PartnerMood partnerOnline={partnerOnlineNow} partnerName={partner?.name} />
         </div>
         <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           <CallPanel
