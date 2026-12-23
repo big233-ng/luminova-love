@@ -72,6 +72,7 @@ export const Events = {
   // shared music
   MUSIC_LOAD: 'music:load',
   MUSIC_SYNC: 'music:sync',
+  MUSIC_LYRICS: 'music:lyrics',
   MUSIC_STATE: 'music:state',
 
   // watch-together invitations

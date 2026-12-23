@@ -98,6 +98,7 @@ export function CallPanel({
   onMusicLoad,
   onMusicSync,
   onMusicAction,
+  onMusicLyrics,
 }: {
   roomId: string | null;
   myId: string;
@@ -110,6 +111,7 @@ export function CallPanel({
   onMusicLoad?: (url: string, kind: MusicState['kind'], options?: MusicLoadOptions) => void;
   onMusicSync?: (playing: boolean, time: number, autoplay?: boolean) => void;
   onMusicAction?: (action: InteractionAction) => void;
+  onMusicLyrics?: (lyrics: string) => void;
 }) {
   const [status, setStatus] = useState<CallStatus>('idle');
   const [error, setError] = useState('');
@@ -634,6 +636,7 @@ export function CallPanel({
                 onLoad={onMusicLoad!}
                 onSync={onMusicSync!}
                 onAction={onMusicAction!}
+                onLyrics={onMusicLyrics}
               />
             </div>
           )}

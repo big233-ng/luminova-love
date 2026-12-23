@@ -187,7 +187,9 @@ export const db = {
   },
   joinRoom(code: string, token: string, userId: string): Room | null {
     const room = this.findRoom(code);
-    if (!room || room.inviteToken !== token) return null;
+    if (!room) return null;
+    // Existing members keep access even after losing the invite link/token.
+    if (room.inviteToken !== token && !room.members.includes(userId)) return null;
     if (!room.members.includes(userId)) room.members.push(userId);
     ensureRoomList(data.messages, room.id);
     ensureRoomList(data.timeline, room.id);

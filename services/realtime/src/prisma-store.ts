@@ -391,7 +391,12 @@ export const prismaDb = {
       where: { code: normalizeCode(code) },
       include: { members: true },
     });
-    if (!row || row.inviteToken !== token) return null;
+    if (!row) return null;
+    // A member keeps access to their room even after losing the invite link or
+    // token (the URL may have been cleaned, the link overwritten, etc.), so a
+    // room never looks "expired" to the people already inside it.
+    const alreadyMember = row.members.some((member) => member.userId === userId);
+    if (row.inviteToken !== token && !alreadyMember) return null;
     await prisma.roomMember.upsert({
       where: { roomId_userId: { roomId: row.id, userId } },
       create: { roomId: row.id, userId, role: 'member' },

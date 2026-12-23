@@ -350,6 +350,8 @@ export interface MusicState {
   queueIndex?: number;
   /** Whether the queue advances when a track ends. */
   autoplay?: boolean;
+  /** Lyrics the couple is writing together (shared, not persisted to the DB). */
+  lyrics?: string;
 }
 
 export interface WatchInvitePayload {

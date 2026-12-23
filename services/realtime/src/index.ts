@@ -2068,7 +2068,7 @@ io.on('connection', (socket) => {
   socket.on(
     Events.MUSIC_SYNC,
     async (
-      payload: { roomId?: string; playing?: boolean; time?: unknown; autoplay?: unknown },
+      payload: { roomId?: string; playing?: boolean; time?: unknown; autoplay?: unknown; url?: string },
       ack,
     ) => {
       try {
@@ -2081,6 +2081,15 @@ io.on('connection', (socket) => {
           const current = await musicStateFor(room.id);
           if (!current) {
             ack?.({ ok: false, error: 'No music loaded.' });
+            return;
+          }
+          // A heartbeat/seek from the previous track can arrive right after the
+          // queue advanced. Applying it would pause or seek the new song, so
+          // syncs are tagged with the track they belong to and stale ones are
+          // ignored.
+          const syncUrl = validateString(payload?.url, 1600, '');
+          if (syncUrl && current.url !== syncUrl) {
+            ack?.({ ok: true, state: current, stale: true });
             return;
           }
           const state: MusicState = {
@@ -2112,6 +2121,36 @@ io.on('connection', (socket) => {
       } catch (error) {
         ack?.({ ok: false, error: 'Failed to sync music.' });
         console.error('[music:sync] Error:', error);
+      }
+    },
+  );
+
+  // Shared lyrics pad: both partners edit the same text while a track plays.
+  // Kept in the in-memory music frame (like the queue) - no database columns.
+  socket.on(
+    Events.MUSIC_LYRICS,
+    async (payload: { roomId?: string; lyrics?: unknown }, ack) => {
+      try {
+        const user = await requireUser(socket, ack);
+        if (!user) return;
+        const roomId = validateString(payload?.roomId, 64, '');
+        const room = await resolveRoom(socket, roomId, ack);
+        if (!room) return;
+        const lyrics = typeof payload?.lyrics === 'string' ? payload.lyrics.slice(0, 4000) : '';
+        await withMusicLock(room.id, async () => {
+          const current = await musicStateFor(room.id);
+          if (!current) {
+            ack?.({ ok: false, error: 'Load a song first, then write lyrics.' });
+            return;
+          }
+          const state: MusicState = { ...current, lyrics, updatedAt: Date.now(), updatedBy: user.id };
+          rememberMusic(room.id, state);
+          ack?.({ ok: true, state });
+          io.to(room.id).emit(Events.MUSIC_STATE, state);
+        });
+      } catch (error) {
+        ack?.({ ok: false, error: 'Failed to save the lyrics.' });
+        console.error('[music:lyrics] Error:', error);
       }
     },
   );

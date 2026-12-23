@@ -196,6 +196,18 @@ function soundcloudEmbedUrl(url: string): string {
   return `https://w.soundcloud.com/player/?url=${encodeURIComponent(url)}&auto_play=false&visual=true`;
 }
 
+/** Spotify embed path, or null when the URL is not a usable Spotify link. */
+function spotifyEmbedPath(url: string | undefined): string | null {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    if (!/(^|\.)spotify\.com$/i.test(parsed.hostname)) return null;
+    return parsed.pathname.replace(/\/+$/, '') || null;
+  } catch {
+    return null;
+  }
+}
+
 function canAnalyzeAudio(url: string): boolean {
   try {
     return new URL(url).origin === window.location.origin;
@@ -328,6 +340,7 @@ export function MusicPanel({
   onLoad,
   onSync,
   onAction,
+  onLyrics,
   compact = false,
 }: {
   state: MusicState | null;
@@ -346,8 +359,10 @@ export function MusicPanel({
       time?: number;
     },
   ) => void;
-  onSync: (playing: boolean, time: number, autoplay?: boolean) => void;
+  onSync: (playing: boolean, time: number, autoplay?: boolean, url?: string) => void;
   onAction: (action: InteractionAction) => void;
+  /** Writes the shared lyrics pad (both partners see the same text). */
+  onLyrics?: (lyrics: string) => void;
 }) {
   const [url, setUrl] = useState('');
   const [error, setError] = useState('');
@@ -363,6 +378,9 @@ export function MusicPanel({
   const [musicSearch, setMusicSearch] = useState('');
   const [selectedTrack, setSelectedTrack] = useState<{ id: string; title: string } | null>(null);
   const [resolving, setResolving] = useState(false);
+  const [lyrics, setLyrics] = useState('');
+  const lyricsEditingRef = useRef(false);
+  const lyricsTimerRef = useRef<number | null>(null);
   const resolveTokenRef = useRef(0);
   const advanceRef = useRef<() => void>(() => {});
   const audioRef = useRef<HTMLAudioElement>(null);
@@ -385,6 +403,28 @@ export function MusicPanel({
   useEffect(() => {
     currentStateRef.current = state;
   }, [state]);
+
+  // Every sync is tagged with the track it was measured on; the server ignores
+  // a late heartbeat from the previous song after the queue advanced.
+  const sync = useCallback((playing: boolean, time: number, autoplay?: boolean) => {
+    onSync(playing, time, autoplay, currentStateRef.current?.url);
+  }, [onSync]);
+
+  // Shared lyrics pad: the room's text only replaces the textarea while the
+  // user is not typing in it (editing is tracked with focus/blur).
+  useEffect(() => {
+    if (!lyricsEditingRef.current) setLyrics(state?.lyrics ?? '');
+  }, [state?.lyrics]);
+
+  const changeLyrics = useCallback((value: string) => {
+    setLyrics(value);
+    if (lyricsTimerRef.current) window.clearTimeout(lyricsTimerRef.current);
+    lyricsTimerRef.current = window.setTimeout(() => onLyrics?.(value), 700);
+  }, [onLyrics]);
+
+  useEffect(() => () => {
+    if (lyricsTimerRef.current) window.clearTimeout(lyricsTimerRef.current);
+  }, []);
 
   const loadShelf = useCallback(async (query: string, limit = 24) => {
     setShelfLoading(true);
@@ -452,11 +492,16 @@ export function MusicPanel({
       }
       if (youtubeId) target = { ...target, youtubeId, kind: 'youtube', full: true };
       const nextQueue = list.map((item, itemIndex) => (itemIndex === index ? target : item));
+      // Only claim an embed kind when the URL really is that service: a shelf
+      // entry tagged spotify but carrying a direct MP3 used to render the audio
+      // URL inside the Spotify iframe and crash the panel mid-play.
       const playKind: MusicState['kind'] = youtubeId
         ? 'youtube'
-        : target.kind && target.kind !== 'youtube'
-          ? target.kind
-          : 'audio';
+        : target.kind === 'soundcloud' && /soundcloud\.com/i.test(target.preview)
+          ? 'soundcloud'
+          : target.kind === 'spotify' && /open\.spotify\.com/i.test(target.preview)
+            ? 'spotify'
+            : 'audio';
       const playUrl = youtubeId ? `https://music.youtube.com/watch?v=${youtubeId}` : target.preview;
       onLoad(playUrl, playKind, {
         queue: nextQueue,
@@ -497,14 +542,19 @@ export function MusicPanel({
 
   // Called by whichever client hits the end of a track. Both may fire at the
   // same moment; the server accepts only the first load for `fromIndex` and
-  // ignores the duplicate so the next song never restarts.
+  // ignores the duplicate so the next song never restarts. A per-track cooldown
+  // also swallows duplicate end events from the same player.
+  const lastAdvanceRef = useRef<{ url: string; at: number }>({ url: '', at: 0 });
   const advanceQueue = useCallback(() => {
     const current = currentStateRef.current;
     if (!current) return;
+    const last = lastAdvanceRef.current;
+    if (last.url === current.url && Date.now() - last.at < 4000) return;
+    lastAdvanceRef.current = { url: current.url, at: Date.now() };
     const list = current.queue ?? [];
     const index = typeof current.queueIndex === 'number' ? current.queueIndex : -1;
     if (current.autoplay === false || index < 0 || index + 1 >= list.length) {
-      onSync(false, 0);
+      sync(false, 0);
       return;
     }
     void launchAt(list, index + 1, {
@@ -512,7 +562,7 @@ export function MusicPanel({
       fromUrl: current.url,
       autoplay: true,
     });
-  }, [launchAt, onSync]);
+  }, [launchAt, sync]);
   advanceRef.current = advanceQueue;
 
   const drawVisualizer = useCallback(() => {
@@ -606,9 +656,9 @@ export function MusicPanel({
     if (nextState !== api.PlayerState.PLAYING && nextState !== api.PlayerState.PAUSED) return;
     setPlaying(nextPlaying);
     if (Date.now() - lastYouTubeCommandAtRef.current > 1500) {
-      onSync(nextPlaying, currentTime);
+      sync(nextPlaying, currentTime);
     }
-  }, [onSync]);
+  }, [sync]);
 
   const handleYouTubeError = useCallback((code: number) => {
     setError(`YouTube could not play this track (error ${code}). Open it in YouTube Music or try another link.`);
@@ -678,9 +728,10 @@ export function MusicPanel({
         if (current.playing) widget.play();
         else widget.pause();
       });
-      widget.bind(api.Widget.Events.PLAY, () => setPlaying(true));
-      widget.bind(api.Widget.Events.PAUSE, () => setPlaying(false));
+      widget.bind(api.Widget.Events.PLAY, () => { if (active) setPlaying(true); });
+      widget.bind(api.Widget.Events.PAUSE, () => { if (active) setPlaying(false); });
       widget.bind(api.Widget.Events.FINISH, () => {
+        if (!active) return;
         setPlaying(false);
         setLocalTime(0);
         advanceRef.current();
@@ -722,14 +773,14 @@ export function MusicPanel({
       if (current.kind === 'audio') {
         const audio = audioRef.current;
         if (!audio || audio.paused) return;
-        onSync(true, audio.currentTime);
+        sync(true, audio.currentTime);
       } else if (current.kind === 'youtube') {
         const player = youtubePlayerRef.current;
         if (!player) return;
         const time = Math.max(0, player.getCurrentTime());
         setLocalTime(time);
         setDuration(Math.max(0, player.getDuration()));
-        onSync(true, time);
+        sync(true, time);
       } else if (current.kind === 'soundcloud') {
         const widget = soundcloudWidgetRef.current;
         if (!widget) return;
@@ -737,13 +788,13 @@ export function MusicPanel({
           if (!Number.isFinite(milliseconds)) return;
           const seconds = milliseconds / 1000;
           setLocalTime(seconds);
-          onSync(true, seconds);
+          sync(true, seconds);
         });
         widget.getDuration((milliseconds) => setDuration(milliseconds / 1000));
       }
     }, 4000);
     return () => window.clearInterval(timer);
-  }, [onSync, playing, state?.kind]);
+  }, [sync, playing, state?.kind]);
 
   const load = useCallback(() => {
     const trimmed = url.trim();
@@ -781,9 +832,9 @@ export function MusicPanel({
       if (next) soundcloudWidgetRef.current?.play();
       else soundcloudWidgetRef.current?.pause();
     }
-    onSync(next, localTime);
+    sync(next, localTime);
     onAction('MUSIC_PLAY');
-  }, [commandYouTube, localTime, onSync, onAction, playing, setupVisualizer, state]);
+  }, [commandYouTube, localTime, sync, onAction, playing, setupVisualizer, state]);
 
   const seek = useCallback((seconds: number) => {
     const next = Math.max(0, localTime + seconds);
@@ -791,10 +842,35 @@ export function MusicPanel({
     if (state?.kind === 'audio' && audioRef.current) audioRef.current.currentTime = next;
     else if (state?.kind === 'youtube') commandYouTube('seek', next);
     else if (state?.kind === 'soundcloud') soundcloudWidgetRef.current?.seekTo(next * 1000);
-    onSync(playing, next);
-  }, [commandYouTube, localTime, onSync, playing, state]);
+    sync(playing, next);
+  }, [commandYouTube, localTime, sync, playing, state]);
 
   const parsedTrack = state ? parseMusicUrl(state.url) : null;
+  const spotifyPath = state?.kind === 'spotify' ? spotifyEmbedPath(state.url) : null;
+
+  const lyricsPad = onLyrics ? (
+    <div className="rounded-xl border border-white/10 bg-white/[0.03] px-2.5 py-1.5">
+      <p className="text-[10px] font-semibold uppercase tracking-wider text-white/45">
+        ✍️ Our lyrics {lyrics ? <span className="font-normal normal-case text-white/30">· {lyrics.length}/4000</span> : null}
+      </p>
+      <textarea
+        className="input mt-1.5 min-h-[76px] w-full resize-y py-1.5 text-xs leading-relaxed"
+        value={lyrics}
+        maxLength={4000}
+        onChange={(event) => changeLyrics(event.target.value)}
+        onFocus={() => {
+          lyricsEditingRef.current = true;
+        }}
+        onBlur={() => {
+          lyricsEditingRef.current = false;
+          onLyrics?.(lyrics);
+        }}
+        placeholder="Write a line, then your partner adds the next one…"
+        aria-label="Lyrics you are writing together"
+      />
+      <p className="mt-1 text-[9px] text-white/35">Shared live with your partner while this music session is open.</p>
+    </div>
+  ) : null;
 
   if (compact) {
     const current = queueIndex >= 0 ? queue[queueIndex] : null;
@@ -828,9 +904,9 @@ export function MusicPanel({
                   }}
                 />
               </>
-            ) : state?.kind === 'spotify' ? (
+            ) : state?.kind === 'spotify' && spotifyPath ? (
               <iframe
-                src={`https://open.spotify.com/embed${new URL(state.url).pathname}?utm_source=luminova-love&theme=0`}
+                src={`https://open.spotify.com/embed${spotifyPath}?utm_source=luminova-love&theme=0`}
                 className="h-full w-full rounded-2xl"
                 allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
                 loading="lazy"
@@ -893,7 +969,7 @@ export function MusicPanel({
             </span>
             <button
               type="button"
-              onClick={() => onSync(playing, localTime, !autoplay)}
+              onClick={() => sync(playing, localTime, !autoplay)}
               aria-pressed={autoplay}
               title="Automatically play the next song in this list when one ends"
               className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold transition ${
@@ -920,6 +996,8 @@ export function MusicPanel({
             )}
           </div>
         )}
+
+        {lyricsPad}
 
         <div className="flex gap-1.5">
           <input
@@ -1059,9 +1137,9 @@ export function MusicPanel({
               }}
             />
           </>
-        ) : state?.kind === 'spotify' ? (
+        ) : state?.kind === 'spotify' && spotifyPath ? (
           <iframe
-            src={`https://open.spotify.com/embed${new URL(state.url).pathname}?utm_source=luminova-love&theme=0`}
+            src={`https://open.spotify.com/embed${spotifyPath}?utm_source=luminova-love&theme=0`}
             className="h-[340px] w-full rounded-2xl"
             allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
             loading="lazy"
@@ -1108,6 +1186,8 @@ export function MusicPanel({
           </div>
         )}
       </div>
+
+      {lyricsPad}
 
       <section className="rounded-3xl border border-white/15 bg-white/[0.04] p-4" aria-label="Love song catalogue">
         <div className="flex flex-wrap items-end justify-between gap-2">
@@ -1165,7 +1245,7 @@ export function MusicPanel({
             {queueIndex >= 0 && (
               <button
                 type="button"
-                onClick={() => onSync(playing, localTime, !autoplay)}
+                onClick={() => sync(playing, localTime, !autoplay)}
                 aria-pressed={autoplay}
                 title="Automatically play the next song in this list when one ends"
                 className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold transition ${

@@ -28,6 +28,7 @@ import {
   detectServerUrl,
   getServerUrl,
   getSocket,
+  listRooms,
   loadSession,
   rememberRoom,
   request,
@@ -352,11 +353,23 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
           }
         }
         
-        const joined = await request<SocketResponse & RoomState>(Events.ROOM_JOIN, {
+        let joined = await request<SocketResponse & RoomState>(Events.ROOM_JOIN, {
           code: roomCode,
           token,
         });
-        
+        if (!joined.ok) {
+          // The URL token may be stale or was stripped from the link. This
+          // device already joined the room once, so retry with the saved token
+          // instead of declaring the room expired.
+          const saved = listRooms().find((item) => item.code === roomCode.toUpperCase());
+          if (saved?.token && saved.token !== token) {
+            joined = await request<SocketResponse & RoomState>(Events.ROOM_JOIN, {
+              code: roomCode,
+              token: saved.token,
+            });
+          }
+        }
+
         if (disposed) return;
         if (!joined.ok) {
           setError(joined.error ?? 'This invite did not work.');
@@ -898,14 +911,20 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
     emitAction('MUSIC_PLAY');
   }, [emitAction]);
 
-  const syncMusic = useCallback((playing: boolean, time: number, autoplay?: boolean) => {
+  const syncMusic = useCallback((playing: boolean, time: number, autoplay?: boolean, url?: string) => {
     if (!roomIdRef.current) return;
     getSocket().emit(Events.MUSIC_SYNC, {
       roomId: roomIdRef.current,
       playing,
       time,
+      ...(url ? { url } : {}),
       ...(autoplay === undefined ? {} : { autoplay }),
     });
+  }, []);
+
+  const saveLyrics = useCallback((lyrics: string) => {
+    if (!roomIdRef.current) return;
+    getSocket().emit(Events.MUSIC_LYRICS, { roomId: roomIdRef.current, lyrics });
   }, []);
 
   const updateQueue = useCallback((queue: MovieQueueItem[]) => {
@@ -1140,6 +1159,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
                   onLoad={loadMusic}
                   onSync={syncMusic}
                   onAction={emitAction}
+                  onLyrics={saveLyrics}
                   />
                 </div>
               ) : activity === 'drawing' ? (
@@ -1387,6 +1407,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
             onMusicLoad={loadMusic}
             onMusicSync={syncMusic}
             onMusicAction={emitAction}
+            onMusicLyrics={saveLyrics}
           />
           <PushSetup userId={session.id} />
           <PermissionsPanel />
