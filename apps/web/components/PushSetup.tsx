@@ -18,7 +18,7 @@ function urlBase64ToBytes(value: string): Uint8Array<ArrayBuffer> {
  * Opt-in Web Push. Notifications only start after the couple taps the bell —
  * no permission prompt on first load, no silent subscriptions.
  */
-export function PushSetup() {
+export function PushSetup({ userId }: { userId?: string | null }) {
   const [state, setState] = useState<PushState>('checking');
   const [busy, setBusy] = useState(false);
 
@@ -38,6 +38,16 @@ export function PushSetup() {
         const registration = await navigator.serviceWorker.ready;
         const existing = await registration.pushManager.getSubscription();
         if (!cancelled) setState(existing ? 'on' : 'off');
+        // Re-register an existing subscription so it is attached to this user
+        // and room notifications can be targeted to the partner only.
+        if (existing && userId) {
+          const serverUrl = await detectServerUrl();
+          await fetch(`${serverUrl}/api/push/subscribe`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ subscription: existing.toJSON(), userId }),
+          }).catch(() => undefined);
+        }
       } catch {
         if (!cancelled) setState('unsupported');
       }
@@ -45,7 +55,7 @@ export function PushSetup() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [userId]);
 
   async function enable() {
     setBusy(true);
@@ -74,7 +84,7 @@ export function PushSetup() {
       await fetch(`${serverUrl}/api/push/subscribe`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ subscription: subscription.toJSON() }),
+        body: JSON.stringify({ subscription: subscription.toJSON(), ...(userId ? { userId } : {}) }),
       });
       setState('on');
     } catch (error) {

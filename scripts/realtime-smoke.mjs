@@ -86,6 +86,43 @@ try {
   assert(joined.ok && joined.room?.id === created.room.id, 'room join failed');
   assert(joined.members?.length === 2, 'room join did not return two members');
 
+  // Upload capability token endpoint: valid room member gets a signed token,
+  // an invalid invite token is rejected.
+  const uploadTokenResponse = await fetch(
+    `${serverUrl}/api/rooms/${created.room.code}/uploads/token`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        roomId: created.room.id,
+        token: created.room.inviteToken,
+        userId: firstIdentity.user.id,
+      }),
+    },
+  );
+  const uploadToken = await uploadTokenResponse.json();
+  assert(
+    uploadTokenResponse.ok && uploadToken.ok && uploadToken.token && uploadToken.expiresAt > Date.now(),
+    'upload token issue failed',
+  );
+  const badUploadTokenResponse = await fetch(
+    `${serverUrl}/api/rooms/${created.room.code}/uploads/token`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        roomId: created.room.id,
+        token: 'not-the-invite-token',
+        userId: firstIdentity.user.id,
+      }),
+    },
+  );
+  const badUploadToken = await badUploadTokenResponse.json();
+  assert(
+    badUploadTokenResponse.status === 403 && !badUploadToken.ok,
+    'upload token endpoint accepted an invalid invite token',
+  );
+
   const typingFromFirst = waitFor(first, 'chat:typing');
   second.emit('chat:typing', { roomId: created.room.id, typing: true });
   const typingUpdate = await typingFromFirst;
@@ -100,6 +137,38 @@ try {
   assert(sent.ok && sent.message?.id, 'chat send failed');
   const delivered = await chatFromSecond;
   assert(delivered.id === sent.message.id, 'chat delivery mismatch');
+
+  // Video snap messages use the `video` chat kind.
+  const videoFromSecond = waitFor(second, 'chat:new');
+  const sentVideo = await request(first, 'chat:send', {
+    roomId: created.room.id,
+    text: 'https://example.test/snap.webm?s=smoke&f=hearts',
+    kind: 'video',
+    replyToId: null,
+  });
+  assert(sentVideo.ok && sentVideo.message?.kind === 'video', 'video chat send failed');
+  const deliveredVideo = await videoFromSecond;
+  assert(
+    deliveredVideo.id === sentVideo.message.id && deliveredVideo.kind === 'video',
+    'video chat delivery mismatch',
+  );
+
+  // Snap live co-host signaling relay (used for filters + co-host renegotiation).
+  const snapSignalFromSecond = waitFor(second, 'snap:signal');
+  const snapRelayed = await request(first, 'snap:signal', {
+    roomId: created.room.id,
+    toUserId: secondIdentity.user.id,
+    signal: { type: 'filter', filterId: 'hearts' },
+  });
+  assert(snapRelayed.ok, 'snap signal relay failed');
+  const snapSignal = await snapSignalFromSecond;
+  assert(
+    snapSignal.fromUserId === firstIdentity.user.id &&
+      snapSignal.toUserId === secondIdentity.user.id &&
+      snapSignal.signal?.type === 'filter' &&
+      snapSignal.signal?.filterId === 'hearts',
+    'snap signal payload mismatch',
+  );
 
   const reactionFromSecond = waitFor(second, 'chat:reaction:update');
   const reacted = await request(first, 'reaction:send', {

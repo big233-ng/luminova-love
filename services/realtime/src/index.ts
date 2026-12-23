@@ -34,11 +34,12 @@ import { Events, parseMusicUrl } from '@luminova/engines';
 import { db, dbMode, dbPing, flushPersistence, roomSnapshot } from './database';
 import {
   addSubscription,
-  notifyAll,
+  notifyRoom,
   pushConfigured,
   removeSubscription,
   webPushPublicKey,
 } from './push';
+import { issueUploadToken } from './upload-token';
 import { askCompanion, CompanionProviderError } from './ai';
 import {
   BillingProviderError,
@@ -274,6 +275,39 @@ app.post('/api/rooms', async (req, res) => {
     room,
     inviteUrl: `${CLIENT_ORIGIN}/room/${room.code}?token=${room.inviteToken}`,
   });
+});
+
+/**
+ * Issues a short-lived upload token for a verified room member. The Next.js
+ * upload endpoint verifies the HMAC and uses the claims for quota/abuse
+ * protection, so arbitrary visitors cannot write to the shared disk.
+ */
+app.post('/api/rooms/:code/uploads/token', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const { roomId, token, userId } = (req.body ?? {}) as {
+    roomId?: string;
+    token?: string;
+    userId?: string;
+  };
+  const room = await db.findRoom(req.params.code);
+  if (!room) {
+    res.status(404).json({ ok: false, error: 'Room not found.' });
+    return;
+  }
+  if (!token || room.inviteToken !== token) {
+    res.status(403).json({ ok: false, error: 'Invalid room invite token.' });
+    return;
+  }
+  if (roomId && room.id !== roomId) {
+    res.status(403).json({ ok: false, error: 'Room mismatch.' });
+    return;
+  }
+  if (!userId || !room.members.includes(userId)) {
+    res.status(403).json({ ok: false, error: 'Join this room before uploading.' });
+    return;
+  }
+  const issued = issueUploadToken(room.id, userId);
+  res.json({ ok: true, ...issued });
 });
 
 app.get('/api/rooms/:code', async (req, res) => {
@@ -733,7 +767,7 @@ io.on('connection', (socket) => {
           ack?.({ ok: false, error: 'Message cannot be empty.' });
           return;
         }
-        const CHAT_KINDS = ['text', 'sticker', 'gif', 'image', 'audio'] as const;
+        const CHAT_KINDS = ['text', 'sticker', 'gif', 'image', 'video', 'audio'] as const;
         const kind = CHAT_KINDS.includes(payload?.kind as (typeof CHAT_KINDS)[number])
           ? (payload.kind as (typeof CHAT_KINDS)[number])
           : 'text';
@@ -754,12 +788,17 @@ io.on('connection', (socket) => {
         ]);
         ack?.({ ok: true, message });
         io.to(room.id).emit(Events.CHAT_NEW, message);
-        void notifyAll({
-          title: `${user.name} sent you something 💗`,
+        const isSnap = kind === 'image' || kind === 'video';
+        void notifyRoom(room, user.id, {
+          title: isSnap ? `${user.name} sent you a snap 📸` : `${user.name} sent you something 💗`,
           // Ciphertext must never leak into a lock-screen notification.
-          body: text.startsWith('e2ee1.') ? 'A new private message — open your room to read it.' : text.slice(0, 140),
-          url: `/room/${room.code}?token=${room.inviteToken}`,
-          tag: 'chat',
+          body: isSnap
+            ? 'Open your room to see it.'
+            : text.startsWith('e2ee1.')
+              ? 'A new private message — open your room to read it.'
+              : text.slice(0, 140),
+          url: `/room/${room.code}?token=${room.inviteToken}${isSnap ? '&tab=snap' : ''}`,
+          tag: isSnap ? 'snap' : 'chat',
         });
       } catch (error) {
         ack?.({ ok: false, error: 'Failed to send message.' });
@@ -990,7 +1029,7 @@ io.on('connection', (socket) => {
       const shelf = await db.addShelfEntries(room.id, entries);
       ack?.({ ok: true, entries: shelf, added: entries.length });
       io.to(room.id).emit(Events.SHELF_STATE, { entries: shelf, updatedBy: user.id });
-      void notifyAll({
+      void notifyRoom(room, user.id, {
         title: `${user.name} linked something new for you two`,
         body: `${entries.length} title${entries.length === 1 ? '' : 's'} from ${entries[0].source.replace('-', ' ')} — open them together`,
         url: `/room/${room.code}?token=${room.inviteToken}`,
@@ -1100,7 +1139,7 @@ io.on('connection', (socket) => {
         ack?.({ ok: true, queue: items });
         io.to(room.id).emit(Events.QUEUE_STATE, { queue: items, updatedBy: user.id });
         if (added.length > 0) {
-          void notifyAll({
+          void notifyRoom(room, user.id, {
             title: `${user.name} added to your watch queue`,
             body: `“${added[0].title}” is ready to watch together`,
             url: `/room/${room.code}?token=${room.inviteToken}`,
@@ -1216,7 +1255,7 @@ io.on('connection', (socket) => {
         if (entry) {
           io.to(room.id).emit(Events.TIMELINE_NEW, entry);
           // Push keeps the offline partner in the loop for what the other "did".
-          void notifyAll({
+          void notifyRoom(room, user.id, {
             title: `${user.name} ${emote ? `sent ${emote}` : 'did something'}`,
             body: entry.label,
             url: `/room/${room.code}?token=${room.inviteToken}`,
@@ -1280,7 +1319,7 @@ io.on('connection', (socket) => {
         // Ring the partner's phone even if the tab is closed.
         const type = (signal as { type?: string }).type;
         if (type === 'offer') {
-          void notifyAll({
+          void notifyRoom(room, user.id, {
             title: `${user.name} is calling you 💞`,
             body: 'Tap to join the call.',
             url: `/room/${room.code}?token=${room.inviteToken}`,
@@ -1338,10 +1377,10 @@ io.on('connection', (socket) => {
         io.to(room.id).emit(Events.SNAP_SIGNAL, { fromUserId: user.id, toUserId, signal });
         const type = (signal as { type?: string }).type;
         if (type === 'invite') {
-          void notifyAll({
+          void notifyRoom(room, user.id, {
             title: `${user.name} wants to Snap together 📸`,
             body: 'Tap to join the live snap with filters.',
-            url: `/room/${room.code}?token=${room.inviteToken}`,
+            url: `/room/${room.code}?token=${room.inviteToken}&tab=snap`,
             tag: 'snap',
           });
         }
@@ -1414,7 +1453,7 @@ io.on('connection', (socket) => {
         emoji,
         at: Date.now(),
       });
-      void notifyAll({
+      void notifyRoom(room, user.id, {
         title: `${user.name} reacted ${emoji}`,
         body: messageId ? 'They reacted to your message 💞' : `A floating ${emoji} crossed your room`,
         url: `/room/${room.code}?token=${room.inviteToken}`,

@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import type { InteractionAction } from '@luminova/types';
+import type { ChatMessage, InteractionAction } from '@luminova/types';
 import { Events } from '@/lib/events';
 import { getSocket } from '@/lib/socket';
+import { uploadMedia } from '@/lib/upload-client';
 import {
   SNAP_FILTERS,
   SNAP_FILTER_CATEGORIES,
@@ -14,6 +15,7 @@ import {
   type SnapFilterCategory,
 } from '@/lib/snap-filters';
 import { SnapFilterOverlay } from './SnapFilterOverlay';
+import { SecureMedia } from './SecureMedia';
 
 type SnapSignal =
   | { type: 'invite' }
@@ -64,19 +66,34 @@ type CapturePreview =
 
 export function SnapPanel({
   roomId,
+  roomCode,
+  roomToken,
+  messages = [],
+  mediaKey = null,
+  partnerSeenId = null,
   myId,
   myName,
   partnerId,
   partnerName,
   partnerOnline,
+  onSendMessage,
   onAction,
 }: {
   roomId: string | null;
+  /** Room code / invite token for authenticating uploads. */
+  roomCode: string;
+  roomToken: string;
+  /** Room chat history, used for the snap inbox strip. */
+  messages?: ChatMessage[];
+  /** Room E2EE key used to encrypt snaps on-device before upload. */
+  mediaKey?: CryptoKey | null;
+  partnerSeenId?: string | null;
   myId: string;
   myName: string;
   partnerId: string | null;
   partnerName?: string | null;
   partnerOnline?: boolean;
+  onSendMessage: (text: string, kind: 'image' | 'video', replyToId?: string | null) => void;
   onAction: (action: InteractionAction) => void;
 }) {
   const [category, setCategory] = useState<SnapFilterCategory | 'all'>('all');
@@ -118,12 +135,36 @@ export function SnapPanel({
   filtersRef.current = { mine: filterId, theirs: partnerFilterId };
   const cohostRef = useRef(cohost);
   cohostRef.current = cohost;
+  const roleRef = useRef<'caller' | 'callee' | null>(null);
+  const reconnectTimerRef = useRef<number | null>(null);
+  const reconnectAttemptsRef = useRef(0);
+  const restartIceRef = useRef<(pc: RTCPeerConnection) => Promise<void>>(async () => {});
+  const uploadAuth = useMemo(
+    () =>
+      roomId && roomCode && roomToken
+        ? { roomCode, roomId, inviteToken: roomToken, userId: myId }
+        : null,
+    [myId, roomCode, roomId, roomToken],
+  );
 
   const filters = useMemo(
     () => SNAP_FILTERS.filter((f) => category === 'all' || f.category === category),
     [category],
   );
   const activeFilter = getSnapFilter(filterId);
+  // Shared snaps (photos & videos) from room chat, newest first.
+  const snapMessages = useMemo(
+    () =>
+      messages
+        .filter((message) => !message.deletedAt && (message.kind === 'image' || message.kind === 'video'))
+        .slice(-8)
+        .reverse(),
+    [messages],
+  );
+  const seenSource = useMemo(
+    () => (partnerSeenId ? messages.find((message) => message.id === partnerSeenId) ?? null : null),
+    [messages, partnerSeenId],
+  );
 
   const sendSignal = useCallback((toUserId: string | null | undefined, signal: SnapSignal) => {
     const rid = propsRef.current.roomId;
@@ -146,9 +187,21 @@ export function SnapPanel({
   }, [attachLocal]);
 
   const cleanupPeer = useCallback(() => {
-    if (recordTimerRef.current) window.clearTimeout(recordTimerRef.current);
-    pcRef.current?.close();
+    if (recordTimerRef.current) window.clearInterval(recordTimerRef.current);
+    recordTimerRef.current = null;
+    if (reconnectTimerRef.current) window.clearTimeout(reconnectTimerRef.current);
+    reconnectTimerRef.current = null;
+    reconnectAttemptsRef.current = 0;
+    roleRef.current = null;
+    const pc = pcRef.current;
     pcRef.current = null;
+    if (pc) {
+      pc.onicecandidate = null;
+      pc.ontrack = null;
+      pc.onconnectionstatechange = null;
+      pc.oniceconnectionstatechange = null;
+      pc.close();
+    }
     remoteStreamRef.current?.getTracks().forEach((track) => track.stop());
     remoteStreamRef.current = null;
     if (remoteVideoRef.current) remoteVideoRef.current.srcObject = null;
@@ -340,42 +393,39 @@ export function SnapPanel({
   // ------------------------------------------------------------------ send ---
   const sendSnap = useCallback(async () => {
     if (!preview || !roomId) return;
+    if (!uploadAuth) {
+      setError('Still connecting to your room — try sending that snap again in a second.');
+      return;
+    }
     const caption = preview.filterId !== 'none' ? getSnapFilter(preview.filterId).label : '';
     setSending(true);
     setError('');
     setNotice('');
     try {
       const isPhoto = preview.kind === 'photo';
-      const filename = isPhoto ? `snap-${Date.now()}.jpg` : `snap-${Date.now()}.webm`;
-      const response = await fetch('/api/uploads', {
-        method: 'POST',
-        headers: {
-          'content-type': preview.blob.type || (isPhoto ? 'image/jpeg' : 'video/webm'),
-          'x-file-name': encodeURIComponent(filename),
-        },
-        body: preview.blob,
+      const videoExt = preview.blob.type.includes('mp4')
+        ? 'mp4'
+        : preview.blob.type.includes('quicktime')
+          ? 'mov'
+          : 'webm';
+      const filename = isPhoto ? `snap-${Date.now()}.jpg` : `snap-${Date.now()}.${videoExt}`;
+      const { url } = await uploadMedia({
+        auth: uploadAuth,
+        kind: 'snap',
+        blob: preview.blob,
+        filename,
+        encryptKey: mediaKey,
       });
-      const data = (await response.json().catch(() => null)) as { ok?: boolean; url?: string; error?: string } | null;
-      if (!response.ok || !data?.url) throw new Error(data?.error ?? `Upload failed (${response.status})`);
-      const socket = getSocket();
-      if (isPhoto) {
-        socket.emit(Events.CHAT_SEND, {
-          roomId,
-          text: data.url,
-          kind: 'image',
-          replyToId: null,
-        });
-        socket.emit(Events.SNAP_SENT, { roomId, kind: 'photo', filter: caption, url: data.url });
-      } else {
-        socket.emit(Events.CHAT_SEND, {
-          roomId,
-          text: `📸 Snap video${caption ? ` · ${caption}` : ''}: ${data.url}`,
-          kind: 'text',
-          replyToId: null,
-        });
-        socket.emit(Events.SNAP_SENT, { roomId, kind: 'video', filter: caption, url: data.url });
-      }
-      setNotice(`${partnerName ?? 'Your partner'} got your ${preview.kind === 'photo' ? 'snap' : 'video snap'} 💌`);
+      // Keep the filter id on the URL so chat bubbles / the inbox can show
+      // which look was used, even after the media is encrypted.
+      const mediaUrl =
+        preview.filterId !== 'none' ? `${url}&f=${encodeURIComponent(preview.filterId)}` : url;
+      onSendMessage(mediaUrl, isPhoto ? 'image' : 'video', null);
+      setNotice(
+        `${partnerName ?? 'Your partner'} got your ${isPhoto ? 'snap' : 'video snap'}${
+          caption ? ` · ${caption}` : ''
+        } 💌`,
+      );
       discardPreview();
       onAction('HEART_EMOJI');
     } catch (err) {
@@ -383,7 +433,7 @@ export function SnapPanel({
     } finally {
       setSending(false);
     }
-  }, [discardPreview, filterId, onAction, partnerName, preview, roomId]);
+  }, [discardPreview, mediaKey, onAction, onSendMessage, partnerName, preview, roomId, uploadAuth]);
 
   // ------------------------------------------------------- co-host (WebRTC) --
   const ensurePeer = useCallback((targetId: string) => {
@@ -401,14 +451,80 @@ export function SnapPanel({
         void remoteVideoRef.current.play().catch(() => undefined);
       }
     };
-    pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'connected') setCohost('live');
-      if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
-        setCohostError('The live feed dropped. Press “Snap together” to reconnect.');
+    const handleState = () => {
+      if (pcRef.current !== pc) return;
+      if (pc.connectionState === 'connected') {
+        reconnectAttemptsRef.current = 0;
+        if (reconnectTimerRef.current) {
+          window.clearTimeout(reconnectTimerRef.current);
+          reconnectTimerRef.current = null;
+        }
+        setCohost('live');
+        return;
+      }
+      if (pc.connectionState === 'failed') {
+        void restartIceRef.current(pc);
+        return;
+      }
+      if (pc.connectionState === 'disconnected' && !reconnectTimerRef.current) {
+        // Transient blips often recover by themselves; wait before restarting ICE.
+        reconnectTimerRef.current = window.setTimeout(() => {
+          reconnectTimerRef.current = null;
+          if (pcRef.current === pc && pc.connectionState === 'disconnected') {
+            void restartIceRef.current(pc);
+          }
+        }, 2500);
       }
     };
+    pc.onconnectionstatechange = handleState;
+    pc.oniceconnectionstatechange = handleState;
     return pc;
   }, [sendSignal]);
+
+  // Caller-driven ICE restart + offer/answer renegotiation when the live feed drops.
+  restartIceRef.current = async (pc) => {
+    if (pcRef.current !== pc || cohostRef.current === 'idle') return;
+    if (roleRef.current !== 'caller') {
+      // Wait for the caller's fresh offer; only surface an error if it never lands.
+      if (reconnectTimerRef.current) return;
+      reconnectTimerRef.current = window.setTimeout(() => {
+        reconnectTimerRef.current = null;
+        if (pcRef.current === pc && pc.connectionState !== 'connected' && cohostRef.current !== 'idle') {
+          setCohostError('The live feed dropped. Press “Snap together” to reconnect.');
+        }
+      }, 10000);
+      return;
+    }
+    if (reconnectAttemptsRef.current >= 4) {
+      if (reconnectTimerRef.current) window.clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
+      setCohostError('The live feed dropped. Press “Snap together” to reconnect.');
+      return;
+    }
+    reconnectAttemptsRef.current += 1;
+    const target = propsRef.current.partnerId;
+    if (!target) return;
+    try {
+      const offer = await pc.createOffer({
+        iceRestart: true,
+        offerToReceiveAudio: true,
+        offerToReceiveVideo: true,
+      });
+      await pc.setLocalDescription(offer);
+      sendSignal(target, { type: 'offer', sdp: offer });
+      if (reconnectTimerRef.current) window.clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = window.setTimeout(() => {
+        reconnectTimerRef.current = null;
+        if (pcRef.current === pc && pc.connectionState !== 'connected' && cohostRef.current !== 'idle') {
+          void restartIceRef.current(pc);
+        }
+      }, 5000);
+    } catch {
+      if (reconnectTimerRef.current) window.clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
+      setCohostError('The live feed dropped. Press “Snap together” to reconnect.');
+    }
+  };
 
   const flushIce = useCallback(async (pc: RTCPeerConnection) => {
     const queued = iceQueueRef.current.splice(0);
@@ -420,6 +536,8 @@ export function SnapPanel({
   const inviteCohost = useCallback(async () => {
     const target = propsRef.current.partnerId;
     if (!target || !propsRef.current.roomId) return;
+    roleRef.current = 'caller';
+    reconnectAttemptsRef.current = 0;
     setCohostError('');
     setCohost('calling');
     try {
@@ -451,6 +569,7 @@ export function SnapPanel({
       setCohostError('The live invite is still arriving — try again in a second.');
       return;
     }
+    roleRef.current = 'callee';
     setCohostError('');
     setCohost('connecting');
     try {
@@ -527,9 +646,31 @@ export function SnapPanel({
       if (signal.type === 'invite') {
         if (cohostRef.current === 'idle') setCohost('incoming');
       } else if (signal.type === 'offer') {
-        pendingOfferRef.current = signal.sdp;
-        setOfferReady(true);
-        setCohost((current) => (current === 'idle' || current === 'calling' ? 'incoming' : current));
+        const pc = pcRef.current;
+        if (
+          pc &&
+          pc.remoteDescription &&
+          (cohostRef.current === 'live' || cohostRef.current === 'connecting')
+        ) {
+          // Renegotiation / ICE restart offer from the caller while live.
+          void (async () => {
+            try {
+              await pc.setRemoteDescription(signal.sdp);
+              await flushIce(pc);
+              const answer = await pc.createAnswer();
+              await pc.setLocalDescription(answer);
+              sendSignal(payload.fromUserId, { type: 'answer', sdp: answer });
+            } catch {
+              if (pcRef.current === pc) {
+                setCohostError('Could not reconnect the live feed. Try again.');
+              }
+            }
+          })();
+        } else {
+          pendingOfferRef.current = signal.sdp;
+          setOfferReady(true);
+          setCohost((current) => (current === 'idle' || current === 'calling' ? 'incoming' : current));
+        }
       } else if (signal.type === 'answer') {
         const pc = pcRef.current;
         if (pc) {
@@ -564,6 +705,16 @@ export function SnapPanel({
       socket.off(Events.SNAP_SIGNAL, onSignal);
     };
   }, [cleanupPeer, flushIce, partnerName, sendSignal]);
+
+  // End the live co-host session if the partner drops offline.
+  useEffect(() => {
+    if (cohost !== 'live' || partnerOnline !== false) return;
+    sendSignal(propsRef.current.partnerId, { type: 'bye' });
+    cleanupPeer();
+    setCohost('idle');
+    setFilterTarget('me');
+    setCohostError(`${partnerName ?? 'Your partner'} went offline — the live snap ended.`);
+  }, [cleanupPeer, cohost, partnerName, partnerOnline, sendSignal]);
 
   useEffect(() => () => {
     stopCamera();
@@ -957,6 +1108,52 @@ export function SnapPanel({
           </div>
         </>
       )}
+
+      {/* Snap inbox — shared photos & video snaps, decrypted on-device. */}
+      <div className="rounded-3xl border border-white/10 bg-white/[0.04] p-3 sm:p-4">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs font-semibold uppercase tracking-wider text-white/55">📬 Snap inbox</p>
+          <span className="text-[10px] text-white/35">Private to your room · unlocked on your device</span>
+        </div>
+        {snapMessages.length === 0 ? (
+          <p className="text-xs text-white/45">
+            Snaps you and {partnerName ?? 'your partner'} send each other will land here.
+          </p>
+        ) : (
+          <div className="scroll-thin flex gap-3 overflow-x-auto pb-1">
+            {snapMessages.map((message) => {
+              const mine = message.senderId === myId;
+              const seenByPartner = Boolean(seenSource && message.createdAt <= seenSource.createdAt);
+              const statusLabel = seenByPartner ? 'Seen' : partnerOnline ? 'Delivered' : 'Sent';
+              return (
+                <div key={message.id} className="w-32 shrink-0 space-y-1">
+                  <div className="aspect-[3/4] overflow-hidden rounded-xl border border-white/10 bg-black/50">
+                    <SecureMedia
+                      src={message.text}
+                      kind={message.kind === 'video' ? 'video' : 'image'}
+                      cryptoKey={mediaKey}
+                      controls={message.kind === 'video'}
+                      muted
+                      compact
+                      alt={message.kind === 'video' ? 'Shared video snap' : 'Shared photo snap'}
+                      className="h-full w-full object-cover"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between gap-1 px-0.5 text-[10px] text-white/50">
+                    <span className="truncate">{mine ? 'You' : message.senderName}</span>
+                    <span
+                      className={seenByPartner ? 'font-semibold text-emerald-300' : ''}
+                      title={mine ? statusLabel : 'Received'}
+                    >
+                      {mine ? statusLabel : '💌'}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

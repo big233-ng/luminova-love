@@ -186,7 +186,7 @@ export interface Room {
   queue?: MovieQueueItem[];
 }
 
-export type ChatKind = 'text' | 'sticker' | 'gif' | 'image' | 'audio' | 'system';
+export type ChatKind = 'text' | 'sticker' | 'gif' | 'image' | 'video' | 'audio' | 'system';
 
 export interface ChatMessage {
   id: string;

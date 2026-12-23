@@ -11,9 +11,13 @@ import { EmojiPicker } from './chat/EmojiPicker';
 import { StickerPicker } from './chat/StickerPicker';
 import { GifPicker, isGifUrl } from './chat/GifPicker';
 import { resolveSticker } from './chat/stickers';
+import { SecureMedia } from './SecureMedia';
+import { uploadMedia, type UploadAuth } from '@/lib/upload-client';
+import { isEncryptedMediaUrl } from '@/lib/e2ee';
+import { getSnapFilter } from '@/lib/snap-filters';
 
 /** Kinds a user can actually send (system messages are server-only). */
-export type SendableKind = 'text' | 'sticker' | 'gif' | 'image' | 'audio';
+export type SendableKind = 'text' | 'sticker' | 'gif' | 'image' | 'video' | 'audio';
 
 export interface ChatPartner {
   id: string;
@@ -39,6 +43,10 @@ interface ChatPanelProps {
   /** Renders a close button and full-height drawer styling (mobile). */
   onClose?: () => void;
   className?: string;
+  /** Room E2EE key used to decrypt private media (photos, voice notes, snaps). */
+  mediaKey?: CryptoKey | null;
+  /** Room membership proof for authenticated uploads. */
+  uploadAuth?: UploadAuth | null;
 }
 
 type PickerTab = 'emoji' | 'stickers' | 'gifs';
@@ -125,6 +133,18 @@ function groupRows(messages: ChatMessage[], myId: string): Row[] {
   return rows;
 }
 
+function snapFilterBadge(url: string): string | null {
+  if (!url.includes('f=')) return null;
+  try {
+    const id = new URL(url, 'https://local.invalid').searchParams.get('f');
+    if (!id || id === 'none') return null;
+    const filter = getSnapFilter(id);
+    return filter.id === 'none' ? null : `${filter.emoji} ${filter.label}`;
+  } catch {
+    return null;
+  }
+}
+
 export function ChatPanel({
   messages,
   myId,
@@ -140,6 +160,8 @@ export function ChatPanel({
   partner,
   onClose,
   className = '',
+  mediaKey = null,
+  uploadAuth = null,
 }: ChatPanelProps) {
   const [draft, setDraft] = useState('');
   const [tracker] = useState(() => new InteractionTracker());
@@ -155,7 +177,7 @@ export function ChatPanel({
   const [searchOpen, setSearchOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [pinnedId, setPinnedId] = useState<string | null>(null);
-  const [lightbox, setLightbox] = useState<string | null>(null);
+  const [lightbox, setLightbox] = useState<{ src: string; kind: 'image' | 'gif' } | null>(null);
   const [editing, setEditing] = useState<ChatMessage | null>(null);
   const [recording, setRecording] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
@@ -372,20 +394,22 @@ export function ChatPanel({
   }
 
   async function uploadPhoto(file: File) {
+    if (!uploadAuth) {
+      setChatError('Still connecting to your room — try sending that photo again in a second.');
+      if (fileRef.current) fileRef.current.value = '';
+      return;
+    }
     setUploading(true);
     setChatError('');
     try {
-      const res = await fetch('/api/uploads', {
-        method: 'POST',
-        headers: {
-          'content-type': file.type || 'image/jpeg',
-          'x-file-name': encodeURIComponent(file.name || 'photo.jpg'),
-        },
-        body: file,
+      const { url } = await uploadMedia({
+        auth: uploadAuth,
+        kind: 'image',
+        blob: file,
+        filename: file.name || 'photo.jpg',
+        encryptKey: mediaKey,
       });
-      const data = (await res.json()) as { ok?: boolean; url?: string; error?: string };
-      if (!res.ok || !data.url) throw new Error(data.error ?? `Upload failed (${res.status})`);
-      onSend(data.url, 'image', null);
+      onSend(url, 'image', null);
       onAction('TAP');
     } catch (error) {
       setChatError(error instanceof Error ? error.message : 'Could not upload that photo.');
@@ -452,21 +476,22 @@ export function ChatPanel({
 
   async function uploadVoice(blob: Blob) {
     if (blob.size < 800) return; // an accidental tap, not a note
+    if (!uploadAuth) {
+      setChatError('Still connecting to your room — try recording that voice note again in a second.');
+      return;
+    }
     setUploading(true);
     setChatError('');
     try {
       const ext = blob.type.includes('mp4') ? 'm4a' : blob.type.includes('ogg') ? 'ogg' : 'weba';
-      const res = await fetch('/api/uploads', {
-        method: 'POST',
-        headers: {
-          'content-type': blob.type || 'audio/webm',
-          'x-file-name': encodeURIComponent(`voice-${Date.now()}.${ext}`),
-        },
-        body: blob,
+      const { url } = await uploadMedia({
+        auth: uploadAuth,
+        kind: 'audio',
+        blob,
+        filename: `voice-${Date.now()}.${ext}`,
+        encryptKey: mediaKey,
       });
-      const data = (await res.json()) as { ok?: boolean; url?: string; error?: string };
-      if (!res.ok || !data.url) throw new Error(data.error ?? `Upload failed (${res.status})`);
-      onSend(data.url, 'audio', null);
+      onSend(url, 'audio', null);
       onAction('MUSIC_PLAY');
     } catch (error) {
       setChatError(error instanceof Error ? error.message : 'Could not send that voice note.');
@@ -694,6 +719,8 @@ export function ChatPanel({
                 ? resolveSticker(message.text) ?? { emoji: '✨', label: message.text }
                 : null;
             const showImage = !deleted && (message.kind === 'gif' || message.kind === 'image');
+            const showVideo = !deleted && message.kind === 'video';
+            const snapBadge = message.kind === 'image' || message.kind === 'video' ? snapFilterBadge(message.text) : null;
             const seenSource = partnerSeenId ? byId.get(partnerSeenId) : null;
             const seenByPartner = Boolean(seenSource && message.createdAt <= seenSource.createdAt);
             const menuOpen = menuFor === message.id;
@@ -780,7 +807,11 @@ export function ChatPanel({
                                 ? '✨ sticker'
                                 : quoted.kind === 'gif' || quoted.kind === 'image'
                                   ? '📷 media'
-                                  : quoted.text}
+                                  : quoted.kind === 'video'
+                                    ? '🎥 video snap'
+                                    : quoted.kind === 'audio'
+                                      ? '🎤 voice note'
+                                      : quoted.text}
                           </p>
                         </div>
                       )}
@@ -792,19 +823,41 @@ export function ChatPanel({
                           type="button"
                           onClick={(event) => {
                             event.stopPropagation();
-                            setLightbox(message.text);
+                            setLightbox({ src: message.text, kind: message.kind === 'gif' ? 'gif' : 'image' });
                           }}
-                          className="block"
+                          className="block text-left"
                           aria-label={message.kind === 'gif' ? 'Open GIF' : 'Open photo'}
                         >
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
+                          <SecureMedia
                             src={message.text}
+                            kind={message.kind === 'gif' ? 'gif' : 'image'}
+                            cryptoKey={mediaKey}
                             alt={message.kind === 'gif' ? 'GIF' : 'Photo'}
-                            loading="lazy"
                             className="max-h-64 w-auto max-w-full rounded-xl object-contain"
                           />
+                          {snapBadge && (
+                            <span className="mt-1 inline-block rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-medium text-white/85">
+                              📸 {snapBadge}
+                            </span>
+                          )}
                         </button>
+                      ) : showVideo ? (
+                        <div className="space-y-1" onClick={(event) => event.stopPropagation()}>
+                          <SecureMedia
+                            src={message.text}
+                            kind="video"
+                            cryptoKey={mediaKey}
+                            controls
+                            playsInline
+                            alt="Video snap"
+                            className="max-h-72 w-full max-w-full rounded-xl bg-black object-contain"
+                          />
+                          {snapBadge && (
+                            <span className="inline-block rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-medium text-white/85">
+                              📸 {snapBadge}
+                            </span>
+                          )}
+                        </div>
                       ) : sticker ? (
                         <span className="flex flex-col items-center gap-0.5 py-1" title={sticker.label}>
                           <span className="text-5xl leading-none drop-shadow-[0_6px_16px_rgba(255,92,240,0.35)]">
@@ -812,13 +865,16 @@ export function ChatPanel({
                           </span>
                         </span>
                       ) : message.kind === 'audio' ? (
-                        <audio
-                          controls
-                          preload="metadata"
-                          src={message.text}
-                          className="w-56 max-w-full"
-                          aria-label="Voice note"
-                        />
+                        <div onClick={(event) => event.stopPropagation()}>
+                          <SecureMedia
+                            src={message.text}
+                            kind="audio"
+                            cryptoKey={mediaKey}
+                            controls
+                            alt="Voice note"
+                            className="w-56 max-w-full"
+                          />
+                        </div>
                       ) : message.kind === 'system' ? (
                         <span className="text-xs uppercase tracking-wide text-white/55">{message.text}</span>
                       ) : (
@@ -1289,24 +1345,34 @@ export function ChatPanel({
             aria-label="Shared media viewer"
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <motion.img
+            <motion.div
               initial={{ scale: 0.92 }}
               animate={{ scale: 1 }}
               exit={{ scale: 0.95 }}
-              src={lightbox}
-              alt="Shared media"
-              className="max-h-full max-w-full rounded-2xl object-contain shadow-2xl"
-            />
+              className="max-h-full max-w-full"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <SecureMedia
+                src={lightbox.src}
+                kind={lightbox.kind}
+                cryptoKey={mediaKey}
+                loading="eager"
+                alt="Shared media"
+                className="max-h-[92vh] max-w-[94vw] rounded-2xl object-contain shadow-2xl"
+              />
+            </motion.div>
             <div className="absolute right-3 top-3 flex gap-2">
-              <a
-                href={lightbox}
-                target="_blank"
-                rel="noreferrer"
-                onClick={(event) => event.stopPropagation()}
-                className="rounded-full bg-white/15 px-3 py-1.5 text-xs text-white backdrop-blur hover:bg-white/25"
-              >
-                Open ↗
-              </a>
+              {!isEncryptedMediaUrl(lightbox.src) && (
+                <a
+                  href={lightbox.src}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={(event) => event.stopPropagation()}
+                  className="rounded-full bg-white/15 px-3 py-1.5 text-xs text-white backdrop-blur hover:bg-white/25"
+                >
+                  Open ↗
+                </a>
+              )}
               <button
                 type="button"
                 onClick={() => setLightbox(null)}

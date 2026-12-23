@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { NextResponse, type NextRequest } from 'next/server';
+import { verifyUploadFileSignature } from '@/lib/upload-signing';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -37,6 +38,8 @@ const MIME: Record<string, string> = {
   png: 'image/png',
   webp: 'image/webp',
   gif: 'image/gif',
+  // Client-side encrypted envelope: opaque bytes, decrypted in the browser.
+  enc: 'application/octet-stream',
 };
 
 async function resolveFile(id: string): Promise<string | null> {
@@ -64,8 +67,13 @@ function buildResponse(full: string, id: string, size: number, request: NextRequ
   const baseHeaders: Record<string, string> = {
     'Content-Type': contentType,
     'Accept-Ranges': 'bytes',
-    'Cache-Control': 'public, max-age=31536000, immutable',
-    'Content-Disposition': 'inline',
+    // Media URLs are signed capabilities for a private room: never shared-cache.
+    'Cache-Control': 'private, max-age=3600',
+    'Content-Disposition': `inline; filename="${id}"`,
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': "default-src 'none'; sandbox",
+    'Cross-Origin-Resource-Policy': 'same-origin',
+    'Referrer-Policy': 'no-referrer',
   };
 
   const range = request.headers.get('range');
@@ -105,11 +113,22 @@ function buildResponse(full: string, id: string, size: number, request: NextRequ
   return new NextResponse(stream, { status: 200, headers });
 }
 
+function deny(): NextResponse {
+  return NextResponse.json(
+    { ok: false, error: 'This media link is missing or has an invalid signature.' },
+    { status: 403, headers: { 'Cache-Control': 'no-store' } },
+  );
+}
+
 export async function GET(request: NextRequest, { params }: { params: { id: string } }) {
   const id = decodeURIComponent(params.id ?? '');
+  if (!verifyUploadFileSignature(id, request.nextUrl.searchParams.get('s'))) return deny();
   const full = await resolveFile(id);
   if (!full) {
-    return NextResponse.json({ ok: false, error: 'That uploaded file was not found.' }, { status: 404 });
+    return NextResponse.json(
+      { ok: false, error: 'That uploaded file was not found.' },
+      { status: 404, headers: { 'Cache-Control': 'no-store' } },
+    );
   }
   const info = await stat(full);
   return buildResponse(full, id, info.size, request, false);
@@ -117,6 +136,9 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
 
 export async function HEAD(request: NextRequest, { params }: { params: { id: string } }) {
   const id = decodeURIComponent(params.id ?? '');
+  if (!verifyUploadFileSignature(id, request.nextUrl.searchParams.get('s'))) {
+    return new NextResponse(null, { status: 403, headers: { 'Cache-Control': 'no-store' } });
+  }
   const full = await resolveFile(id);
   if (!full) return new NextResponse(null, { status: 404 });
   const info = await stat(full);

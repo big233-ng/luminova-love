@@ -62,6 +62,7 @@ import { PermissionsPanel } from './PermissionsPanel';
 import { TimelinePanel } from './TimelinePanel';
 import { PICTIONARY_PROMPTS } from '@/lib/game-prompts';
 import { scrollToElement } from '@/lib/scroll';
+import { uploadAuthFor } from '@/lib/upload-client';
 
 // The activity panels are split into their own chunks: a phone only downloads
 // the tab it is actually looking at instead of the whole room bundle.
@@ -160,6 +161,14 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
   const [partnerSeenId, setPartnerSeenId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [activity, setActivity] = useState<ActivityType>('movie');
+  const activityRef = useRef<ActivityType>('movie');
+  const [snapAlert, setSnapAlert] = useState<{
+    id: string;
+    senderName: string;
+    kind: 'image' | 'video';
+    key: number;
+  } | null>(null);
+  const wantedSnapRef = useRef(searchParams.get('tab') === 'snap');
   // Phone layout switches between the "Together" stage view and the selected
   // panel view; choosing any tab opens its panel automatically.
   const [panelView, setPanelView] = useState(false);
@@ -181,6 +190,16 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
     const timer = window.setTimeout(() => setEmotePop(null), 2400);
     return () => window.clearTimeout(timer);
   }, [emotePop]);
+
+  useEffect(() => {
+    if (!snapAlert) return;
+    const timer = window.setTimeout(() => setSnapAlert(null), 9000);
+    return () => window.clearTimeout(timer);
+  }, [snapAlert]);
+
+  useEffect(() => {
+    activityRef.current = activity;
+  }, [activity]);
 
   // Opening the drawer (or a new message while it is open) clears the badge.
   useEffect(() => {
@@ -380,6 +399,13 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
         });
         setGameStates(joined.game ? { [joined.game.game]: joined.game } : {});
         setActivity((joined.room.activity as ActivityType) ?? 'movie');
+        if (wantedSnapRef.current) {
+          wantedSnapRef.current = false;
+          setActivity('snap');
+          window.setTimeout(() => {
+            if (!disposed) focusActivity('snap');
+          }, 220);
+        }
         // A member only counts as present if the server still marks them online
         // and their presence isn't stale (heartbeats run every 20s).
         const now = Date.now();
@@ -415,6 +441,17 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
         }
         setState((prev) => ({ ...prev, messages: [...prev.messages, decoded] }));
         setChatUnread((count) => count + 1);
+        if (
+          (decoded.kind === 'image' || decoded.kind === 'video') &&
+          decoded.senderId !== stored.id
+        ) {
+          setSnapAlert({
+            id: decoded.id,
+            senderName: decoded.senderName || 'Your love',
+            kind: decoded.kind,
+            key: Date.now(),
+          });
+        }
         const popEmote = keywordEmote(decoded.text);
         if (popEmote) {
           setEmotePop({ emote: popEmote, name: message.senderName, isMe: message.senderId === stored.id, key: Date.now() });
@@ -535,6 +572,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
 
     const onActivity = (payload: { activity: ActivityType }) => {
       setPartnerActivity(payload.activity);
+      activityRef.current = payload.activity;
       setActivity(payload.activity);
       focusActivity(payload.activity);
     };
@@ -637,7 +675,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
       socket.off(Events.ROOM_ACTIVITY_UPDATE, onActivity);
       socket.off(Events.WAVE_STATE, onWaveState);
     };
-  }, [roomCode, token, router, serverReady]);
+  }, [focusActivity, roomCode, token, router, serverReady]);
 
   const emitAction = useCallback((action: InteractionAction, emote?: EmoteType) => {
     if (!roomIdRef.current || !session) return;
@@ -722,6 +760,14 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
     if (!session) return null;
     return state.members.find((member) => member.id !== session.id) ?? null;
   }, [state.members, session]);
+
+  const uploadAuth = useMemo(
+    () => uploadAuthFor(state.room, session?.id),
+    [state.room, session?.id],
+  );
+  // The key is stored in a ref before `secure` state updates, so any render
+  // after the room unlocks has it available for decrypting media.
+  const mediaKey = secureRef.current?.key ?? null;
 
   const partnerCharacter: Character = partner?.character ?? {
     id: 'waiting',
@@ -838,6 +884,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
 
   const gotoActivity = useCallback((next: ActivityType) => {
     setActivity(next);
+    activityRef.current = next;
     if (roomIdRef.current) {
       getSocket().emit(Events.ROOM_ACTIVITY, { roomId: roomIdRef.current, activity: next });
     }
@@ -1022,6 +1069,8 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
       onDelete={deleteMessage}
       onEdit={editChatMessage}
       partnerSeenId={partnerSeenId}
+      mediaKey={mediaKey}
+      uploadAuth={uploadAuth}
       onClose={variant === 'drawer' ? () => setChatOpen(false) : undefined}
       className={variant === 'drawer' ? '!rounded-none !border-0' : undefined}
     />
@@ -1043,6 +1092,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
                   onQueue={updateQueue}
                   onSync={syncMovie}
                   onLoad={loadMedia}
+                  uploadAuth={uploadAuth}
                   onReaction={(emoji) => {
                     getSocket().emit(Events.REACTION_SEND, { roomId: roomIdRef.current, emoji });
                   }}
@@ -1087,11 +1137,17 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
               ) : activity === 'snap' ? (
                 <SnapPanel
                   roomId={state.room?.id ?? activeRoomId}
+                  roomCode={state.room?.code ?? roomCode}
+                  roomToken={state.room?.inviteToken ?? token}
+                  messages={state.messages}
+                  mediaKey={mediaKey}
+                  partnerSeenId={partnerSeenId}
                   myId={session.id}
                   myName={session.name}
                   partnerId={partner?.id ?? null}
                   partnerName={partner?.name ?? null}
                   partnerOnline={partnerOnlineNow}
+                  onSendMessage={sendMessage}
                   onAction={emitAction}
                 />
               ) : activity === 'world' ? (
@@ -1295,7 +1351,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
             partnerName={partner?.name ?? null}
             partnerOnline={partnerOnlineNow}
           />
-          <PushSetup />
+          <PushSetup userId={session.id} />
           <PermissionsPanel />
           <button className="btn-ghost !rounded-full px-3 py-1.5 text-xs" onClick={copyInvite}>
             {copied ? '✓ copied' : 'Copy invite'}
@@ -1314,6 +1370,31 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
         </div>
         {copyError && <p className="basis-full text-left text-xs text-[#FF8FAB] sm:text-right" role="alert">{copyError}</p>}
       </header>
+
+      <AnimatePresence>
+        {snapAlert && (
+          <motion.button
+            key={snapAlert.key}
+            type="button"
+            initial={{ opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            onClick={() => {
+              setSnapAlert(null);
+              gotoActivity('snap');
+            }}
+            className="mb-3 flex w-full items-center justify-between gap-3 rounded-2xl border border-[#FF5CF0]/40 bg-gradient-to-r from-[#FF4D67]/25 to-[#FF5CF0]/20 px-4 py-2.5 text-left text-sm shadow-lg backdrop-blur"
+          >
+            <span>
+              📸 <strong>{snapAlert.senderName}</strong> sent you{' '}
+              {snapAlert.kind === 'video' ? 'a video snap' : 'a snap'}!
+            </span>
+            <span className="shrink-0 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold text-white">
+              Open snap ↗
+            </span>
+          </motion.button>
+        )}
+      </AnimatePresence>
 
       <div className="sticky top-0 z-30 -mx-3 mb-3 bg-gradient-to-b from-[#0d0818]/95 via-[#0d0818]/80 to-transparent px-3 pb-2.5 pt-2 backdrop-blur-md sm:-mx-7 sm:px-7">
         <ActivityBar active={activity} partnerActivity={partnerActivity} onChange={gotoActivity} />

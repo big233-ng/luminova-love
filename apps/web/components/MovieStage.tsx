@@ -18,6 +18,7 @@ import {
   MOVIE_LANES,
   formatRuntime,
 } from '@/lib/catalog';
+import { uploadLibraryFile, type UploadAuth } from '@/lib/upload-client';
 
 const reactions = ['❤️', '😂', '😮', '🥺', '🔥'];
 const SYNC_THRESHOLD_MS = 1000;
@@ -152,6 +153,7 @@ export function MovieStage({
   onReaction,
   onAction,
   mode,
+  uploadAuth = null,
 }: {
   state: MovieSyncState | null;
   queue?: MovieQueueItem[];
@@ -161,6 +163,7 @@ export function MovieStage({
   onReaction: (emoji: string) => void;
   onAction: (action: InteractionAction) => void;
   mode: 'movie' | 'anime';
+  uploadAuth?: UploadAuth | null;
 }) {
   const [url, setUrl] = useState('');
   const [localTime, setLocalTime] = useState(0);
@@ -195,7 +198,7 @@ export function MovieStage({
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState('');
   const [uploadDragging, setUploadDragging] = useState(false);
-  const uploadXhrRef = useRef<XMLHttpRequest | null>(null);
+  const uploadAbortRef = useRef<AbortController | null>(null);
   const [lane, setLane] = useState('latest');
   const [catalogSource, setCatalogSource] = useState<string | null>(null);
   const [items, setItems] = useState<CatalogItem[]>([]);
@@ -981,8 +984,8 @@ export function MovieStage({
   }, []);
 
   const cancelUpload = useCallback(() => {
-    uploadXhrRef.current?.abort();
-    uploadXhrRef.current = null;
+    uploadAbortRef.current?.abort();
+    uploadAbortRef.current = null;
     setUploading(false);
     setUploadProgress(0);
   }, []);
@@ -997,58 +1000,46 @@ export function MovieStage({
       setUploadError('That file is empty.');
       return;
     }
+    if (!uploadAuth) {
+      setUploadError('Still connecting to your room — try uploading that file again in a second.');
+      return;
+    }
     const isAudio = file.type.startsWith('audio/') || /\.(mp3|m4a|wav|flac|ogg|aac|opus)$/i.test(file.name);
-    const xhr = new XMLHttpRequest();
-    uploadXhrRef.current = xhr;
+    const controller = new AbortController();
+    uploadAbortRef.current = controller;
     setUploading(true);
     setUploadProgress(0);
     setUploadError('');
-    xhr.open('POST', '/api/uploads');
-    xhr.setRequestHeader('x-file-name', encodeURIComponent(file.name));
-    xhr.setRequestHeader('content-type', file.type || 'application/octet-stream');
-    xhr.upload.onprogress = (event) => {
-      if (event.lengthComputable && event.total > 0) {
-        setUploadProgress(Math.max(1, Math.min(99, Math.round((event.loaded / event.total) * 100))));
-      }
-    };
-    xhr.onload = () => {
-      uploadXhrRef.current = null;
-      setUploading(false);
-      try {
-        const data = JSON.parse(xhr.responseText || '{}') as { ok?: boolean; url?: string; error?: string };
-        if (xhr.status < 200 || xhr.status >= 300 || !data.ok || !data.url) {
-          setUploadError(data.error ?? 'The server could not save that file.');
-          setUploadProgress(0);
-          return;
-        }
-        const absolute = new URL(data.url, window.location.origin).toString();
+    void uploadLibraryFile({
+      auth: uploadAuth,
+      file,
+      onProgress: setUploadProgress,
+      signal: controller.signal,
+    })
+      .then(({ url }) => {
+        if (uploadAbortRef.current === controller) uploadAbortRef.current = null;
+        const absolute = new URL(url, window.location.origin).toString();
         const title = (uploadTitle.trim() || file.name.replace(/\.[^.]+$/, '')).slice(0, 140);
+        setUploading(false);
         setUploadProgress(100);
         setUploadFile(null);
         setUploadTitle('');
         setCatalogError('');
         onLoad(absolute, isAudio ? 'movie' : kind, category, title);
         onAction('TAP');
-      } catch {
-        setUploadError('The server response was not readable. Try again.');
+      })
+      .catch((err: unknown) => {
+        if (uploadAbortRef.current === controller) uploadAbortRef.current = null;
+        setUploading(false);
         setUploadProgress(0);
-      }
-    };
-    xhr.onerror = () => {
-      uploadXhrRef.current = null;
-      setUploading(false);
-      setUploadProgress(0);
-      setUploadError('Upload failed — check your connection and try again.');
-    };
-    xhr.onabort = () => {
-      uploadXhrRef.current = null;
-      setUploading(false);
-      setUploadProgress(0);
-    };
-    xhr.send(file);
-  }, [category, kind, onAction, onLoad, uploadFile, uploadTitle]);
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        setUploadError(
+          err instanceof Error ? err.message : 'Upload failed — check your connection and try again.',
+        );
+      });
+  }, [category, kind, onAction, onLoad, uploadAuth, uploadFile, uploadTitle]);
 
-  useEffect(() => () => uploadXhrRef.current?.abort(), []);
+  useEffect(() => () => uploadAbortRef.current?.abort(), []);
 
   // --------------------------------------------------- watch party -------
   const startWatchParty = useCallback(() => {
