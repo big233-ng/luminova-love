@@ -403,17 +403,18 @@ export function ChatPanel({
     setUploading(true);
     setChatError('');
     try {
+      const isVideo = file.type.startsWith('video/');
       const { url } = await uploadMedia({
         auth: uploadAuth,
-        kind: 'image',
+        kind: isVideo ? 'video' : 'image',
         blob: file,
-        filename: file.name || 'photo.jpg',
+        filename: file.name || (isVideo ? 'clip.mp4' : 'photo.jpg'),
         encryptKey: mediaKey,
       });
-      onSend(url, 'image', null);
+      onSend(url, isVideo ? 'video' : 'image', null);
       onAction('TAP');
     } catch (error) {
-      setChatError(error instanceof Error ? error.message : 'Could not upload that photo.');
+      setChatError(error instanceof Error ? error.message : 'Could not upload that photo or video.');
     } finally {
       setUploading(false);
       if (fileRef.current) fileRef.current.value = '';
@@ -1222,7 +1223,7 @@ export function ChatPanel({
           <input
             ref={fileRef}
             type="file"
-            accept="image/*"
+            accept="image/*,video/*"
             hidden
             onChange={(event) => {
               const file = event.target.files?.[0];

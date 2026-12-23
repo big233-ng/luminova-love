@@ -92,6 +92,9 @@ const MusicPanel = dynamic(() => import('./MusicPanel').then((mod) => mod.MusicP
   ssr: false,
   loading: panelLoading,
 });
+const InviteCard = dynamic(() => import('./InviteCard').then((mod) => mod.InviteCard), {
+  ssr: false,
+});
 const WorldPanel = dynamic(() => import('./WorldPanel').then((mod) => mod.WorldPanel), {
   ssr: false,
   loading: panelLoading,
@@ -214,10 +217,11 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
   const [reactions, setReactions] = useState<{ id: number; emoji: string }[]>([]);
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState('');
+  const [showInvite, setShowInvite] = useState(false);
   const offlineTimersRef = useRef<Record<string, number>>({});
   const roomIdRef = useRef<string>('');
   const lastInteractionRef = useRef(0);
-  const sfxEnabledRef = useRef(true);
+  const sfxEnabledRef = useRef(false);
   const autoMirrorRef = useRef(true);
 
   useEffect(() => {
@@ -254,7 +258,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
   useEffect(() => {
     const wave48 = state.waves.find((w) => w.waveId === 48);
     const settings = wave48?.state?.settings as { sfxEnabled?: boolean; autoMirror?: boolean } | undefined;
-    sfxEnabledRef.current = settings?.sfxEnabled ?? true;
+    sfxEnabledRef.current = settings?.sfxEnabled ?? false;
     autoMirrorRef.current = settings?.autoMirror ?? true;
   }, [state.waves]);
 
@@ -1414,6 +1418,14 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
           <button className="btn-ghost !rounded-full px-3 py-1.5 text-xs" onClick={copyInvite}>
             {copied ? '✓ copied' : 'Copy invite'}
           </button>
+          <button
+            className="btn-ghost !rounded-full px-3 py-1.5 text-xs"
+            onClick={() => setShowInvite((value) => !value)}
+            aria-expanded={showInvite}
+            title="Invite with a QR code, tap to connect or an NFC tag"
+          >
+            {showInvite ? 'Hide invite' : '📷 QR invite'}
+          </button>
           <span className="rounded-full border border-white/15 bg-white/10 px-2.5 py-1.5 font-mono text-[11px] tracking-[0.22em]">
             {state.room?.code}
           </span>
@@ -1427,6 +1439,14 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
           )}
         </div>
         {copyError && <p className="basis-full text-left text-xs text-[#FF8FAB] sm:text-right" role="alert">{copyError}</p>}
+        {showInvite && state.room && (
+          <InviteCard
+            code={state.room.code}
+            token={state.room.inviteToken}
+            roomKey={secure?.b64 ?? null}
+            onClose={() => setShowInvite(false)}
+          />
+        )}
       </header>
 
       <AnimatePresence>
