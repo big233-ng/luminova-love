@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { parseMusicUrl } from '@luminova/engines';
-import type { InteractionAction, MusicState } from '@luminova/types';
+import type { InteractionAction, MusicQueueItem, MusicState } from '@luminova/types';
 
 interface SoundCloudWidget {
   bind: (event: string, callback: () => void) => void;
@@ -224,23 +224,76 @@ type MusicSearchResult = {
   error?: string;
 };
 
+function queueItemFromTrack(track: DeezerTrack): MusicQueueItem {
+  return {
+    id: String(track.id),
+    title: track.title,
+    artist: track.artist?.name ?? 'Unknown artist',
+    ...(track.album?.cover_medium ? { cover: track.album.cover_medium } : {}),
+    preview: track.preview,
+    ...(track.duration > 0 ? { duration: track.duration } : {}),
+    ...(track.full || track.youtubeId ? { full: true } : {}),
+    ...(track.youtubeId ? { youtubeId: track.youtubeId, kind: 'youtube' as const } : {}),
+  };
+}
+
 const MUSIC_SHELVES = [
-  { id: 'howell', label: 'John Michael Howell', query: 'John Michael Howell love songs' },
+  // Modern romance artists (2023 → today)
+  { id: 'howell', label: 'John Michael Howell', query: 'John Michael Howell' },
   { id: 'vaultboy', label: 'Vaultboy', query: 'Vaultboy' },
   { id: 'titiana', label: 'Titiana', query: 'Titiana' },
-  { id: 'keshi', label: 'Keshi', query: 'Keshi' },
+  { id: 'keshi', label: 'keshi', query: 'keshi' },
   { id: 'lauv', label: 'Lauv', query: 'Lauv' },
   { id: 'gracie', label: 'Gracie Abrams', query: 'Gracie Abrams' },
   { id: 'sabrina', label: 'Sabrina Carpenter', query: 'Sabrina Carpenter' },
   { id: 'd4vd', label: 'd4vd', query: 'd4vd' },
+  { id: 'taylor', label: 'Taylor Swift', query: 'Taylor Swift' },
+  { id: 'billie', label: 'Billie Eilish', query: 'Billie Eilish' },
+  { id: 'olivia', label: 'Olivia Rodrigo', query: 'Olivia Rodrigo' },
+  { id: 'sza', label: 'SZA', query: 'SZA' },
+  { id: 'weeknd', label: 'The Weeknd', query: 'The Weeknd' },
+  { id: 'ariana', label: 'Ariana Grande', query: 'Ariana Grande' },
+  { id: 'bruno', label: 'Bruno Mars', query: 'Bruno Mars' },
+  { id: 'bieber', label: 'Justin Bieber', query: 'Justin Bieber' },
+  { id: 'laufey', label: 'Laufey', query: 'Laufey' },
+  { id: 'pederelias', label: 'Peder Elias', query: 'Peder Elias' },
+  { id: 'conangray', label: 'Conan Gray', query: 'Conan Gray' },
+  { id: 'cas', label: 'Cigarettes After Sex', query: 'Cigarettes After Sex' },
+  { id: 'khalid', label: 'Khalid', query: 'Khalid' },
+  { id: 'troye', label: 'Troye Sivan', query: 'Troye Sivan' },
+  { id: 'shawn', label: 'Shawn Mendes', query: 'Shawn Mendes' },
+  { id: 'ed', label: 'Ed Sheeran', query: 'Ed Sheeran' },
+  { id: 'charlie', label: 'Charlie Puth', query: 'Charlie Puth' },
+  { id: 'tate', label: 'Tate McRae', query: 'Tate McRae' },
+  { id: 'niki', label: 'NIKI', query: 'NIKI' },
+  { id: 'zayn', label: 'Zayn', query: 'Zayn' },
+  // K-pop & K-drama OSTs
+  { id: 'bts', label: 'BTS', query: 'BTS' },
+  { id: 'jungkook', label: 'Jung Kook', query: 'Jung Kook' },
+  { id: 'newjeans', label: 'NewJeans', query: 'NewJeans' },
+  { id: 'aespa', label: 'aespa', query: 'aespa' },
+  { id: 'seventeen', label: 'SEVENTEEN', query: 'SEVENTEEN' },
+  { id: 'straykids', label: 'Stray Kids', query: 'Stray Kids' },
+  { id: 'twice', label: 'TWICE', query: 'TWICE' },
+  { id: 'iu', label: 'IU', query: 'IU' },
+  { id: 'kdrama', label: 'K-Drama OST', query: 'kdrama ost romance 2024 2025' },
+  { id: 'kdrama2026', label: 'K-Drama OST 2025–26', query: 'korean drama ost 2025 2026' },
+  // C-drama & Mandopop
+  { id: 'cdrama', label: 'C-Drama OST', query: 'chinese drama ost romance 2024 2025' },
+  { id: 'cdrama2026', label: 'C-Drama OST 2025–26', query: 'cdrama ost 2025 2026' },
+  { id: 'mandopop', label: 'Mandopop love', query: 'mandopop love songs' },
+  // Anime & J-pop
+  { id: 'anime', label: 'Anime romance', query: 'anime romance soundtrack 2024 2025' },
+  { id: 'animeost', label: 'Anime OST', query: 'anime ost opening ending 2024 2025' },
+  { id: 'jpop', label: 'J-Pop & city pop', query: 'jpop city pop love songs' },
+  // Dedicated modern & genre shelves
   { id: 'love', label: 'Love songs', query: 'love songs 2025' },
-  { id: 'kdrama', label: 'K-Drama OST', query: 'kdrama ost romance' },
-  { id: 'cdrama', label: 'C-Drama romance', query: 'Chinese drama romantic piano' },
-  { id: 'anime', label: 'Anime romance', query: 'anime romance soundtrack' },
-  { id: 'modern', label: '2024–26 hits', query: 'popular love songs 2024 2025' },
+  { id: 'modern', label: '2024–26 hits', query: 'popular love songs 2024 2025 2026' },
+  { id: 'rising', label: 'New romance 2025–26', query: 'new romantic songs 2025 2026' },
   { id: 'afrobeats', label: 'Afrobeats & Amapiano', query: 'afrobeats amapiano hits' },
-  { id: 'kpop', label: 'K-Pop', query: 'kpop hits' },
+  { id: 'kpop', label: 'K-Pop hits', query: 'kpop hits' },
   { id: 'bollywood', label: 'Bollywood', query: 'bollywood romantic hits' },
+  { id: 'indianindie', label: 'Indian indie romance', query: 'indian indie love songs' },
   { id: 'latin', label: 'Latin & Reggaeton', query: 'latin reggaeton romantic hits' },
   { id: 'rnb', label: 'R&B & Soul', query: 'rnb love songs' },
   { id: 'gospel', label: 'Gospel & Worship', query: 'gospel worship songs' },
@@ -272,15 +325,28 @@ async function searchDeezer(query: string, source: 'preview' | 'full' = 'preview
 
 export function MusicPanel({
   state,
-  userId,
   onLoad,
   onSync,
   onAction,
+  compact = false,
 }: {
   state: MusicState | null;
   userId: string;
-  onLoad: (url: string, kind: MusicState['kind']) => void;
-  onSync: (playing: boolean, time: number) => void;
+  compact?: boolean;
+  onLoad: (
+    url: string,
+    kind: MusicState['kind'],
+    options?: {
+      queue?: MusicQueueItem[];
+      queueIndex?: number;
+      playing?: boolean;
+      autoplay?: boolean;
+      fromIndex?: number;
+      fromUrl?: string;
+      time?: number;
+    },
+  ) => void;
+  onSync: (playing: boolean, time: number, autoplay?: boolean) => void;
   onAction: (action: InteractionAction) => void;
 }) {
   const [url, setUrl] = useState('');
@@ -295,14 +361,10 @@ export function MusicPanel({
   const [shelfLoading, setShelfLoading] = useState(false);
   const [shelfNote, setShelfNote] = useState('');
   const [musicSearch, setMusicSearch] = useState('');
-  const [selectedDeezer, setSelectedDeezer] = useState<DeezerTrack | null>(null);
+  const [selectedTrack, setSelectedTrack] = useState<{ id: string; title: string } | null>(null);
   const [resolving, setResolving] = useState(false);
   const resolveTokenRef = useRef(0);
-  // Auto-playing playlist built from the list the first song was picked from.
-  const [queue, setQueue] = useState<DeezerTrack[]>([]);
-  const [queueIndex, setQueueIndex] = useState(-1);
-  const queueRef = useRef<{ queue: DeezerTrack[]; index: number }>({ queue: [], index: -1 });
-  const playNextRef = useRef<() => void>(() => {});
+  const advanceRef = useRef<() => void>(() => {});
   const audioRef = useRef<HTMLAudioElement>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const soundcloudWidgetRef = useRef<SoundCloudWidget | null>(null);
@@ -316,11 +378,15 @@ export function MusicPanel({
   const frameAnimationRef = useRef(0);
   const appliedTrackRef = useRef('');
 
+  const queue = state?.queue ?? [];
+  const queueIndex = typeof state?.queueIndex === 'number' ? state.queueIndex : -1;
+  const autoplay = state?.autoplay !== false;
+
   useEffect(() => {
     currentStateRef.current = state;
   }, [state]);
 
-  const loadShelf = useCallback(async (query: string, limit = 12) => {
+  const loadShelf = useCallback(async (query: string, limit = 24) => {
     setShelfLoading(true);
     setShelfNote('');
     try {
@@ -350,65 +416,104 @@ export function MusicPanel({
     if (info) void loadShelf(info.query);
   }, [loadShelf, shelf]);
 
-  const playDeezerTrack = useCallback(async (track: DeezerTrack, fromQueue = false) => {
-    setSelectedDeezer(track);
+  const launchAt = useCallback(async (
+    list: MusicQueueItem[],
+    index: number,
+    options: { fromIndex?: number; fromUrl?: string; autoplay?: boolean } = {},
+  ) => {
+    if (!list.length || index < 0 || index >= list.length) return;
     setError('');
     setUrl('');
-    if (!fromQueue) {
-      // Playing any song builds the playlist from the list it came from, so
-      // the next track starts automatically when this one ends.
-      const list = shelfTracks.length ? shelfTracks : [track];
-      const index = Math.max(0, list.findIndex((item) => item.id === track.id));
-      setQueue(list);
-      setQueueIndex(index);
-    }
+    setSelectedTrack({ id: list[index].id, title: list[index].title });
     const token = ++resolveTokenRef.current;
-    let youtubeId = track.youtubeId;
-    if (!youtubeId && !track.full) {
-      // A catalogue entry is only a 30s sample: fetch the full song from
-      // YouTube first and fall back to the preview only if it has no match.
-      setResolving(true);
-      try {
-        const params = new URLSearchParams({
-          q: `${track.title} ${track.artist.name}`.trim(),
-          resolve: '1',
-          title: track.title,
-          artist: track.artist.name,
-          duration: String(track.duration || 0),
-        });
-        const response = await fetch(`/api/music?${params.toString()}`);
-        const data = (await response.json().catch(() => null)) as { ok?: boolean; youtubeId?: string } | null;
-        if (data?.ok && data.youtubeId) youtubeId = data.youtubeId;
-      } catch {
-        // Keep the 30s preview when YouTube cannot be reached.
-      } finally {
-        if (token === resolveTokenRef.current) setResolving(false);
+    let target = list[index];
+    let youtubeId = target.youtubeId;
+    const needsResolve = !youtubeId && !target.full && target.kind !== 'youtube';
+    if (needsResolve) setResolving(true);
+    try {
+      if (needsResolve) {
+        // A catalogue entry is only a 30s sample: fetch the full song from
+        // YouTube first and fall back to the preview only if it has no match.
+        try {
+          const params = new URLSearchParams({
+            q: `${target.title} ${target.artist}`.trim(),
+            resolve: '1',
+            title: target.title,
+            artist: target.artist,
+            duration: String(target.duration || 0),
+          });
+          const response = await fetch(`/api/music?${params.toString()}`);
+          const data = (await response.json().catch(() => null)) as { ok?: boolean; youtubeId?: string } | null;
+          if (data?.ok && data.youtubeId) youtubeId = data.youtubeId;
+        } catch {
+          // Keep the 30s preview when YouTube cannot be reached.
+        }
+        if (token !== resolveTokenRef.current) return;
       }
-      if (token !== resolveTokenRef.current) return;
+      if (youtubeId) target = { ...target, youtubeId, kind: 'youtube', full: true };
+      const nextQueue = list.map((item, itemIndex) => (itemIndex === index ? target : item));
+      const playKind: MusicState['kind'] = youtubeId
+        ? 'youtube'
+        : target.kind && target.kind !== 'youtube'
+          ? target.kind
+          : 'audio';
+      const playUrl = youtubeId ? `https://music.youtube.com/watch?v=${youtubeId}` : target.preview;
+      onLoad(playUrl, playKind, {
+        queue: nextQueue,
+        queueIndex: index,
+        playing: true,
+        autoplay: options.autoplay !== false,
+        ...(options.fromIndex !== undefined ? { fromIndex: options.fromIndex } : {}),
+        ...(options.fromUrl ? { fromUrl: options.fromUrl } : {}),
+      });
+      if (youtubeId) setShelfNote('Playing the full song on YouTube together.');
+      onAction('MUSIC_PLAY');
+    } finally {
+      if (token === resolveTokenRef.current) setResolving(false);
     }
-    if (youtubeId) {
-      onLoad(`https://music.youtube.com/watch?v=${youtubeId}`, 'youtube');
-      setShelfNote('Playing the full song on YouTube together.');
-    } else {
-      onLoad(track.preview, 'audio');
+  }, [onAction, onLoad]);
+
+  const playDeezerTrack = useCallback((track: DeezerTrack) => {
+    const item = queueItemFromTrack(track);
+    const list = shelfTracks.length ? shelfTracks.map(queueItemFromTrack) : [item];
+    let index = list.findIndex((candidate) => candidate.id === item.id);
+    if (index < 0) {
+      list.unshift(item);
+      index = 0;
     }
-    // Server loads music paused; start it for both of you right away.
-    onSync(true, 0);
-    onAction('MUSIC_PLAY');
-  }, [onAction, onLoad, onSync, shelfTracks]);
+    void launchAt(list, index, { autoplay: true });
+  }, [launchAt, shelfTracks]);
 
-  const playNext = useCallback(() => {
-    const { queue: list, index } = queueRef.current;
-    const nextIndex = index + 1;
-    if (nextIndex >= list.length) return;
-    setQueueIndex(nextIndex);
-    void playDeezerTrack(list[nextIndex], true);
-  }, [playDeezerTrack]);
-  playNextRef.current = playNext;
+  const playQueueIndex = useCallback((nextIndex: number) => {
+    const current = currentStateRef.current;
+    const list = current?.queue ?? [];
+    if (!current || nextIndex < 0 || nextIndex >= list.length) return;
+    const index = typeof current.queueIndex === 'number' ? current.queueIndex : -1;
+    void launchAt(list, nextIndex, {
+      ...(index >= 0 ? { fromIndex: index, fromUrl: current.url } : {}),
+      autoplay: current.autoplay !== false,
+    });
+  }, [launchAt]);
 
-  useEffect(() => {
-    queueRef.current = { queue, index: queueIndex };
-  }, [queue, queueIndex]);
+  // Called by whichever client hits the end of a track. Both may fire at the
+  // same moment; the server accepts only the first load for `fromIndex` and
+  // ignores the duplicate so the next song never restarts.
+  const advanceQueue = useCallback(() => {
+    const current = currentStateRef.current;
+    if (!current) return;
+    const list = current.queue ?? [];
+    const index = typeof current.queueIndex === 'number' ? current.queueIndex : -1;
+    if (current.autoplay === false || index < 0 || index + 1 >= list.length) {
+      onSync(false, 0);
+      return;
+    }
+    void launchAt(list, index + 1, {
+      fromIndex: index,
+      fromUrl: current.url,
+      autoplay: true,
+    });
+  }, [launchAt, onSync]);
+  advanceRef.current = advanceQueue;
 
   const drawVisualizer = useCallback(() => {
     const canvas = canvasRef.current;
@@ -491,10 +596,9 @@ export function MusicPanel({
     if (nextState === api.PlayerState.ENDED) {
       setPlaying(false);
       setLocalTime(0);
-      if (currentStateRef.current?.updatedBy === userId) {
-        onSync(false, 0);
-        playNextRef.current();
-      }
+      // Either partner may reach the end first (or both at once); the shared
+      // queue advances and the server ignores a duplicate advance.
+      advanceRef.current();
       return;
     }
 
@@ -504,7 +608,7 @@ export function MusicPanel({
     if (Date.now() - lastYouTubeCommandAtRef.current > 1500) {
       onSync(nextPlaying, currentTime);
     }
-  }, [onSync, userId]);
+  }, [onSync]);
 
   const handleYouTubeError = useCallback((code: number) => {
     setError(`YouTube could not play this track (error ${code}). Open it in YouTube Music or try another link.`);
@@ -518,39 +622,41 @@ export function MusicPanel({
     const firstUpdateForTrack = appliedTrackRef.current !== trackKey;
     appliedTrackRef.current = trackKey;
     if (firstUpdateForTrack) setDuration(0);
-    if (state.updatedBy === userId && !firstUpdateForTrack) {
-      // Our own sync frames skip seeking, but the element must still follow play/pause.
-      if (state.kind === 'audio' && audioRef.current) {
-        if (state.playing && audioRef.current.paused) {
-          void audioRef.current.play().catch(() => setPlaying(false));
-        } else if (!state.playing && !audioRef.current.paused) {
-          audioRef.current.pause();
-        }
-      }
-      return;
-    }
     if (state.kind === 'audio') {
       const audio = audioRef.current;
       if (!audio) return;
       // Only correct real drift: seeking on every late frame makes playback stutter.
-      if (Math.abs(audio.currentTime - state.time) > 2.5) audio.currentTime = state.time;
+      if (firstUpdateForTrack || Math.abs(audio.currentTime - state.time) > 2.5) {
+        try {
+          audio.currentTime = state.time;
+        } catch {
+          // Metadata is not ready yet; the element starts at zero anyway.
+        }
+      }
       if (state.playing) {
-        void audio.play().catch(() => {
-          setPlaying(false);
-          setError('This audio source could not be played in your browser.');
-        });
-      } else {
+        if (audio.paused) {
+          void audio.play().catch(() => {
+            setPlaying(false);
+            setError('This audio source could not be played in your browser.');
+          });
+        }
+      } else if (!audio.paused) {
         audio.pause();
       }
     } else if (state.kind === 'youtube') {
-      commandYouTube('seek', state.time);
+      const player = youtubePlayerRef.current;
+      if (!player) return;
+      const local = Math.max(0, player.getCurrentTime());
+      if (firstUpdateForTrack || Math.abs(local - state.time) > 2.5) {
+        commandYouTube('seek', state.time);
+      }
       commandYouTube(state.playing ? 'play' : 'pause');
-    } else if (soundcloudWidgetRef.current) {
+    } else if (state.kind === 'soundcloud' && soundcloudWidgetRef.current) {
       soundcloudWidgetRef.current.seekTo(state.time * 1000);
       if (state.playing) soundcloudWidgetRef.current.play();
       else soundcloudWidgetRef.current.pause();
     }
-  }, [commandYouTube, state, userId]);
+  }, [commandYouTube, state]);
 
   useEffect(() => {
     if (state?.kind !== 'soundcloud') return;
@@ -577,10 +683,7 @@ export function MusicPanel({
       widget.bind(api.Widget.Events.FINISH, () => {
         setPlaying(false);
         setLocalTime(0);
-        if (currentStateRef.current?.updatedBy === userId) {
-          onSync(false, 0);
-          playNextRef.current();
-        }
+        advanceRef.current();
       });
     }).catch((cause: unknown) => {
       if (active) setError(cause instanceof Error ? cause.message : 'SoundCloud playback is unavailable.');
@@ -589,20 +692,7 @@ export function MusicPanel({
       active = false;
       soundcloudWidgetRef.current = null;
     };
-  }, [onSync, state?.kind, state?.url, userId]);
-
-  useEffect(() => {
-    if (state?.kind !== 'soundcloud' || !playing || state.updatedBy !== userId) return;
-    const timer = window.setInterval(() => {
-      soundcloudWidgetRef.current?.getPosition((milliseconds) => {
-        const seconds = milliseconds / 1000;
-        setLocalTime(seconds);
-        onSync(true, seconds);
-      });
-      soundcloudWidgetRef.current?.getDuration((milliseconds) => setDuration(milliseconds / 1000));
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [onSync, playing, state?.kind, state?.updatedBy, userId]);
+  }, [state?.kind, state?.url]);
 
   useEffect(() => {
     if (state?.kind !== 'audio') return;
@@ -621,23 +711,39 @@ export function MusicPanel({
   }, [setupVisualizer, state?.kind, state?.url]);
 
   useEffect(() => {
-    if (!playing || !state || state.updatedBy !== userId) return;
-    // Position heartbeats every few seconds: frequent enough to catch drift,
-    // rarely enough to keep the shared player smooth.
+    const activeKind = state?.kind;
+    if (!playing || !activeKind) return;
+    // Position heartbeats every few seconds from both partners: either side
+    // keeps the shared timeline fresh, and a late frame never restarts a song
+    // because drift under 2.5s is ignored.
     const timer = window.setInterval(() => {
-      if (state.kind === 'audio' && audioRef.current) {
-        onSync(true, audioRef.current.currentTime);
-      } else if (state.kind === 'youtube') {
+      const current = currentStateRef.current;
+      if (!current || !current.playing) return;
+      if (current.kind === 'audio') {
+        const audio = audioRef.current;
+        if (!audio || audio.paused) return;
+        onSync(true, audio.currentTime);
+      } else if (current.kind === 'youtube') {
         const player = youtubePlayerRef.current;
         if (!player) return;
         const time = Math.max(0, player.getCurrentTime());
         setLocalTime(time);
         setDuration(Math.max(0, player.getDuration()));
         onSync(true, time);
+      } else if (current.kind === 'soundcloud') {
+        const widget = soundcloudWidgetRef.current;
+        if (!widget) return;
+        widget.getPosition((milliseconds) => {
+          if (!Number.isFinite(milliseconds)) return;
+          const seconds = milliseconds / 1000;
+          setLocalTime(seconds);
+          onSync(true, seconds);
+        });
+        widget.getDuration((milliseconds) => setDuration(milliseconds / 1000));
       }
     }, 4000);
     return () => window.clearInterval(timer);
-  }, [onSync, playing, state, userId]);
+  }, [onSync, playing, state?.kind]);
 
   const load = useCallback(() => {
     const trimmed = url.trim();
@@ -651,6 +757,7 @@ export function MusicPanel({
       return;
     }
     setError('');
+    setSelectedTrack(null);
     onLoad(parsed.url, parsed.kind);
     setUrl('');
   }, [url, onLoad]);
@@ -689,6 +796,251 @@ export function MusicPanel({
 
   const parsedTrack = state ? parseMusicUrl(state.url) : null;
 
+  if (compact) {
+    const current = queueIndex >= 0 ? queue[queueIndex] : null;
+    const nowTitle = current?.title ?? selectedTrack?.title ?? (parsedTrack ? 'Shared track' : 'Pick a song for the call');
+    const nowSubtitle =
+      current?.artist
+      ?? (state ? (state.kind === 'youtube' ? 'YouTube' : state.kind === 'soundcloud' ? 'SoundCloud' : 'Shared audio') : 'Both of you hear the same music in sync');
+    const shelfQuery = MUSIC_SHELVES.find((item) => item.id === shelf)?.query ?? 'love songs';
+    return (
+      <div className="flex flex-col gap-2.5 text-white">
+        <div className="relative overflow-hidden rounded-2xl border border-white/10 bg-black/45">
+          <div
+            className={
+              state?.kind === 'youtube' || state?.kind === 'spotify' || state?.kind === 'soundcloud'
+                ? 'relative h-32 w-full'
+                : 'relative h-16 w-full'
+            }
+          >
+            {state?.kind === 'audio' ? (
+              <>
+                <canvas ref={canvasRef} className="absolute inset-0 h-full w-full opacity-75" />
+                <audio
+                  key={state.url}
+                  ref={audioRef}
+                  src={state.url}
+                  onLoadedMetadata={(event) => setDuration(event.currentTarget.duration || 0)}
+                  onTimeUpdate={(event) => setLocalTime(event.currentTarget.currentTime)}
+                  onEnded={() => {
+                    setPlaying(false);
+                    advanceRef.current();
+                  }}
+                />
+              </>
+            ) : state?.kind === 'spotify' ? (
+              <iframe
+                src={`https://open.spotify.com/embed${new URL(state.url).pathname}?utm_source=luminova-love&theme=0`}
+                className="h-full w-full rounded-2xl"
+                allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
+                loading="lazy"
+                title="Spotify shared music"
+              />
+            ) : state?.kind === 'soundcloud' ? (
+              <iframe
+                ref={frameRef}
+                src={soundcloudEmbedUrl(state.url)}
+                className="h-full w-full rounded-2xl"
+                allow="autoplay"
+                title="SoundCloud shared music"
+              />
+            ) : parsedTrack && (parsedTrack.youtubeVideoId || parsedTrack.youtubePlaylistId) ? (
+              <YouTubePlayerView
+                key={parsedTrack.youtubeVideoId ?? parsedTrack.youtubePlaylistId}
+                videoId={parsedTrack.youtubeVideoId}
+                playlistId={parsedTrack.youtubePlaylistId}
+                onReady={handleYouTubeReady}
+                onStateChange={handleYouTubeStateChange}
+                onError={handleYouTubeError}
+              />
+            ) : (
+              <div className="grid h-full place-items-center text-sm text-white/45">🎵 In-call shared music</div>
+            )}
+          </div>
+          <div className="flex items-center gap-2 px-2.5 py-2">
+            {state ? (
+              <>
+                <button onClick={toggle} aria-label={playing ? 'Pause music' : 'Play music'} className="text-xl" title={playing ? 'Pause for both' : 'Play for both'}>
+                  {playing ? '⏸' : '▶️'}
+                </button>
+                <button onClick={() => seek(-10)} aria-label="Back 10 seconds" title="Back 10 seconds">⏪</button>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[11px] font-semibold leading-tight">{nowTitle}</p>
+                  <p className="truncate text-[10px] text-white/45">{nowSubtitle}</p>
+                  <div className="mt-1 h-1 rounded-full bg-white/15" aria-label="Playback position">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-love to-rose"
+                      style={{ width: `${duration > 0 ? Math.min(100, (localTime / duration) * 100) : 0}%` }}
+                    />
+                  </div>
+                </div>
+                <span className="shrink-0 font-mono text-[10px] text-white/55">{formatTime(localTime)}/{formatTime(duration)}</span>
+                <button onClick={() => seek(10)} aria-label="Forward 10 seconds" title="Forward 10 seconds">⏩</button>
+                {queue.length > 0 && queueIndex >= 0 && queueIndex < queue.length - 1 && (
+                  <button onClick={() => playQueueIndex(queueIndex + 1)} aria-label="Next song" title="Next song in queue">⏭</button>
+                )}
+              </>
+            ) : (
+              <p className="text-xs text-white/55">Pick a song below — both of you hear it in the call.</p>
+            )}
+          </div>
+        </div>
+
+        {queue.length > 0 && queueIndex >= 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-2 py-1.5">
+            <span className="rounded-full bg-emerald-400/20 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-emerald-200">
+              {queueIndex + 1}/{queue.length}
+            </span>
+            <button
+              type="button"
+              onClick={() => onSync(playing, localTime, !autoplay)}
+              aria-pressed={autoplay}
+              title="Automatically play the next song in this list when one ends"
+              className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold transition ${
+                autoplay
+                  ? 'border-emerald-300/40 bg-emerald-400/15 text-emerald-100'
+                  : 'border-white/15 bg-white/5 text-white/50 hover:text-white/80'
+              }`}
+            >
+              Autoplay {autoplay ? 'on' : 'off'}
+            </button>
+            {queue.slice(queueIndex + 1, queueIndex + 4).map((item, offset) => (
+              <button
+                key={`${item.id}-${offset}`}
+                type="button"
+                onClick={() => playQueueIndex(queueIndex + 1 + offset)}
+                className="max-w-[130px] truncate rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] text-white/70 transition hover:border-white/25 hover:text-white"
+                title={`Play ${item.title} — ${item.artist}`}
+              >
+                ▶ {item.title}
+              </button>
+            ))}
+            {queue.length - queueIndex - 1 > 3 && (
+              <span className="text-[10px] text-white/40">+{queue.length - queueIndex - 4} more</span>
+            )}
+          </div>
+        )}
+
+        <div className="flex gap-1.5">
+          <input
+            className="input h-8 min-w-0 flex-1 py-1 text-xs"
+            value={musicSearch}
+            onChange={(event) => setMusicSearch(event.target.value)}
+            onKeyDown={(event) => { if (event.key === 'Enter' && musicSearch.trim()) void loadShelf(musicSearch.trim(), 48); }}
+            placeholder="Search songs or an artist…"
+            aria-label="Search love songs"
+          />
+          <button type="button" className="btn-primary px-2.5 py-1 text-xs" onClick={() => musicSearch.trim() && void loadShelf(musicSearch.trim(), 48)}>
+            Search
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              ['preview', '30s previews'],
+              ['full', 'Full songs'],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setMusicSource(id)}
+              className={`rounded-full px-2.5 py-1 text-[10px] font-semibold transition ${
+                musicSource === id ? 'bg-[#FF5CF0]/30 text-white' : 'bg-white/5 text-white/55 hover:bg-white/10'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+          <span className="text-[9px] text-white/35">
+            {musicSource === 'full' ? 'complete songs on YouTube' : 'samples · full song fetched from YouTube on play'}
+          </span>
+        </div>
+
+        <div className="scroll-thin flex gap-1 overflow-x-auto pb-1">
+          {MUSIC_SHELVES.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setShelf(item.id)}
+              className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-semibold transition ${
+                shelf === item.id ? 'bg-white/20 text-white' : 'bg-white/5 text-white/55 hover:bg-white/10'
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+
+        {shelfLoading ? (
+          <p className="py-4 text-center text-xs text-white/50">Finding songs…</p>
+        ) : shelfTracks.length ? (
+          <>
+            {(shelfNote || resolving) && (
+              <p className="text-[10px] text-emerald-200/80" role="status">
+                {resolving ? 'Finding the full song on YouTube…' : shelfNote}
+              </p>
+            )}
+            <div className="scroll-thin flex gap-2 overflow-x-auto pb-1">
+              {shelfTracks.map((track) => (
+                <button
+                  key={track.id}
+                  type="button"
+                  onClick={() => playDeezerTrack(track)}
+                  className={`group w-24 shrink-0 overflow-hidden rounded-xl border text-left transition hover:border-white/30 hover:bg-white/10 ${
+                    selectedTrack?.id === String(track.id)
+                      ? 'border-[#FF5CF0]/60 bg-[#FF5CF0]/10'
+                      : 'border-white/10 bg-white/[0.04]'
+                  }`}
+                  aria-label={`Play ${track.full ? 'full song' : 'preview'} ${track.title} by ${track.artist.name} together`}
+                >
+                  <div className="aspect-square bg-[#180f26]">
+                    {track.album.cover_medium ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={track.album.cover_medium} alt="" loading="lazy" className="h-full w-full object-cover transition group-hover:scale-105" />
+                    ) : (
+                      <div className="grid h-full w-full place-items-center text-2xl">🎵</div>
+                    )}
+                  </div>
+                  <div className="p-1.5">
+                    <p className="line-clamp-2 text-[10px] font-semibold leading-snug text-white/90">{track.title}</p>
+                    <p className="mt-0.5 truncate text-[9px] text-white/45">{track.artist.name}</p>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </>
+        ) : (
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-2.5 py-2">
+            <p className="text-[11px] text-white/50">No tracks loaded for this shelf yet.</p>
+            <button type="button" onClick={() => void loadShelf(shelfQuery, 48)} className="btn-ghost px-2.5 py-1 text-[10px]">
+              Load shelf
+            </button>
+          </div>
+        )}
+
+        <details className="rounded-xl border border-white/10 bg-white/[0.03] px-2.5 py-1.5">
+          <summary className="cursor-pointer text-[10px] font-semibold uppercase tracking-wider text-white/45">Paste a song link</summary>
+          <div className="mt-2 flex gap-1.5">
+            <input
+              className="input h-8 min-w-0 flex-1 py-1 text-xs"
+              value={url}
+              onChange={(event) => setUrl(event.target.value)}
+              onKeyDown={(event) => event.key === 'Enter' && load()}
+              placeholder="YouTube Music, Spotify, SoundCloud, or audio URL"
+              aria-label="Music track URL"
+            />
+            <button className="btn-primary px-2.5 py-1 text-xs" onClick={load}>Play</button>
+          </div>
+        </details>
+
+        {error && <p className="text-[11px] text-[#FF8FAB]" role="alert">{error}</p>}
+        {visualizerError && <p className="text-[10px] text-white/40" role="status">{visualizerError}</p>}
+      </div>
+    );
+  }
+
   return (
     <div className="flex h-full flex-col gap-4">
       <div className="relative flex min-h-[330px] flex-1 items-center justify-center overflow-hidden rounded-3xl border border-white/15 bg-gradient-to-br from-purple/40 via-black/30 to-love/30 p-8">
@@ -703,10 +1055,7 @@ export function MusicPanel({
               onTimeUpdate={(event) => setLocalTime(event.currentTarget.currentTime)}
               onEnded={() => {
                 setPlaying(false);
-                if (currentStateRef.current?.updatedBy === userId) {
-                  onSync(false, 0);
-                  playNextRef.current();
-                }
+                advanceRef.current();
               }}
             />
           </>
@@ -754,7 +1103,7 @@ export function MusicPanel({
             </div>
             <button onClick={() => seek(10)} aria-label="Forward 10 seconds">⏩</button>
             {queue.length > 0 && queueIndex >= 0 && queueIndex < queue.length - 1 && (
-              <button onClick={() => playNextRef.current()} aria-label="Next song" title="Next song in queue">⏭</button>
+              <button onClick={() => playQueueIndex(queueIndex + 1)} aria-label="Next song" title="Next song in queue">⏭</button>
             )}
           </div>
         )}
@@ -764,7 +1113,7 @@ export function MusicPanel({
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div>
             <p className="font-hand text-2xl leading-none text-white/60">our songs</p>
-            <h3 className="mt-1 font-heading text-lg font-semibold">Love catalogue {selectedDeezer ? `· ${selectedDeezer.title}` : ''}</h3>
+            <h3 className="mt-1 font-heading text-lg font-semibold">Love catalogue {selectedTrack ? `· ${selectedTrack.title}` : ''}</h3>
             <p className="mt-1 text-xs text-white/50">Previews are 30 seconds; the full song is fetched from YouTube automatically when it is not in the open archive.</p>
           </div>
           <div className="flex gap-2">
@@ -772,11 +1121,11 @@ export function MusicPanel({
               className="input h-9 w-44 py-1.5 text-xs"
               value={musicSearch}
               onChange={(event) => setMusicSearch(event.target.value)}
-              onKeyDown={(event) => { if (event.key === 'Enter' && musicSearch.trim()) void loadShelf(musicSearch.trim(), 24); }}
-              placeholder="Search love songs…"
+              onKeyDown={(event) => { if (event.key === 'Enter' && musicSearch.trim()) void loadShelf(musicSearch.trim(), 48); }}
+              placeholder="Search songs or an artist…"
               aria-label="Search love songs"
             />
-            <button type="button" className="btn-primary px-3 py-1.5 text-xs" onClick={() => musicSearch.trim() && void loadShelf(musicSearch.trim(), 24)}>Search</button>
+            <button type="button" className="btn-primary px-3 py-1.5 text-xs" onClick={() => musicSearch.trim() && void loadShelf(musicSearch.trim(), 48)}>Search</button>
           </div>
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-1.5">
@@ -804,15 +1153,30 @@ export function MusicPanel({
               : 'Deezer/iTunes samples · full songs are fetched from YouTube on play'}
           </span>
         </div>
-        {queue.length > 1 && queueIndex >= 0 && (
+        {queue.length > 0 && queueIndex >= 0 && (
           <div className="mt-3 flex flex-wrap items-center gap-2 rounded-2xl border border-white/10 bg-black/25 px-3 py-2">
             <span className="rounded-full bg-[#34D399]/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-200">
               Playing {queueIndex + 1}/{queue.length}
             </span>
             <span className="min-w-0 truncate text-xs font-semibold text-white/85">
               {queue[queueIndex]?.title}
-              <span className="font-normal text-white/45"> · {queue[queueIndex]?.artist?.name}</span>
+              <span className="font-normal text-white/45"> · {queue[queueIndex]?.artist}</span>
             </span>
+            {queueIndex >= 0 && (
+              <button
+                type="button"
+                onClick={() => onSync(playing, localTime, !autoplay)}
+                aria-pressed={autoplay}
+                title="Automatically play the next song in this list when one ends"
+                className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold transition ${
+                  autoplay
+                    ? 'border-emerald-300/40 bg-emerald-400/15 text-emerald-100'
+                    : 'border-white/15 bg-white/5 text-white/50 hover:text-white/80'
+                }`}
+              >
+                Autoplay {autoplay ? 'on' : 'off'}
+              </button>
+            )}
             {queueIndex < queue.length - 1 && (
               <>
                 <span className="ml-auto text-[10px] uppercase tracking-wider text-white/35">Up next</span>
@@ -820,13 +1184,9 @@ export function MusicPanel({
                   <button
                     key={`${item.id}-${offset}`}
                     type="button"
-                    onClick={() => {
-                      const nextIndex = queueIndex + 1 + offset;
-                      setQueueIndex(nextIndex);
-                      void playDeezerTrack(item, true);
-                    }}
+                    onClick={() => playQueueIndex(queueIndex + 1 + offset)}
                     className="max-w-[190px] truncate rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] text-white/70 transition hover:border-white/25 hover:bg-white/10 hover:text-white"
-                    title={`Play ${item.title} — ${item.artist?.name}`}
+                    title={`Play ${item.title} — ${item.artist}`}
                   >
                     ▶ {item.title}
                   </button>
@@ -865,7 +1225,7 @@ export function MusicPanel({
                 key={track.id}
                 type="button"
                 onClick={() => playDeezerTrack(track)}
-                className={`group overflow-hidden rounded-xl border text-left transition hover:border-white/30 hover:bg-white/10 ${selectedDeezer?.id === track.id ? 'border-[#FF5CF0]/60 bg-[#FF5CF0]/10' : 'border-white/10 bg-white/[0.04]'}`}
+                className={`group overflow-hidden rounded-xl border text-left transition hover:border-white/30 hover:bg-white/10 ${selectedTrack?.id === String(track.id) ? 'border-[#FF5CF0]/60 bg-[#FF5CF0]/10' : 'border-white/10 bg-white/[0.04]'}`}
                 aria-label={`Play ${track.full ? 'full song' : 'preview'} ${track.title} by ${track.artist.name} together`}
               >
                 <div className="aspect-square bg-[#180f26]">

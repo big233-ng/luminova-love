@@ -391,15 +391,20 @@ async function searchAniList(term: string, lane: string): Promise<CatalogItem[]>
     betrayal: 'Drama',
     slice: 'Slice of Life',
     fantasy: 'Fantasy',
+    comedy: 'Comedy',
+    music: 'Music',
+    scifi: 'Sci-Fi',
   };
+  const browse = !term.trim();
   const variables: Record<string, unknown> = {
     page: 1,
-    perPage: PAGE_SIZE,
-    search: term.trim() ? term.trim() : undefined,
-    genre: !term.trim() && genreByLane[lane] ? genreByLane[lane] : undefined,
-    startDateGreater: lane === 'latest' && !term.trim() ? 20240101 : undefined,
-    startDateLesser: lane === 'latest' && !term.trim() ? 20261231 : undefined,
-    sort: lane === 'latest' && !term.trim() ? 'START_DATE_DESC' : 'TRENDING_DESC',
+    // Browse lanes pull a deeper current-season slice so the 2023+ filter in
+    // the route still leaves several rows of real posters to scroll.
+    perPage: browse ? 36 : PAGE_SIZE,
+    search: browse ? undefined : term.trim(),
+    genre: browse && genreByLane[lane] ? genreByLane[lane] : undefined,
+    startDateGreater: browse ? (lane === 'latest' ? 20240101 : 20230101) : undefined,
+    sort: lane === 'latest' && browse ? 'START_DATE_DESC' : 'TRENDING_DESC',
   };
   const payload = await fetchJson<AniListResponse>('https://graphql.anilist.co', {
     method: 'POST',
@@ -445,6 +450,35 @@ async function searchAniList(term: string, lane: string): Promise<CatalogItem[]>
 
 // ---------------------------------------------------------------- TVMaze ----
 
+const ANIME_TITLES = [
+  'Frieren: Beyond Journey\'s End', 'Apothecary Diaries', 'Dandadan', 'Solo Leveling',
+  'Kaiju No. 8', 'Oshi no Ko', 'Jujutsu Kaisen', 'Demon Slayer: Kimetsu no Yaiba',
+  'Spy x Family', 'Blue Lock', 'Chainsaw Man', 'Bocchi the Rock!',
+  'Kaguya-sama: Love Is War', 'Horimiya: The Missing Pieces', 'My Happy Marriage',
+  'The Angel Next Door Spoils Me Rotten', 'A Sign of Affection', 'Blue Box',
+  'Two Blue Vortex', 'Blue Exorcist', 'Shangri-La Frontier', 'Mashle: Magic and Muscles',
+  'Delicious in Dungeon', 'Wind Breaker', 'The Elusive Samurai', 'Ranma 1/2',
+  'Rurouni Kenshin', 'Urusei Yatsura', 'The Apothecary Diaries', 'Mission: Yozakura Family',
+  '365 Days to the Wedding', 'Love Is Indivisible by Twins', 'Pseudo Harem',
+  'Days with My Stepsister', 'Our Dating Story', 'The Dreaming Boy Is a Realist',
+  'Tomo-chan Is a Girl!', 'Sasaki and Miyano', 'Cherry Magic! Thirty Years of Virginity',
+  'My Love Story with Yamada-kun', 'Skip and Loafer', 'Insomniacs After School',
+  'Kubo Won\'t Let Me Be Invisible', 'The Ice Guy and His Cool Female Colleague',
+  'Sugar Apple Fairy Tale', 'Tearmoon Empire', 'Villainess Level 99',
+  '7th Time Loop', 'Doctor Elise', 'Raven of the Inner Palace',
+  'Yona of the Dawn', 'Fruits Basket', 'Kamisama Kiss', 'Snow White with the Red Hair',
+  'The Ancient Magus\' Bride', 'Sacrificial Princess', 'Why Raeliana Ended Up at the Duke\'s',
+  'The Saint\'s Magic Power Is Omnipotent', 'I\'m in Love with the Villainess',
+  'A Condition Called Love', 'The Demon Prince of Momochi House',
+  'The Witch and the Beast', 'Solo Leveling: ReAwakening', 'Tower of God',
+  'Sakamoto Days', 'Jujutsu Kaisen: Hidden Inventory', 'One Piece',
+  'Dragon Ball Daima', 'Bleach: Thousand-Year Blood War', 'Zom 100',
+  'Golden Kamuy', 'Hell\'s Paradise', 'The Eminence in Shadow', 'Re:Zero',
+  'Mushoku Tensei', 'That Time I Got Reincarnated as a Slime', 'Classroom of the Elite',
+  'Oregairu', 'Rent-a-Girlfriend', 'The Dangers in My Heart', 'Given',
+  'Nana', 'Your Lie in April', 'Clannad', 'Toradora!', 'Lovely Complex',
+];
+
 const KDRAMA_TITLES = [
   'Queen of Tears', 'Marry My Husband', 'Lovely Runner', 'Love Next Door',
   'When the Phone Rings', 'The Atypical Family', 'Romance in the House',
@@ -458,6 +492,39 @@ const KDRAMA_TITLES = [
   'The Divorce Insurance', 'Dear X', 'The Trunk', 'Way Back Love',
   'Tempest', 'Trigger', 'The First Night with the Duke', 'Marry You',
   'Pump Up the Healthy Love', 'Beyond the Bar', 'Last Summer', 'Nice to Not Meet You',
+  'Lovely Runner', 'My Lovely Liar', 'King the Land', 'Business Proposal',
+  'Crash Landing on You', 'Goblin', 'True Beauty', 'Nevertheless',
+  'Our Beloved Summer', 'Twenty-Five Twenty-One', 'Start-Up', 'Itaewon Class',
+  'Hometown Cha-Cha-Cha', 'Vincenzo', 'Extraordinary Attorney Woo',
+  'Alchemy of Souls', 'The Red Sleeve', 'The King\'s Affection', 'Rookie Historian',
+  'Love Alarm', 'Romance Is a Bonus Book', 'Her Private Life', 'What\'s Wrong with Secretary Kim',
+  'Strong Woman Do Bong Soon', 'Weightlifting Fairy Kim Bok-joo', 'Fight for My Way',
+  'While You Were Sleeping', 'Moon Lovers: Scarlet Heart Ryeo', 'My Love from the Star',
+  'Legend of the Blue Sea', 'The Heirs', 'Boys Over Flowers', 'Coffee Prince',
+  'Because This Is My First Life', 'Another Miss Oh', 'Oh My Ghost', 'Shopping King Louie',
+  'My Roommate Is a Gumiho', 'Tale of the Nine Tailed', 'Doom at Your Service',
+  'Artificial City', 'Snowdrop', 'Soundtrack #1', 'Soundtrack #2',
+  'The Interest of Love', 'The Heavenly Idol', 'Bora! Deborah', 'True to Love',
+  'A Time Called You', 'Daily Dose of Sunshine', 'Perfect Marriage Revenge',
+  'The Story of Park\'s Marriage Contract', 'My Man Is Cupid', 'Welcome to Wedding Hell',
+  'Sweet Home', 'All of Us Are Dead', 'Money Heist: Korea', 'The Glory',
+  'Partners for Justice', 'The Good Bad Mother', 'King the Land', 'Fanletter, Please',
+  'Kiss Sixth Sense', 'Love to Hate You', 'The Fabulous', 'Celebrity',
+  'Mask Girl', 'Doona!', 'A Good Day to Be a Dog', 'My Lovely Boxer',
+  'Twinkling Watermelon', 'Sparkling Watermelon', 'Strong Girl Nam-soon',
+  'Castaway Diva', 'The Matchmakers', 'My Happy Ending', 'Knight Flower',
+  'Captivating the King', 'Doctor Slump', 'Queen of Divorce', 'Wedding Impossible',
+  'Beauty and Mr. Romantic', 'Wonderful World', 'Missing Crown Prince',
+  'Frankly Speaking', 'Dare to Love Me', 'The Player 2', 'Serendipity\'s Embrace',
+  'Bad Memory Eraser', 'Romance in the House', 'DNA Lover', 'Love Next Door',
+  'No Gain No Love', 'Dear Hyeri', 'Dog Knows Everything', 'Family by Choice',
+  'Brewing Love', 'Face Me', 'When the Phone Rings', 'Namib', 'Motel California',
+  'Friendly Rivalry', 'Newtopia', 'The Witch', 'Hyper Knife', 'When Life Gives You Tangerines',
+  'The Potato Lab', 'The Art of Negotiation', 'Divorce Insurance', 'Resident Playbook',
+  'Heavenly Ever After', 'Dear X', 'My Youth', 'Tempest', 'Bon Appétit, Your Majesty',
+  'Dynamite Kiss', 'The First Night with the Duke', 'Marry You', 'Would You Marry Me?',
+  'Nice to Not Meet You', 'Way Back Love', 'The Remarried Empress', 'Taxi Driver 3',
+  'Squid Game Season 3', 'Trigger', 'Pump Up the Healthy Love', 'Last Summer',
 ];
 const CDRAMA_TITLES = [
   'Blossoms in Adversity', 'The Double', 'Love Game in Eastern Fantasy',
@@ -470,6 +537,34 @@ const CDRAMA_TITLES = [
   'The Rise of Ning', 'Fangs of Fortune', 'Moonlight Mystique', 'The White Olive Tree',
   'Si Jin', 'Perfect Match', 'Kill My Sins', 'The Prisoner of Beauty',
   'The Glory', 'Les Belles', 'Guardians of the Dafeng', 'The Blossoming Love',
+  'The Longest Promise', 'Lost You Forever', 'Love Like the Galaxy',
+  'Who Rules the World', 'The Untamed', 'Ashes of Love', 'Eternal Love',
+  'The Legends', 'The Blue Whisper', 'Immortal Samsara', 'Love Between Fairy and Devil',
+  'A Journey to Love', 'A Dream of Splendor', 'New Life Begins', 'Romance of Tiger and Rose',
+  'The Romance of Tiger and Rose', 'Intense Love', 'You Are My Glory',
+  'You Are My Hero', 'My Little Princess', 'Put Your Head on My Shoulder',
+  'A Love So Beautiful', 'Le Coup de Foudre', 'Find Yourself', 'Go Ahead',
+  'Skate Into Love', 'Perfect and Casual', 'My Unicorn Girl', 'Sweet Teeth',
+  'Our Secret', 'First Love', 'Exclusive Fairytale', 'Time and Him Are Just Right',
+  'When We Were Young', 'With You', 'Meeting You', 'Love Scenery',
+  'You Are My Splendor', 'The Sleepless Princess', 'The Chang\'an Youth',
+  'Scent of Time', 'The Story of Kun Ning', 'The Rise of Phoenixes',
+  'Princess Agents', 'Princess Weiyoung', 'The Story of Ming Lan',
+  'Ruyi\'s Royal Love in the Palace', 'Story of Yanxi Palace', 'Scarlet Heart',
+  'Nirvana in Fire', 'Guardian', 'Word of Honor', 'The Untamed',
+  'Falling Into Your Smile', 'You Are My Glory', 'Fireworks of My Heart',
+  'Hidden Love', 'When I Fly Towards You', 'The First Frost', 'First Frost',
+  'Ski Into Love', 'Yue Zhao Ling', 'Moonlight Mystique', 'The Blossom',
+  'A Moment but Forever', 'The Immortal Ascension', 'In the Name of the Brother',
+  'Love\'s Ambition', 'The Prisoner of Beauty', 'Perfect Match', 'Si Jin',
+  'Kill My Sins', 'The White Olive Tree', 'Filter', 'Fake It Till You Make It',
+  'The Love You Give Me', 'Love Is Sweet', 'Dating in the Kitchen',
+  'Nice To Meet You', 'My Boss', 'The Best Partner', 'Flight to You',
+  'The Outsider', 'Nothing But Thirty', 'Twenty Your Life On', 'Ode to Joy',
+  'Go Fighting', 'Everyone Wants to Meet You', 'The Bond', 'Like a Flowing River',
+  'Three-Body', 'The Bad Kids', 'The Long Season', 'Reset', 'Under the Skin',
+  'The Knockout', 'The Pig, the Snake and the Pigeon', 'A Little Red Flower',
+  'Better Days', 'Us and Them', 'The Farewell', 'Love After Love',
 ];
 
 interface TVMazeShow {
@@ -492,18 +587,27 @@ async function searchTVMaze(term: string, lane: string): Promise<CatalogItem[]> 
   const isChinese = lane === 'cdrama';
   const wanted = isChinese ? 'Chinese' : 'Korean';
   const titles = term.trim() ? [term.trim()] : (isChinese ? CDRAMA_TITLES : KDRAMA_TITLES);
-  const settled = await Promise.allSettled(titles.map(async (title) => {
-    const payload = await fetchJson<Array<{ score?: number; show?: TVMazeShow }>>(
-      `https://api.tvmaze.com/search/shows?q=${encodeURIComponent(title)}`,
-    );
-    const candidates = (payload ?? []).map((row) => row.show).filter(Boolean) as TVMazeShow[];
-    const exact = candidates.find((show) => show.name.toLowerCase() === title.toLowerCase() && show.language === wanted);
-    const byLanguage = candidates.find((show) => show.language === wanted);
-    return exact ?? byLanguage ?? (term.trim() ? candidates[0] : undefined);
-  }));
-  return settled
-    .filter((result) => result.status === 'fulfilled' && result.value)
-    .map((result) => (result as PromiseFulfilledResult<TVMazeShow>).value)
+  // The curated lists are deep but TVMaze rate-limits bursts, so lookup a
+  // rolling window at a time and merge the best matches in list order.
+  const found: TVMazeShow[] = [];
+  const windowSize = 14;
+  for (let start = 0; start < titles.length && found.length < 60; start += windowSize) {
+    const window = titles.slice(start, start + windowSize);
+    const settled = await Promise.allSettled(window.map(async (title) => {
+      const payload = await fetchJson<Array<{ score?: number; show?: TVMazeShow }>>(
+        `https://api.tvmaze.com/search/shows?q=${encodeURIComponent(title)}`,
+        { timeoutMs: 7000 },
+      );
+      const candidates = (payload ?? []).map((row) => row.show).filter(Boolean) as TVMazeShow[];
+      const exact = candidates.find((show) => show.name.toLowerCase() === title.toLowerCase() && show.language === wanted);
+      const byLanguage = candidates.find((show) => show.language === wanted);
+      return exact ?? byLanguage ?? (term.trim() ? candidates[0] : undefined);
+    }));
+    for (const result of settled) {
+      if (result.status === 'fulfilled' && result.value) found.push(result.value);
+    }
+  }
+  return found
     .filter((show) => !term.trim() || Number.parseInt((show.premiered ?? '0').slice(0, 4), 10) >= 2020)
     .map<CatalogItem>((show) => ({
       id: `tvmaze:${show.id}`,

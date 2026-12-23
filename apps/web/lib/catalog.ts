@@ -74,7 +74,10 @@ export const ANIME_LANES: CatalogLane[] = [
   { id: 'action', label: 'Action', query: 'action' },
   { id: 'betrayal', label: 'Drama & mystery', query: 'drama mystery thriller' },
   { id: 'slice', label: 'Slice of life', query: 'slice of life' },
-  { id: 'fantasy', label: 'Fantasy', query: 'fantasy' },
+  { id: 'fantasy', label: 'Fantasy & isekai', query: 'fantasy' },
+  { id: 'comedy', label: 'Comedy', query: 'comedy' },
+  { id: 'music', label: 'Music & idols', query: 'music' },
+  { id: 'scifi', label: 'Sci-fi & mecha', query: 'sci-fi' },
 ];
 
 /** Backwards-friendly quick searches (used as plain terms). */

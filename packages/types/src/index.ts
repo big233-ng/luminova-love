@@ -114,9 +114,17 @@ export type SfxId =
 export type Presentation = 'feminine' | 'masculine' | 'neutral';
 export type FaceShape = 'round' | 'oval' | 'heart' | 'square';
 export type AccessoryId = 'none' | 'glasses' | 'bow' | 'flower' | 'headphones' | 'cap' | 'tie' | 'pacifier'
-  | 'earrings' | 'sunglasses' | 'beanie' | 'crown' | 'scarf';
-export type BrowStyle = 'soft' | 'bold' | 'arched';
-export type LashStyle = 'natural' | 'glam' | 'none';
+  | 'earrings' | 'sunglasses' | 'beanie' | 'crown' | 'scarf'
+  | 'beret' | 'bandana' | 'halo' | 'star-clip' | 'monocle' | 'horns';
+export type BrowStyle = 'soft' | 'bold' | 'arched' | 'straight';
+export type LashStyle = 'natural' | 'glam' | 'none' | 'cat';
+export type EyeStyle = 'round' | 'almond' | 'cat' | 'sleepy' | 'wide';
+export type EyeSize = 'small' | 'medium' | 'large';
+export type LipStyle = 'natural' | 'soft' | 'full' | 'gloss' | 'heart' | 'smirk';
+export type BlushStyle = 'soft' | 'none' | 'sunburn' | 'stripes' | 'hearts';
+export type NoseStyle = 'button' | 'soft' | 'straight' | 'tiny';
+export type FacialHair = 'none' | 'stubble' | 'mustache' | 'goatee' | 'beard';
+export type OutfitPattern = 'plain' | 'stripes' | 'hearts' | 'stars' | 'plaid' | 'dots' | 'gradient';
 export type PersonalityId = 'sunny' | 'shy' | 'sassy' | 'dreamy' | 'calm';
 
 export interface Character {
@@ -144,6 +152,15 @@ export interface Character {
   beautyMark?: boolean;
   browStyle?: BrowStyle;
   lashStyle?: LashStyle;
+  eyeStyle?: EyeStyle;
+  eyeSize?: EyeSize;
+  lipStyle?: LipStyle;
+  lipColor?: string;
+  blushStyle?: BlushStyle;
+  blushColor?: string;
+  noseStyle?: NoseStyle;
+  facialHair?: FacialHair;
+  outfitPattern?: OutfitPattern;
 }
 
 export interface AnimatedCharacter extends Character {
@@ -304,6 +321,21 @@ export interface DrawingStroke {
   createdAt: number;
 }
 
+/** One entry in the couple's shared, auto-advancing music queue. */
+export interface MusicQueueItem {
+  id: string;
+  title: string;
+  artist: string;
+  cover?: string;
+  /** Preview URL or resolved playback URL (kept so either partner can replay). */
+  preview: string;
+  duration?: number;
+  full?: boolean;
+  youtubeId?: string;
+  /** Playback kind resolved for this item (defaults to the active track kind). */
+  kind?: MusicState['kind'];
+}
+
 export interface MusicState {
   roomId: string;
   url: string;
@@ -312,6 +344,12 @@ export interface MusicState {
   time: number;
   updatedAt: number;
   updatedBy: string;
+  /** Shared playlist built from the shelf/search list the first song came from. */
+  queue?: MusicQueueItem[];
+  /** Index into `queue` for the active track (-1 when playing a manual link). */
+  queueIndex?: number;
+  /** Whether the queue advances when a track ends. */
+  autoplay?: boolean;
 }
 
 export interface WatchInvitePayload {

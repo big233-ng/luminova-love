@@ -1,7 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { motion } from 'framer-motion';
+import type { InteractionAction, MusicQueueItem, MusicState } from '@luminova/types';
 import { Events } from '@/lib/events';
 import { getSocket } from '@/lib/socket';
 import {
@@ -12,6 +14,22 @@ import {
   type SnapFilterCategory,
 } from '@/lib/snap-filters';
 import { SnapFilterOverlay } from './SnapFilterOverlay';
+import { openPermissionsPanel } from './PermissionsPanel';
+
+const MusicPanel = dynamic(() => import('./MusicPanel').then((mod) => mod.MusicPanel), {
+  ssr: false,
+  loading: () => <div className="p-3 text-center text-xs text-white/45">Loading shared music…</div>,
+});
+
+type MusicLoadOptions = {
+  queue?: MusicQueueItem[];
+  queueIndex?: number;
+  playing?: boolean;
+  autoplay?: boolean;
+  fromIndex?: number;
+  fromUrl?: string;
+  time?: number;
+};
 
 type CallSignal =
   | { type: 'offer'; sdp: RTCSessionDescriptionInit }
@@ -75,12 +93,23 @@ export function CallPanel({
   partnerId,
   partnerName,
   partnerOnline,
+  music = null,
+  musicTabOpen = false,
+  onMusicLoad,
+  onMusicSync,
+  onMusicAction,
 }: {
   roomId: string | null;
   myId: string;
   partnerId: string | null;
   partnerName?: string | null;
   partnerOnline?: boolean;
+  music?: MusicState | null;
+  /** True while the main Music tab is mounted, so we don't create a second player. */
+  musicTabOpen?: boolean;
+  onMusicLoad?: (url: string, kind: MusicState['kind'], options?: MusicLoadOptions) => void;
+  onMusicSync?: (playing: boolean, time: number, autoplay?: boolean) => void;
+  onMusicAction?: (action: InteractionAction) => void;
 }) {
   const [status, setStatus] = useState<CallStatus>('idle');
   const [error, setError] = useState('');
@@ -94,6 +123,8 @@ export function CallPanel({
   const [filterTarget, setFilterTarget] = useState<'me' | 'partner'>('me');
   const [showFilters, setShowFilters] = useState(false);
   const [filterCategory, setFilterCategory] = useState<SnapFilterCategory | 'all'>('all');
+  const [musicDockOpen, setMusicDockOpen] = useState(false);
+  const [musicDockMounted, setMusicDockMounted] = useState(false);
 
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
@@ -145,6 +176,8 @@ export function CallPanel({
     setPartnerFilter('none');
     setFilterTarget('me');
     setShowFilters(false);
+    setMusicDockOpen(false);
+    setMusicDockMounted(false);
     setStatus('idle');
   }, []);
 
@@ -251,8 +284,10 @@ export function CallPanel({
       sendSignal(target, { type: 'offer', sdp: offer });
       setStatus('calling');
     } catch (error) {
+      const message = mediaErrorMessage(error);
       cleanup();
-      setError(mediaErrorMessage(error));
+      setError(message);
+      openPermissionsPanel(`Approve camera and microphone to start the call. ${message}`);
     }
   }, [cleanup, ensurePeerConnection, sendSignal, startLocalMedia]);
 
@@ -274,8 +309,10 @@ export function CallPanel({
       const pending = pendingScreenRef.current;
       if (pending) await applyScreen(pc, pending);
     } catch (error) {
+      const message = mediaErrorMessage(error);
       cleanup();
-      setError(mediaErrorMessage(error));
+      setError(message);
+      openPermissionsPanel(`Approve camera and microphone to answer the call. ${message}`);
     }
   }, [applyScreen, cleanup, ensurePeerConnection, flushIce, sendSignal, startLocalMedia]);
 
@@ -478,6 +515,8 @@ export function CallPanel({
   }, [answerCall, callPartner, captureScreen, toggleShare]);
 
   const inCall = status !== 'idle';
+  const callMusicAvailable = Boolean(onMusicLoad && onMusicSync && onMusicAction) && !musicTabOpen;
+  const callMusicOpen = callMusicAvailable && musicDockMounted && musicDockOpen;
 
   return (
     <>
@@ -561,6 +600,44 @@ export function CallPanel({
             )}
           </div>
 
+          {callMusicAvailable && musicDockMounted && (
+            <div
+              className={
+                callMusicOpen
+                  ? 'relative max-h-[min(60vh,520px)] overflow-y-auto border-t border-white/10 bg-[#120b1e] px-2.5 pb-2.5 pt-2'
+                  : 'pointer-events-none fixed left-[-9999px] top-0 h-0 w-0 overflow-hidden opacity-0'
+              }
+              aria-hidden={!callMusicOpen}
+            >
+              {callMusicOpen && (
+                <div className="mb-2 flex items-start justify-between gap-2">
+                  <p className="min-w-0 text-xs font-semibold text-white">
+                    🎵 In-call music
+                    <span className="block text-[10px] font-normal text-white/45">
+                      You both hear the same song in sync — call filters stay on.
+                    </span>
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setMusicDockOpen(false)}
+                    className="btn-ghost flex-none px-2 py-0.5 text-[10px]"
+                    title="Hide the music controls — playback keeps going"
+                  >
+                    Hide
+                  </button>
+                </div>
+              )}
+              <MusicPanel
+                state={music}
+                userId={myId}
+                compact
+                onLoad={onMusicLoad!}
+                onSync={onMusicSync!}
+                onAction={onMusicAction!}
+              />
+            </div>
+          )}
+
           {showFilters && status === 'connected' && (
             <div className="border-t border-white/10 bg-[#120b1e] px-2.5 pb-2 pt-2">
               <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5">
@@ -630,7 +707,18 @@ export function CallPanel({
             </div>
           )}
 
-          {error && <p className="px-3 pt-2 text-xs text-[#FF8FAB]" role="alert">{error}</p>}
+          {error && (
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3 pt-2 text-xs text-[#FF8FAB]" role="alert">
+              <span className="min-w-0 flex-1">{error}</span>
+              <button
+                type="button"
+                onClick={() => openPermissionsPanel(error)}
+                className="btn-ghost flex-none px-2.5 py-1 text-[11px]"
+              >
+                Fix permissions
+              </button>
+            </div>
+          )}
 
           <div className="flex items-center justify-center gap-2 px-3 py-3">
             {status === 'incoming' ? (
@@ -649,6 +737,24 @@ export function CallPanel({
                 <button type="button" onClick={() => setShowFilters((v) => !v)} aria-pressed={showFilters} className={`flex h-10 items-center gap-1.5 rounded-full px-3 text-sm font-medium transition ${showFilters ? 'bg-gradient-to-r from-[#FF4D67] to-[#FF5CF0] text-white' : 'bg-white/10 hover:bg-white/20'}`} title="Cute couple filters for the call — pick one for yourself or your partner">
                   ✨ {showFilters ? 'Hide filters' : 'Filters'}
                 </button>
+                {callMusicAvailable && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMusicDockMounted(true);
+                      setMusicDockOpen((v) => !v);
+                    }}
+                    aria-pressed={callMusicOpen}
+                    className={`flex h-10 items-center gap-1.5 rounded-full px-3 text-sm font-medium transition ${
+                      callMusicOpen
+                        ? 'bg-gradient-to-r from-[#FF4D67] to-[#FF5CF0] text-white'
+                        : 'bg-white/10 hover:bg-white/20'
+                    }`}
+                    title="Play music together in the call — both of you hear the same song while filters stay usable"
+                  >
+                    {music?.playing ? '♫' : '🎵'} {callMusicOpen ? 'Hide music' : 'Music'}
+                  </button>
+                )}
                 <button type="button" onClick={() => void toggleShare()} aria-pressed={sharing} className={`flex h-10 items-center gap-1.5 rounded-full px-3 text-sm font-medium transition ${sharing ? 'bg-[#FF5CF0]/40 text-pink-50' : 'bg-white/10 hover:bg-white/20'}`} title={sharing ? 'Stop sharing screen' : 'Share your screen so your partner can watch along (share just the movie window/tab for privacy)'}>
                   {sharing ? '🖥️ Stop sharing' : '📺 Share screen'}
                 </button>
@@ -675,7 +781,18 @@ export function CallPanel({
           </div>
         </div>
       )}
-      {error && !inCall && <p className="text-xs text-[#FF8FAB]" role="alert">{error}</p>}
+      {error && !inCall && (
+        <span className="inline-flex max-w-[360px] flex-wrap items-center gap-2 text-xs text-[#FF8FAB]" role="alert">
+          <span className="min-w-0 flex-1">{error}</span>
+          <button
+            type="button"
+            onClick={() => openPermissionsPanel(error)}
+            className="btn-ghost flex-none px-2.5 py-1 text-[11px]"
+          >
+            Fix permissions
+          </button>
+        </span>
+      )}
     </>
   );
 }

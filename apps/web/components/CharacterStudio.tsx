@@ -8,14 +8,23 @@ import { PhotoAvatar } from './PhotoAvatar';
 import {
   ACCESSORIES,
   ACCENTS,
+  BLUSH_COLORS,
+  BLUSH_STYLES,
   BODY_SHAPES,
   BROW_STYLES,
   EYE_COLORS,
+  EYE_SIZES,
+  EYE_STYLES,
   FACE_SHAPES,
+  FACIAL_HAIR_STYLES,
   HAIR_COLORS,
   HAIR_OPTIONS,
   LASH_STYLES,
+  LIP_COLORS,
+  LIP_STYLES,
+  NOSE_STYLES,
   OUTFIT_COLORS,
+  OUTFIT_PATTERNS,
   OUTFITS,
   PERSONALITIES,
   PRESENTATIONS,
@@ -125,10 +134,12 @@ export function CharacterStudio({
   );
   const personality = PERSONALITIES.find((p) => p.id === (value.personality ?? 'sunny')) ?? PERSONALITIES[0];
   const hairId = value.hairStyle === 'wave' ? 'long-wave' : value.hairStyle;
+  const hairLabel = HAIR_OPTIONS.find((h) => h.id === hairId)?.label ?? 'Long waves';
+  const outfitLabel = OUTFITS.find((o) => o.id === value.outfit)?.label ?? 'Hoodie';
   const lookSummary = [
     { label: 'look', value: PRESENTATIONS.find((p) => p.id === presentation)?.label ?? 'Neutral' },
-    { label: 'hair', value: HAIR_OPTIONS.find((h) => h.id === hairId)?.label ?? 'Long waves' },
-    { label: 'outfit', value: OUTFITS.find((o) => o.id === value.outfit)?.label ?? 'Hoodie' },
+    { label: 'hair', value: hairLabel },
+    { label: 'outfit', value: outfitLabel },
     { label: 'body', value: BODY_SHAPES.find((b) => b.id === (value.bodyShape ?? 'chibi'))?.label ?? 'Chibi' },
     { label: 'mood', value: personality.label },
   ];
@@ -394,7 +405,111 @@ export function CharacterStudio({
                   />
                 ))}
               </div>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {EYE_STYLES.map((item) => (
+                  <Chip
+                    key={item.id}
+                    active={(value.eyeStyle ?? 'round') === item.id}
+                    onClick={() => onChange({ eyeStyle: item.id })}
+                  >
+                    {item.label}
+                  </Chip>
+                ))}
+              </div>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {EYE_SIZES.map((item) => (
+                  <Chip
+                    key={item.id}
+                    active={(value.eyeSize ?? 'medium') === item.id}
+                    onClick={() => onChange({ eyeSize: item.id })}
+                  >
+                    {item.label}
+                  </Chip>
+                ))}
+              </div>
             </Section>
+            <Section label="Lips">
+              <div className="flex flex-wrap gap-1.5">
+                {LIP_STYLES.map((item) => (
+                  <Chip
+                    key={item.id}
+                    active={(value.lipStyle ?? 'natural') === item.id}
+                    onClick={() => onChange({ lipStyle: item.id })}
+                  >
+                    {item.label}
+                  </Chip>
+                ))}
+              </div>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {LIP_COLORS.map((color) => (
+                  <Swatch
+                    key={color}
+                    color={color}
+                    active={(value.lipColor ?? '#B84A64') === color}
+                    onClick={() => onChange({ lipColor: color })}
+                    label={`Lip colour ${color}`}
+                  />
+                ))}
+              </div>
+            </Section>
+          </div>
+
+          <div className="grid gap-3.5 sm:grid-cols-2">
+            <Section label="Blush">
+              <div className="flex flex-wrap gap-1.5">
+                {BLUSH_STYLES.map((item) => (
+                  <Chip
+                    key={item.id}
+                    emoji={item.emoji}
+                    active={(value.blushStyle ?? 'soft') === item.id}
+                    onClick={() => onChange({ blushStyle: item.id })}
+                  >
+                    {item.label}
+                  </Chip>
+                ))}
+              </div>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {BLUSH_COLORS.map((color) => (
+                  <Swatch
+                    key={color}
+                    color={color}
+                    active={(value.blushColor ?? '#FF8FA3') === color}
+                    onClick={() => onChange({ blushColor: color })}
+                    label={`Blush colour ${color}`}
+                  />
+                ))}
+              </div>
+            </Section>
+            <Section label="Nose">
+              <div className="flex flex-wrap gap-1.5">
+                {NOSE_STYLES.map((item) => (
+                  <Chip
+                    key={item.id}
+                    active={(value.noseStyle ?? 'button') === item.id}
+                    onClick={() => onChange({ noseStyle: item.id })}
+                  >
+                    {item.label}
+                  </Chip>
+                ))}
+              </div>
+            </Section>
+          </div>
+
+          <Section label="Facial hair" hint="stubble, mustache or beard">
+            <div className="flex flex-wrap gap-1.5">
+              {FACIAL_HAIR_STYLES.map((item) => (
+                <Chip
+                  key={item.id}
+                  active={(value.facialHair ?? 'none') === item.id}
+                  onClick={() => onChange({ facialHair: item.id })}
+                >
+                  {item.label}
+                </Chip>
+              ))}
+            </div>
+          </Section>
+
+          <div className="grid gap-3.5 sm:grid-cols-2">
             <Section label="Glow">
               <div className="flex flex-wrap gap-1.5">
                 {ACCENTS.map((color) => (
@@ -405,6 +520,20 @@ export function CharacterStudio({
                     onClick={() => onChange({ accent: color })}
                     label={`Accent ${color}`}
                   />
+                ))}
+              </div>
+            </Section>
+            <Section label="Outfit pattern">
+              <div className="flex flex-wrap gap-1.5">
+                {OUTFIT_PATTERNS.map((item) => (
+                  <Chip
+                    key={item.id}
+                    emoji={item.emoji}
+                    active={(value.outfitPattern ?? 'plain') === item.id}
+                    onClick={() => onChange({ outfitPattern: item.id })}
+                  >
+                    {item.label}
+                  </Chip>
                 ))}
               </div>
             </Section>

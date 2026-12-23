@@ -1,10 +1,17 @@
 import type {
   AccessoryId,
+  BlushStyle,
   BodyShape,
   BrowStyle,
   Character,
+  EyeSize,
+  EyeStyle,
   FaceShape,
+  FacialHair,
   LashStyle,
+  LipStyle,
+  NoseStyle,
+  OutfitPattern,
   PersonalityId,
   Presentation,
   StylePackId,
@@ -40,9 +47,18 @@ export const HAIR_COLORS = [
   '#B23A48',
   '#7B5BA8',
   '#D9D4E0',
+  '#E8A6C4',
+  '#9ED1E8',
+  '#9ADBB8',
+  '#F2A65A',
+  '#C9C9D4',
+  '#5A3A78',
 ];
 
-export const EYE_COLORS = ['#3E2A33', '#5B3646', '#3B6E8F', '#4E7A5A', '#7A5AA8', '#6B5A2E', '#6E7A86', '#2A1622'];
+export const EYE_COLORS = [
+  '#3E2A33', '#5B3646', '#3B6E8F', '#4E7A5A', '#7A5AA8', '#6B5A2E',
+  '#6E7A86', '#2A1622', '#3FA7A0', '#C98B4B', '#8A4B33', '#5CA7E8',
+];
 
 export const ACCENTS = ['#FF4D67', '#FF5CF0', '#4DA6FF', '#7FFFD4', '#FFD93D', '#FF8A50', '#A855F7', '#F472B6'];
 
@@ -77,14 +93,84 @@ export interface HairOption {
 
 export const HAIR_OPTIONS: HairOption[] = [
   { id: 'long-wave', label: 'Long waves', visibleFor: ['feminine', 'neutral'] },
+  { id: 'wavy-bob', label: 'Wavy bob', visibleFor: ['feminine', 'neutral'] },
   { id: 'bob', label: 'Bob', visibleFor: ['feminine', 'neutral'] },
   { id: 'ponytail', label: 'Ponytail', visibleFor: ['feminine', 'neutral'] },
+  { id: 'twin-tails', label: 'Twin tails', visibleFor: ['feminine', 'neutral'] },
+  { id: 'space-buns', label: 'Space buns', visibleFor: ['feminine', 'neutral'] },
   { id: 'braids', label: 'Braids', visibleFor: ['feminine', 'neutral'] },
   { id: 'bun', label: 'Top bun', visibleFor: ['feminine', 'neutral', 'masculine'] },
   { id: 'curly', label: 'Curly', visibleFor: ['feminine', 'neutral', 'masculine'] },
+  { id: 'afro', label: 'Afro', visibleFor: ['feminine', 'neutral', 'masculine'] },
   { id: 'pixie', label: 'Pixie', visibleFor: ['feminine', 'neutral', 'masculine'] },
   { id: 'short', label: 'Short crop', visibleFor: ['masculine', 'neutral'] },
   { id: 'side-part', label: 'Side part', visibleFor: ['masculine', 'neutral'] },
+  { id: 'slick-back', label: 'Slick back', visibleFor: ['masculine', 'neutral'] },
+  { id: 'wolf-cut', label: 'Wolf cut', visibleFor: ['feminine', 'neutral', 'masculine'] },
+];
+
+/** Extra face/hair/body option catalogues used by the avatar studio. */
+export const EYE_STYLES: { id: EyeStyle; label: string }[] = [
+  { id: 'round', label: 'Round' },
+  { id: 'almond', label: 'Almond' },
+  { id: 'cat', label: 'Cat' },
+  { id: 'sleepy', label: 'Sleepy' },
+  { id: 'wide', label: 'Wide' },
+];
+
+export const EYE_SIZES: { id: EyeSize; label: string }[] = [
+  { id: 'small', label: 'Small' },
+  { id: 'medium', label: 'Medium' },
+  { id: 'large', label: 'Large' },
+];
+
+export const LIP_STYLES: { id: LipStyle; label: string }[] = [
+  { id: 'natural', label: 'Natural' },
+  { id: 'soft', label: 'Soft' },
+  { id: 'full', label: 'Full' },
+  { id: 'gloss', label: 'Glossy' },
+  { id: 'heart', label: 'Heart' },
+  { id: 'smirk', label: 'Smirk' },
+];
+
+export const LIP_COLORS = [
+  '#B84A64', '#D95770', '#E86A82', '#C94F6D', '#A63A56', '#F08FA5',
+  '#8E2F4A', '#D98A7A', '#B25E6E', '#E8A0A8', '#7A2A42', '#FF9FB2',
+];
+
+export const BLUSH_STYLES: { id: BlushStyle; label: string; emoji: string }[] = [
+  { id: 'soft', label: 'Soft', emoji: '🌸' },
+  { id: 'none', label: 'None', emoji: '·' },
+  { id: 'sunburn', label: 'Sun-kissed', emoji: '☀️' },
+  { id: 'stripes', label: 'Blush lines', emoji: '〃' },
+  { id: 'hearts', label: 'Heart cheeks', emoji: '💗' },
+];
+
+export const BLUSH_COLORS = ['#FF6F91', '#FF8FA3', '#FFA3B5', '#F472B6', '#FF5C8A', '#FFB3C7', '#E85D8A', '#FF7A8A'];
+
+export const NOSE_STYLES: { id: NoseStyle; label: string }[] = [
+  { id: 'button', label: 'Button' },
+  { id: 'soft', label: 'Soft' },
+  { id: 'straight', label: 'Straight' },
+  { id: 'tiny', label: 'Tiny' },
+];
+
+export const FACIAL_HAIR_STYLES: { id: FacialHair; label: string }[] = [
+  { id: 'none', label: 'Clean' },
+  { id: 'stubble', label: 'Stubble' },
+  { id: 'mustache', label: 'Mustache' },
+  { id: 'goatee', label: 'Goatee' },
+  { id: 'beard', label: 'Beard' },
+];
+
+export const OUTFIT_PATTERNS: { id: OutfitPattern; label: string; emoji: string }[] = [
+  { id: 'plain', label: 'Plain', emoji: '⬜' },
+  { id: 'stripes', label: 'Stripes', emoji: '📏' },
+  { id: 'hearts', label: 'Hearts', emoji: '💗' },
+  { id: 'stars', label: 'Stars', emoji: '⭐' },
+  { id: 'plaid', label: 'Plaid', emoji: '🧶' },
+  { id: 'dots', label: 'Dots', emoji: '•' },
+  { id: 'gradient', label: 'Ombré', emoji: '🌅' },
 ];
 
 export const FACE_SHAPES: { id: FaceShape; label: string }[] = [
@@ -104,21 +190,32 @@ export interface OutfitOption {
 export const OUTFITS: OutfitOption[] = [
   { id: 'cozy-hoodie', label: 'Hoodie', emoji: '🧸', visibleFor: ['feminine', 'neutral', 'masculine'] },
   { id: 'sweater', label: 'Sweater', emoji: '🧶', visibleFor: ['feminine', 'neutral', 'masculine'] },
+  { id: 'cardigan', label: 'Cardigan', emoji: '🪡', visibleFor: ['feminine', 'neutral', 'masculine'] },
   { id: 'dress', label: 'Dress', emoji: '👗', visibleFor: ['feminine'] },
   { id: 'shirt', label: 'Shirt', emoji: '👔', visibleFor: ['neutral', 'masculine'] },
   { id: 'boss-suit', label: 'Boss suit', emoji: '🎩', visibleFor: ['feminine', 'neutral', 'masculine'] },
+  { id: 'jacket', label: 'Jacket', emoji: '🧥', visibleFor: ['feminine', 'neutral', 'masculine'] },
+  { id: 'overalls', label: 'Overalls', emoji: '👖', visibleFor: ['feminine', 'neutral'] },
+  { id: 'pajamas', label: 'Pajamas', emoji: '🌙', visibleFor: ['feminine', 'neutral', 'masculine'] },
+  { id: 'sporty', label: 'Sporty', emoji: '⚡', visibleFor: ['feminine', 'neutral', 'masculine'] },
 ];
 
 export const ACCESSORIES: { id: AccessoryId; label: string; emoji: string }[] = [
   { id: 'none', label: 'None', emoji: '·' },
   { id: 'glasses', label: 'Glasses', emoji: '👓' },
   { id: 'sunglasses', label: 'Shades', emoji: '🕶️' },
+  { id: 'monocle', label: 'Monocle', emoji: '🧐' },
   { id: 'bow', label: 'Bow', emoji: '🎀' },
   { id: 'flower', label: 'Flower', emoji: '🌸' },
+  { id: 'star-clip', label: 'Star clip', emoji: '⭐' },
   { id: 'headphones', label: 'Headphones', emoji: '🎧' },
   { id: 'cap', label: 'Cap', emoji: '🧢' },
   { id: 'beanie', label: 'Beanie', emoji: '🧶' },
+  { id: 'beret', label: 'Beret', emoji: '🎨' },
+  { id: 'bandana', label: 'Bandana', emoji: '🧣' },
   { id: 'crown', label: 'Crown', emoji: '👑' },
+  { id: 'halo', label: 'Halo', emoji: '😇' },
+  { id: 'horns', label: 'Devil horns', emoji: '😈' },
   { id: 'earrings', label: 'Earrings', emoji: '💎' },
   { id: 'tie', label: 'Tie', emoji: '👔' },
   { id: 'scarf', label: 'Scarf', emoji: '🧣' },
@@ -129,11 +226,13 @@ export const BROW_STYLES: { id: BrowStyle; label: string; emoji: string }[] = [
   { id: 'soft', label: 'Soft', emoji: '〰️' },
   { id: 'bold', label: 'Bold', emoji: '➖' },
   { id: 'arched', label: 'Arched', emoji: '⌒' },
+  { id: 'straight', label: 'Straight', emoji: '━' },
 ];
 
 export const LASH_STYLES: { id: LashStyle; label: string; emoji: string }[] = [
   { id: 'natural', label: 'Natural', emoji: 'ᵕ' },
   { id: 'glam', label: 'Glam', emoji: '⁂' },
+  { id: 'cat', label: 'Cat eye', emoji: '≋' },
   { id: 'none', label: 'None', emoji: '·' },
 ];
 
@@ -183,9 +282,20 @@ export function makeDefaultLook(presentation: Presentation, name = ''): Characte
       faceShape: 'square',
       outfit: 'shirt',
       outfitColor: '#2F3E6B',
+      outfitPattern: 'plain',
       accessory: 'none',
       personality: 'sassy',
       accent: '#4DA6FF',
+      browStyle: 'bold',
+      lashStyle: 'none',
+      eyeStyle: 'almond',
+      eyeSize: 'medium',
+      lipStyle: 'natural',
+      lipColor: '#B25E6E',
+      blushStyle: 'soft',
+      blushColor: '#FF8FA3',
+      noseStyle: 'straight',
+      facialHair: 'none',
     };
   }
 
@@ -200,9 +310,20 @@ export function makeDefaultLook(presentation: Presentation, name = ''): Characte
       faceShape: 'oval',
       outfit: 'cozy-hoodie',
       outfitColor: '#4A2F6B',
+      outfitPattern: 'stars',
       accessory: 'headphones',
       personality: 'calm',
       accent: '#FF5CF0',
+      browStyle: 'soft',
+      lashStyle: 'natural',
+      eyeStyle: 'almond',
+      eyeSize: 'medium',
+      lipStyle: 'soft',
+      lipColor: '#C94F6D',
+      blushStyle: 'soft',
+      blushColor: '#FF8FA3',
+      noseStyle: 'button',
+      facialHair: 'none',
     };
   }
 
@@ -216,9 +337,20 @@ export function makeDefaultLook(presentation: Presentation, name = ''): Characte
     faceShape: 'heart',
     outfit: 'dress',
     outfitColor: '#5A2A4A',
+    outfitPattern: 'hearts',
     accessory: 'bow',
     personality: 'sunny',
     accent: '#FF4D67',
+    browStyle: 'soft',
+    lashStyle: 'natural',
+    eyeStyle: 'round',
+    eyeSize: 'large',
+    lipStyle: 'gloss',
+    lipColor: '#D95770',
+    blushStyle: 'soft',
+    blushColor: '#FF6F91',
+    noseStyle: 'button',
+    facialHair: 'none',
   };
 }
 
@@ -242,10 +374,24 @@ export function randomLook(presentation: Presentation, name = ''): Character {
     faceShape: sample(FACE_SHAPES).id,
     outfit: sample(outfitPool).id,
     outfitColor: sample(OUTFIT_COLORS),
+    outfitPattern: sample(OUTFIT_PATTERNS).id,
     accessory: sample(ACCESSORIES).id,
     personality: sample(PERSONALITIES).id,
     accent: sample(ACCENTS),
     bodyShape: sample(BODY_SHAPES).id,
     shoeColor: sample(SHOE_COLORS),
+    browStyle: sample(BROW_STYLES).id,
+    lashStyle: sample(LASH_STYLES).id,
+    eyeStyle: sample(EYE_STYLES).id,
+    eyeSize: sample(EYE_SIZES).id,
+    lipStyle: sample(LIP_STYLES).id,
+    lipColor: sample(LIP_COLORS),
+    blushStyle: sample(BLUSH_STYLES).id,
+    blushColor: sample(BLUSH_COLORS),
+    noseStyle: sample(NOSE_STYLES).id,
+    facialHair:
+      presentation === 'feminine'
+        ? 'none'
+        : sample(['none', 'none', 'none', 'stubble', 'mustache', 'goatee', 'beard'] as FacialHair[]),
   };
 }

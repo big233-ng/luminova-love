@@ -15,6 +15,7 @@ import { SecureMedia } from './SecureMedia';
 import { uploadMedia, type UploadAuth } from '@/lib/upload-client';
 import { isEncryptedMediaUrl } from '@/lib/e2ee';
 import { getSnapFilter } from '@/lib/snap-filters';
+import { openPermissionsPanel } from './PermissionsPanel';
 
 /** Kinds a user can actually send (system messages are server-only). */
 export type SendableKind = 'text' | 'sticker' | 'gif' | 'image' | 'video' | 'audio';
@@ -452,7 +453,8 @@ export function ChatPanel({
       setRecordSeconds(0);
       recordTimer.current = setInterval(() => setRecordSeconds((seconds) => seconds + 1), 1000);
     } catch {
-      setChatError('Microphone permission is needed for voice notes.');
+      setChatError('Microphone permission is needed for voice notes. Approve it below, then tap record again.');
+      openPermissionsPanel('Approve the microphone to record and send voice notes.');
     }
   }
 

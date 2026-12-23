@@ -24,6 +24,7 @@ import type {
   MediaType,
   MovieQueueItem,
   MovieSyncState,
+  MusicQueueItem,
   MusicState,
   Room,
   StylePackId,
@@ -491,14 +492,33 @@ function validateCharacter(value: unknown, fallback: Character): Character {
   return {
     ...fallback,
     presentation: pick(raw.presentation, ['feminine', 'masculine', 'neutral'] as const, fallback.presentation ?? 'neutral'),
-    hairStyle: pick(raw.hairStyle, ['long-wave', 'bob', 'bun', 'curly', 'pixie', 'ponytail', 'braids', 'short', 'side-part', 'wave'] as const, fallback.hairStyle),
+    hairStyle: pick(
+      raw.hairStyle,
+      ['long-wave', 'bob', 'bun', 'curly', 'pixie', 'ponytail', 'braids', 'short', 'side-part', 'wave',
+        'wavy-bob', 'twin-tails', 'space-buns', 'afro', 'slick-back', 'wolf-cut'] as const,
+      fallback.hairStyle,
+    ),
     hairColor: color(raw.hairColor, fallback.hairColor ?? '#5B3148'),
     skinTone: color(raw.skinTone, fallback.skinTone),
     eyeColor: color(raw.eyeColor, fallback.eyeColor ?? '#6A3B4C'),
     faceShape: pick(raw.faceShape, ['round', 'oval', 'heart', 'square'] as const, fallback.faceShape ?? 'round'),
-    outfit: pick(raw.outfit, ['cozy-hoodie', 'sweater', 'dress', 'shirt', 'boss-suit'] as const, fallback.outfit),
+    outfit: pick(
+      raw.outfit,
+      ['cozy-hoodie', 'sweater', 'dress', 'shirt', 'boss-suit', 'cardigan', 'jacket', 'overalls', 'pajamas', 'sporty'] as const,
+      fallback.outfit,
+    ),
     outfitColor: color(raw.outfitColor, fallback.outfitColor ?? '#5A2A4A'),
-    accessory: pick(raw.accessory, ['none', 'glasses', 'sunglasses', 'bow', 'flower', 'headphones', 'cap', 'beanie', 'crown', 'earrings', 'tie', 'scarf', 'pacifier'] as const, fallback.accessory ?? 'none'),
+    outfitPattern: pick(
+      raw.outfitPattern,
+      ['plain', 'stripes', 'hearts', 'stars', 'plaid', 'dots', 'gradient'] as const,
+      fallback.outfitPattern ?? 'plain',
+    ),
+    accessory: pick(
+      raw.accessory,
+      ['none', 'glasses', 'sunglasses', 'bow', 'flower', 'headphones', 'cap', 'beanie', 'crown', 'earrings',
+        'tie', 'scarf', 'pacifier', 'beret', 'bandana', 'halo', 'star-clip', 'monocle', 'horns'] as const,
+      fallback.accessory ?? 'none',
+    ),
     personality: pick(raw.personality, ['sunny', 'shy', 'sassy', 'dreamy', 'calm'] as const, fallback.personality ?? 'sunny'),
     stylePack: validateStylePack(raw.stylePack),
     accent: color(raw.accent, fallback.accent),
@@ -506,8 +526,16 @@ function validateCharacter(value: unknown, fallback: Character): Character {
     shoeColor: color(raw.shoeColor, fallback.shoeColor ?? '#2A1622'),
     ...(typeof raw.freckles === 'boolean' ? { freckles: raw.freckles } : {}),
     ...(typeof raw.beautyMark === 'boolean' ? { beautyMark: raw.beautyMark } : {}),
-    ...(raw.browStyle ? { browStyle: pick(raw.browStyle, ['soft', 'bold', 'arched'] as const, 'soft') } : {}),
-    ...(raw.lashStyle ? { lashStyle: pick(raw.lashStyle, ['natural', 'glam', 'none'] as const, 'none') } : {}),
+    browStyle: pick(raw.browStyle, ['soft', 'bold', 'arched', 'straight'] as const, fallback.browStyle ?? 'soft'),
+    lashStyle: pick(raw.lashStyle, ['natural', 'glam', 'none', 'cat'] as const, fallback.lashStyle ?? 'none'),
+    eyeStyle: pick(raw.eyeStyle, ['round', 'almond', 'cat', 'sleepy', 'wide'] as const, fallback.eyeStyle ?? 'round'),
+    eyeSize: pick(raw.eyeSize, ['small', 'medium', 'large'] as const, fallback.eyeSize ?? 'medium'),
+    lipStyle: pick(raw.lipStyle, ['natural', 'soft', 'full', 'gloss', 'heart', 'smirk'] as const, fallback.lipStyle ?? 'natural'),
+    lipColor: color(raw.lipColor, fallback.lipColor ?? '#B84A64'),
+    blushStyle: pick(raw.blushStyle, ['soft', 'none', 'sunburn', 'stripes', 'hearts'] as const, fallback.blushStyle ?? 'soft'),
+    blushColor: color(raw.blushColor, fallback.blushColor ?? '#FF8FA3'),
+    noseStyle: pick(raw.noseStyle, ['button', 'soft', 'straight', 'tiny'] as const, fallback.noseStyle ?? 'button'),
+    facialHair: pick(raw.facialHair, ['none', 'stubble', 'mustache', 'goatee', 'beard'] as const, fallback.facialHair ?? 'none'),
   };
 }
 
@@ -568,6 +596,82 @@ function rememberMusic(roomId: string, state: MusicState): void {
   musicPlayback.set(roomId, hit);
 }
 
+// Music frames arrive from both partners (play/pause, seeks, heartbeats and
+// auto-advance). Serializing them per room keeps a load and a stale sync from
+// landing out of order during the async database write.
+const musicLocks = new Map<string, Promise<void>>();
+function withMusicLock<T>(roomId: string, task: () => Promise<T>): Promise<T> {
+  const previous = musicLocks.get(roomId) ?? Promise.resolve();
+  const run = previous.then(task, task);
+  const settled = run.then(() => undefined, () => undefined);
+  musicLocks.set(roomId, settled);
+  void settled.then(() => {
+    if (musicLocks.get(roomId) === settled) musicLocks.delete(roomId);
+  });
+  return run;
+}
+
+const MUSIC_QUEUE_MAX = 80;
+
+function sanitizeMusicQueue(raw: unknown): MusicQueueItem[] {
+  if (!Array.isArray(raw)) return [];
+  const items: MusicQueueItem[] = [];
+  for (const entry of raw.slice(0, MUSIC_QUEUE_MAX)) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    const r = entry as Record<string, unknown>;
+    const title = validateString(r.title, 160, '');
+    const artist = validateString(r.artist, 120, 'Unknown artist');
+    const preview = validateString(r.preview, 1600, '');
+    if (!title || !preview) continue;
+    let previewOk = false;
+    try {
+      const url = new URL(preview);
+      previewOk = url.protocol === 'https:'
+        || (url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname));
+    } catch {
+      previewOk = false;
+    }
+    if (!previewOk) continue;
+
+    const youtubeIdRaw = validateString(r.youtubeId, 20, '');
+    const youtubeId = /^[\w-]{11}$/.test(youtubeIdRaw) ? youtubeIdRaw : undefined;
+    const kindRaw = r.kind;
+    const kind = kindRaw === 'audio' || kindRaw === 'youtube' || kindRaw === 'soundcloud' || kindRaw === 'spotify'
+      ? kindRaw
+      : undefined;
+    const coverRaw = validateString(r.cover, 1600, '');
+    let cover: string | undefined;
+    if (coverRaw) {
+      try {
+        const coverUrl = new URL(coverRaw);
+        if (coverUrl.protocol === 'https:') cover = coverUrl.href;
+      } catch {
+        cover = undefined;
+      }
+    }
+    const idRaw = validateString(r.id, 80, '').replace(/[^\w.-]/g, '_');
+    const durationRaw = Number(r.duration);
+    items.push({
+      id: idRaw || `track-${items.length}`,
+      title,
+      artist,
+      preview,
+      ...(cover ? { cover } : {}),
+      ...(Number.isFinite(durationRaw) && durationRaw > 0 ? { duration: sanitizeTime(durationRaw) } : {}),
+      ...(r.full === true ? { full: true } : {}),
+      ...(youtubeId ? { youtubeId } : {}),
+      ...(kind ? { kind } : {}),
+    });
+  }
+  return items;
+}
+
+function sanitizeQueueIndex(value: unknown, length: number): number {
+  const index = Number(value);
+  if (!Number.isInteger(index) || index < 0 || index >= length) return -1;
+  return index;
+}
+
 // ----------------------------------------------------------- presence ------
 // Last-seen lives in memory too: a failed database write must never make a
 // connected partner look offline or get their seat reclaimed by the sweep.
@@ -622,6 +726,15 @@ function markSeen(userId: string): void {
 }
 
 io.on('connection', (socket) => {
+  // Lightweight clock handshake: lets clients map local time onto server time
+  // so shared timers (typing race, staring contest, blind portrait, rapid
+  // fire) agree on deadlines regardless of device clock skew.
+  socket.on(Events.TIME_SYNC, (payload: { t0?: unknown }, ack) => {
+    const now = Date.now();
+    const t0 = typeof payload?.t0 === 'number' && Number.isFinite(payload.t0) ? payload.t0 : now;
+    if (typeof ack === 'function') ack({ ok: true, t0, serverNow: now });
+  });
+
   socket.on(Events.IDENTIFY, async (payload: { name?: string; character?: Character }, ack) => {
     try {
       const name = validateString(payload?.name, 40, 'Guest');
@@ -1874,7 +1987,21 @@ io.on('connection', (socket) => {
   // Shared music
   socket.on(
     Events.MUSIC_LOAD,
-    async (payload: { roomId?: string; url?: string }, ack) => {
+    async (
+      payload: {
+        roomId?: string;
+        url?: string;
+        kind?: unknown;
+        playing?: unknown;
+        time?: unknown;
+        queue?: unknown;
+        queueIndex?: unknown;
+        autoplay?: unknown;
+        fromIndex?: unknown;
+        fromUrl?: string;
+      },
+      ack,
+    ) => {
       try {
         const user = await requireUser(socket, ack);
         if (!user) return;
@@ -1886,18 +2013,51 @@ io.on('connection', (socket) => {
           ack?.({ ok: false, error: 'Use a YouTube Music/video, SoundCloud track, or direct secure audio link.' });
           return;
         }
-        const state: MusicState = await db.setMusic(room.id, {
-          roomId: room.id,
-          url: parsed.url,
-          kind: parsed.kind,
-          playing: false,
-          time: 0,
-          updatedAt: Date.now(),
-          updatedBy: user.id,
+        await withMusicLock(room.id, async () => {
+          const previous = await musicStateFor(room.id);
+          // Auto-advance / "next" carries the index it started from so the
+          // second partner's identical click is ignored once the first lands.
+          const fromIndexRaw = Number(payload?.fromIndex);
+          const fromIndex = Number.isInteger(fromIndexRaw) ? fromIndexRaw : null;
+          if (fromIndex !== null && previous && typeof previous.queueIndex === 'number') {
+            const fromUrl = typeof payload?.fromUrl === 'string' ? payload.fromUrl : '';
+            if (previous.queueIndex !== fromIndex || (fromUrl && previous.url !== fromUrl)) {
+              ack?.({ ok: true, state: previous, stale: true });
+              return;
+            }
+          }
+
+          const queue = payload?.queue === undefined ? [] : sanitizeMusicQueue(payload.queue);
+          let queueIndex = queue.length ? sanitizeQueueIndex(payload?.queueIndex, queue.length) : -1;
+          if (queue.length && queueIndex < 0) {
+            queueIndex = queue.findIndex((item) =>
+              item.preview === parsed.url || (Boolean(item.youtubeId) && item.youtubeId === parsed.youtubeVideoId),
+            );
+            if (queueIndex < 0) queueIndex = 0;
+          }
+          const playing = payload?.playing === undefined ? false : validateBoolean(payload.playing);
+          const autoplay = payload?.autoplay === undefined ? true : validateBoolean(payload.autoplay);
+          const saved = await db.setMusic(room.id, {
+            roomId: room.id,
+            url: parsed.url,
+            kind: parsed.kind,
+            playing,
+            time: sanitizeTime(payload?.time),
+            updatedAt: Date.now(),
+            updatedBy: user.id,
+          });
+          // The database row has no queue columns; keep the shared playlist in
+          // the in-memory frame that both partners receive.
+          const state: MusicState = {
+            ...saved,
+            queue,
+            queueIndex,
+            autoplay,
+          };
+          rememberMusic(room.id, state);
+          ack?.({ ok: true, state });
+          io.to(room.id).emit(Events.MUSIC_STATE, state);
         });
-        rememberMusic(room.id, state);
-        ack?.({ ok: true, state });
-        io.to(room.id).emit(Events.MUSIC_STATE, state);
       } catch (error) {
         ack?.({ ok: false, error: 'Failed to load music.' });
         console.error('[music:load] Error:', error);
@@ -1907,30 +2067,48 @@ io.on('connection', (socket) => {
 
   socket.on(
     Events.MUSIC_SYNC,
-    async (payload: { roomId?: string; playing?: boolean; time?: unknown }, ack) => {
+    async (
+      payload: { roomId?: string; playing?: boolean; time?: unknown; autoplay?: unknown },
+      ack,
+    ) => {
       try {
         const user = await requireUser(socket, ack);
         if (!user) return;
         const roomId = validateString(payload?.roomId, 64, '');
         const room = await resolveRoom(socket, roomId, ack);
         if (!room) return;
-        const current = await musicStateFor(room.id);
-        if (!current) {
-          ack?.({ ok: false, error: 'No music loaded.' });
-          return;
-        }
-        const state: MusicState = {
-          ...current,
-          playing: validateBoolean(payload?.playing),
-          time: sanitizeTime(payload?.time),
-          updatedAt: Date.now(),
-          updatedBy: user.id,
-        };
-        rememberMusic(room.id, state);
-        persistSoon(musicPlayback, room.id, (value) =>
-          value ? db.setMusic(room.id, value) : Promise.resolve());
-        ack?.({ ok: true, state });
-        io.to(room.id).emit(Events.MUSIC_STATE, state);
+        await withMusicLock(room.id, async () => {
+          const current = await musicStateFor(room.id);
+          if (!current) {
+            ack?.({ ok: false, error: 'No music loaded.' });
+            return;
+          }
+          const state: MusicState = {
+            ...current,
+            playing: validateBoolean(payload?.playing),
+            time: sanitizeTime(payload?.time),
+            ...(payload?.autoplay === undefined ? {} : { autoplay: validateBoolean(payload.autoplay) }),
+            updatedAt: Date.now(),
+            updatedBy: user.id,
+          };
+          rememberMusic(room.id, state);
+          // Persist only the columns the database knows about; the queue stays
+          // in the in-memory state above.
+          persistSoon(musicPlayback, room.id, (value) =>
+            value
+              ? db.setMusic(room.id, {
+                  roomId: value.roomId,
+                  url: value.url,
+                  kind: value.kind,
+                  playing: value.playing,
+                  time: value.time,
+                  updatedAt: value.updatedAt,
+                  updatedBy: value.updatedBy,
+                })
+              : Promise.resolve());
+          ack?.({ ok: true, state });
+          io.to(room.id).emit(Events.MUSIC_STATE, state);
+        });
       } catch (error) {
         ack?.({ ok: false, error: 'Failed to sync music.' });
         console.error('[music:sync] Error:', error);

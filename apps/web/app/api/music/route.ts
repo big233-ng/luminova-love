@@ -17,6 +17,142 @@ type MusicTrack = {
   kind?: 'preview' | 'archive' | 'youtube';
 };
 
+function normalizeName(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+/** Common spellings / nicknames people type for modern romance artists. */
+const ARTIST_ALIASES: Array<{ name: string; aliases: string[] }> = [
+  { name: 'John Michael Howell', aliases: ['john michael howell', 'john howell', 'micheal howell', 'michael howell', 'jm howell'] },
+  { name: 'Vaultboy', aliases: ['vaultboy', 'vault boy', 'john vaultboy', 'john vaulttboy', 'vaulttboy', 'john vault'] },
+  { name: 'Titiana', aliases: ['titiana'] },
+  { name: 'Keshi', aliases: ['keshi', 'keshi official'] },
+  { name: 'Lauv', aliases: ['lauv'] },
+  { name: 'Gracie Abrams', aliases: ['gracie abrams', 'gracie'] },
+  { name: 'Sabrina Carpenter', aliases: ['sabrina carpenter', 'sabrina'] },
+  { name: 'd4vd', aliases: ['d4vd'] },
+  { name: 'Taylor Swift', aliases: ['taylor swift', 'taytay', 'taylor'] },
+  { name: 'Billie Eilish', aliases: ['billie eilish', 'billie'] },
+  { name: 'Olivia Rodrigo', aliases: ['olivia rodrigo', 'olivia'] },
+  { name: 'SZA', aliases: ['sza'] },
+  { name: 'The Weeknd', aliases: ['the weeknd', 'weeknd'] },
+  { name: 'Ariana Grande', aliases: ['ariana grande', 'ariana'] },
+  { name: 'Bruno Mars', aliases: ['bruno mars', 'bruno'] },
+  { name: 'Justin Bieber', aliases: ['justin bieber', 'bieber'] },
+  { name: 'Laufey', aliases: ['laufey'] },
+  { name: 'Peder Elias', aliases: ['peder elias', 'peder'] },
+  { name: 'Conan Gray', aliases: ['conan gray', 'conan'] },
+  { name: 'Cigarettes After Sex', aliases: ['cigarettes after sex', 'cas'] },
+  { name: 'Khalid', aliases: ['khalid'] },
+  { name: 'Troye Sivan', aliases: ['troye sivan', 'troye'] },
+  { name: 'Shawn Mendes', aliases: ['shawn mendes', 'shawn'] },
+  { name: 'Ed Sheeran', aliases: ['ed sheeran', 'ed'] },
+  { name: 'Charlie Puth', aliases: ['charlie puth'] },
+  { name: 'Tate McRae', aliases: ['tate mcrae', 'tate'] },
+  { name: 'NIKI', aliases: ['niki', 'niki zefanya'] },
+  { name: 'Zayn', aliases: ['zayn', 'zayn malik'] },
+  { name: 'Selena Gomez', aliases: ['selena gomez', 'selena'] },
+  { name: 'Dua Lipa', aliases: ['dua lipa'] },
+  { name: 'BTS', aliases: ['bts', 'bangtan', 'bangtan boys'] },
+  { name: 'Jung Kook', aliases: ['jung kook', 'jungkook', 'jk'] },
+  { name: 'NewJeans', aliases: ['newjeans', 'new jeans'] },
+  { name: 'aespa', aliases: ['aespa'] },
+  { name: 'SEVENTEEN', aliases: ['seventeen', 'svt'] },
+  { name: 'Stray Kids', aliases: ['stray kids', 'skz'] },
+  { name: 'TWICE', aliases: ['twice'] },
+  { name: 'IU', aliases: ['iu', 'lee ji eun'] },
+  { name: 'Crush', aliases: ['crush'] },
+  { name: 'Taeyeon', aliases: ['taeyeon', 'kim taeyeon'] },
+  { name: 'Baekhyun', aliases: ['baekhyun'] },
+  { name: 'Paul Kim', aliases: ['paul kim'] },
+  { name: 'Gummy', aliases: ['gummy'] },
+  { name: 'Ailee', aliases: ['ailee'] },
+  { name: 'BOL4', aliases: ['bol4', 'bolbbalgan4'] },
+  { name: 'Punch', aliases: ['punch'] },
+  { name: 'Heize', aliases: ['heize'] },
+  { name: 'AKMU', aliases: ['akmu'] },
+  { name: 'Lim Young Woong', aliases: ['lim young woong', 'lim young-woong'] },
+  { name: 'Jay Chou', aliases: ['jay chou', 'zhou jielun'] },
+  { name: 'G.E.M.', aliases: ['g.e.m.', 'gem', 'deng ziqi', '邓紫棋'] },
+  { name: 'Joker Xue', aliases: ['joker xue', 'xue zhiqian'] },
+  { name: 'Zhou Shen', aliases: ['zhou shen'] },
+  { name: 'Liu Yuning', aliases: ['liu yuning'] },
+  { name: 'Zhou Yiran', aliases: ['zhou yiran'] },
+  { name: 'Chen Zheyuan', aliases: ['chen zheyuan'] },
+  { name: 'Tan Jianci', aliases: ['tan jianci'] },
+  { name: 'Curley Gao', aliases: ['curley gao'] },
+  { name: 'Shan Yichun', aliases: ['shan yichun'] },
+  { name: 'Lexie Liu', aliases: ['lexie liu'] },
+  { name: 'Yoasobi', aliases: ['yoasobi', 'yoasobi official'] },
+  { name: 'Kenshi Yonezu', aliases: ['kenshi yonezu', 'yonezu kenshi'] },
+  { name: 'Aimyon', aliases: ['aimyon'] },
+  { name: 'Official Hige Dandism', aliases: ['official hige dandism', 'official髭男dism', 'higedan'] },
+  { name: 'LiSA', aliases: ['lisa'] },
+  { name: 'Aimer', aliases: ['aimer'] },
+  { name: 'Eve', aliases: ['eve'] },
+  { name: 'Ado', aliases: ['ado'] },
+  { name: 'Milet', aliases: ['milet'] },
+  { name: 'Fujii Kaze', aliases: ['fujii kaze'] },
+  { name: 'Tatsuro Yamashita', aliases: ['tatsuro yamashita', 'yamashita tatsuro'] },
+  { name: 'Mariya Takeuchi', aliases: ['mariya takeuchi'] },
+  { name: 'Prateek Kuhad', aliases: ['prateek kuhad'] },
+  { name: 'Arijit Singh', aliases: ['arijit singh', 'arijit'] },
+  { name: 'Shreya Ghoshal', aliases: ['shreya ghoshal'] },
+  { name: 'Aditya Rikhari', aliases: ['aditya rikhari'] },
+  { name: 'Anuv Jain', aliases: ['anuv jain'] },
+  { name: 'Darshan Raval', aliases: ['darshan raval'] },
+  { name: 'Armaan Malik', aliases: ['armaan malik'] },
+  { name: 'Badshah', aliases: ['badshah'] },
+  { name: 'Diljit Dosanjh', aliases: ['diljit dosanjh', 'diljit'] },
+  { name: 'AP Dhillon', aliases: ['ap dhillon'] },
+  { name: 'Shubh', aliases: ['shubh'] },
+  { name: 'Bad Bunny', aliases: ['bad bunny'] },
+  { name: 'Karol G', aliases: ['karol g', 'karolg'] },
+  { name: 'Feid', aliases: ['feid'] },
+  { name: 'Rauw Alejandro', aliases: ['rauw alejandro'] },
+  { name: 'Peso Pluma', aliases: ['peso pluma'] },
+  { name: 'Romeo Santos', aliases: ['romeo santos'] },
+  { name: 'Rema', aliases: ['rema'] },
+  { name: 'Tems', aliases: ['tems'] },
+  { name: 'Wizkid', aliases: ['wizkid'] },
+  { name: 'Burna Boy', aliases: ['burna boy'] },
+  { name: 'Tyla', aliases: ['tyla'] },
+  { name: 'Oxlade', aliases: ['oxlade'] },
+  { name: 'Fireboy DML', aliases: ['fireboy dml', 'fireboy'] },
+  { name: 'Asake', aliases: ['asake'] },
+  { name: 'Sauti Sol', aliases: ['sauti sol'] },
+];
+
+const GENERIC_QUERY_WORDS = new Set([
+  'love', 'songs', 'song', 'ost', 'soundtrack', 'romance', 'romantic', 'hits', 'hit',
+  'playlist', 'mix', 'music', 'lofi', 'piano', 'sad', 'best', 'top', 'popular', 'modern',
+  '2023', '2024', '2025', '2026', 'kdrama', 'cdrama', 'anime', 'kpop', 'bollywood',
+  'latin', 'rnb', 'gospel', 'worship', 'classical', 'indie', 'bedroom', 'pop', 'country',
+  'hiphop', 'rap', 'edm', 'dance', 'throwback', 'throwbacks', 'afrobeats', 'amapiano',
+  'instrumental', 'theme', 'bgm', 'chinese', 'korean', 'japanese', 'english', 'hindi',
+  'full', 'album', 'singer', 'artist', 'official', 'audio', 'lyrics', 'video', 'all', 'by',
+]);
+
+function canonicalArtist(query: string): string | null {
+  const wanted = normalizeName(query);
+  if (!wanted) return null;
+  for (const entry of ARTIST_ALIASES) {
+    if (normalizeName(entry.name) === wanted || entry.aliases.some((alias) => normalizeName(alias) === wanted)) {
+      return entry.name;
+    }
+  }
+  return null;
+}
+
+function isLikelyArtistQuery(query: string): boolean {
+  if (canonicalArtist(query)) return true;
+  const wanted = normalizeName(query);
+  if (!wanted || wanted.length > 40) return false;
+  const tokens = wanted.split(' ');
+  if (tokens.length === 0 || tokens.length > 4) return false;
+  return !tokens.some((token) => GENERIC_QUERY_WORDS.has(token));
+}
+
 async function fetchJson<T>(url: string): Promise<T> {
   const response = await fetch(url, {
     headers: { accept: 'application/json', 'user-agent': 'LuminovaLove/1.0 (couples music catalog)' },
@@ -75,21 +211,35 @@ function toPreviewTrack(track: DeezerTrackRow, fallbackArtist = 'Unknown artist'
  * instead of a dozen mixed search hits.
  */
 async function searchDeezerArtist(query: string, limit: number): Promise<MusicTrack[]> {
+  const canonical = canonicalArtist(query) ?? query.trim();
+  const wanted = normalizeName(canonical);
+  if (!wanted) return [];
   const artistPayload = await fetchJson<{ data?: Array<{ id?: number; name?: string }> }>(
-    `https://api.deezer.com/search/artist?q=${encodeURIComponent(query)}&limit=1`,
+    `https://api.deezer.com/search/artist?q=${encodeURIComponent(canonical)}&limit=6`,
   );
-  const artist = artistPayload.data?.[0];
+  const artists = (artistPayload.data ?? []).filter((item) => item.id && item.name);
+  const artist =
+    artists.find((item) => normalizeName(item.name ?? '') === wanted) ??
+    artists.find((item) => {
+      const name = normalizeName(item.name ?? '');
+      return name.includes(wanted) || wanted.includes(name);
+    });
   if (!artist?.id || !artist.name) return [];
-  const wanted = query.toLowerCase().trim();
-  const name = artist.name.toLowerCase();
-  // Only when the search really names that artist - not a loose word match.
-  if (!wanted || !(name.includes(wanted) || wanted.includes(name))) return [];
+  // Ask for the full artist catalogue (Deezer supports up to 100 top tracks)
+  // rather than only the dozen matches a mixed search would return.
+  const topLimit = Math.min(100, Math.max(limit, 50));
   const top = await fetchJson<{ data?: DeezerTrackRow[] }>(
-    `https://api.deezer.com/artist/${artist.id}/top?limit=${limit}`,
+    `https://api.deezer.com/artist/${artist.id}/top?limit=${topLimit}`,
   );
-  return (top.data ?? [])
+  const tracks = (top.data ?? [])
     .filter((track) => track.preview)
     .map((track) => toPreviewTrack(track, artist.name));
+  const seen = new Set<number>();
+  return tracks.filter((track) => {
+    if (seen.has(track.id)) return false;
+    seen.add(track.id);
+    return true;
+  }).slice(0, limit);
 }
 
 /** "312.4" seconds or "5:12" -> seconds. */
@@ -224,17 +374,76 @@ function scoreYouTubeHit(hit: YouTubeHit, title: string, artist: string, duratio
   return score;
 }
 
+function artistHitScore(hit: YouTubeHit, artistName: string, index: number): number {
+  const artistNorm = normalizeName(artistName);
+  const artistTokens = artistNorm.split(' ').filter((token) => token.length > 1);
+  const haystack = normalizeName(`${hit.title} ${hit.channel}`);
+  let score = artistTokens.reduce((total, token) => total + (haystack.includes(token) ? 4 : 0), 0);
+  if (normalizeName(hit.channel).includes(artistNorm)) score += 7;
+  if (/official|audio|lyrics?|visualizer|music video|\bmv\b/i.test(hit.title) || /topic/i.test(hit.channel)) score += 2;
+  if (/\b(cover|tribute|karaoke|instrumental|8d|slowed|sped up|reverb|nightcore)\b/i.test(hit.title)) score -= 5;
+  if (hit.duration > 0 && hit.duration < 70) score -= 3;
+  return score - index * 0.01;
+}
+
+/** Artist queries fan out across a few official-audio variants and merge the pages. */
+async function searchYouTubeExpanded(query: string, limit: number): Promise<YouTubeHit[]> {
+  const canonical = canonicalArtist(query);
+  const artistMode = isLikelyArtistQuery(query) || Boolean(canonical);
+  if (!artistMode) return searchYouTube(query, limit);
+
+  const artist = canonical ?? query.trim();
+  const queries = [
+    `"${artist}" official audio`,
+    `"${artist}" songs`,
+    `"${artist}" lyrics`,
+    `${artist} topic`,
+    artist,
+  ];
+  const results = await Promise.allSettled(
+    queries.map((variant) => searchYouTube(variant, Math.min(60, limit))),
+  );
+  const merged: YouTubeHit[] = [];
+  const seen = new Set<string>();
+  for (const result of results) {
+    if (result.status !== 'fulfilled') continue;
+    for (const hit of result.value) {
+      if (seen.has(hit.videoId)) continue;
+      seen.add(hit.videoId);
+      merged.push(hit);
+    }
+  }
+  if (!merged.length) return [];
+
+  const artistTokens = normalizeName(artist).split(' ').filter(Boolean);
+  const relevant = merged.filter((hit) => {
+    const haystack = normalizeName(`${hit.title} ${hit.channel}`);
+    const matches = artistTokens.filter((token) => haystack.includes(token)).length;
+    return matches >= Math.max(1, Math.ceil(artistTokens.length * 0.5));
+  });
+  const pool = relevant.length >= Math.min(5, limit) ? relevant : merged;
+  return pool
+    .map((hit, index) => ({ hit, score: artistHitScore(hit, artist, index) }))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit)
+    .map((entry) => entry.hit);
+}
+
 export async function GET(request: NextRequest) {
-  const query = (request.nextUrl.searchParams.get('q') ?? '').trim().slice(0, 120);
-  const limit = Math.min(50, Math.max(1, Number.parseInt(request.nextUrl.searchParams.get('limit') ?? '12', 10) || 12));
+  const rawQuery = (request.nextUrl.searchParams.get('q') ?? '').trim().slice(0, 120);
+  const limit = Math.min(100, Math.max(1, Number.parseInt(request.nextUrl.searchParams.get('limit') ?? '12', 10) || 12));
   const source = request.nextUrl.searchParams.get('source') === 'archive'
     ? 'archive'
     : request.nextUrl.searchParams.get('source') === 'youtube'
       ? 'youtube'
       : 'preview';
-  if (!query) {
+  if (!rawQuery) {
     return NextResponse.json({ ok: false, error: 'A search term is required.' }, { status: 400 });
   }
+  const query = rawQuery;
+  const canonical = canonicalArtist(query);
+  const resolvedQuery = canonical ?? query;
+  const artistMode = isLikelyArtistQuery(query) || Boolean(canonical);
 
   // Resolve one track to its full YouTube version (used when a catalogue entry
   // only has a 30-second preview).
@@ -263,7 +472,7 @@ export async function GET(request: NextRequest) {
 
   if (source === 'youtube') {
     try {
-      const hits = await searchYouTube(query, limit);
+      const hits = await searchYouTubeExpanded(query, limit);
       if (hits.length) return NextResponse.json({ ok: true, source: 'youtube', tracks: hits.map(youtubeTrack) });
       return NextResponse.json(
         { ok: false, source: 'youtube', tracks: [], error: 'No YouTube matches found. Try the artist name or paste a link.' },
@@ -285,7 +494,7 @@ export async function GET(request: NextRequest) {
       // Fall through to YouTube so "Full songs" still plays something complete.
     }
     try {
-      const hits = await searchYouTube(query, limit);
+      const hits = await searchYouTubeExpanded(query, limit);
       if (hits.length) return NextResponse.json({ ok: true, source: 'youtube', tracks: hits.map(youtubeTrack) });
     } catch {
       // Report the archive failure below.
@@ -296,22 +505,24 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  try {
-    const artistTracks = await searchDeezerArtist(query, limit);
-    if (artistTracks.length) return NextResponse.json({ ok: true, source: 'deezer-artist', tracks: artistTracks });
-  } catch {
-    // Fall through to the normal track search.
+  if (artistMode) {
+    try {
+      const artistTracks = await searchDeezerArtist(resolvedQuery, limit);
+      if (artistTracks.length) return NextResponse.json({ ok: true, source: 'deezer-artist', tracks: artistTracks });
+    } catch {
+      // Fall through to the normal track search.
+    }
   }
 
   try {
-    const tracks = await searchDeezer(query, limit);
+    const tracks = await searchDeezer(resolvedQuery, limit);
     if (tracks.length) return NextResponse.json({ ok: true, source: 'deezer', tracks });
   } catch {
     // Fall through to iTunes previews.
   }
 
   try {
-    const tracks = await searchITunes(query, limit);
+    const tracks = await searchITunes(resolvedQuery, limit);
     return NextResponse.json({ ok: true, source: 'itunes', tracks });
   } catch {
     return NextResponse.json(

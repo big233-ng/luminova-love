@@ -19,6 +19,7 @@ import type {
   GameState,
   MediaShelfEntry,
   MovieQueueItem,
+  MusicQueueItem,
   User,
   WaveId,
   WaveState,
@@ -48,6 +49,7 @@ import {
   withKey,
 } from '@/lib/e2ee';
 import type { CharacterUpdate, RoomState } from '@/lib/types';
+import { syncServerTime } from '@/lib/server-time';
 import { GlassPanel, CharacterView } from '@luminova/ui';
 import { parseMediaUrl, parseMusicUrl, playSfx } from '@luminova/engines';
 import dynamic from 'next/dynamic';
@@ -298,6 +300,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
           if (again.ok && again.room) {
             roomIdRef.current = again.room.id;
             socket.emit(Events.PRESENCE_HEARTBEAT, { roomId: again.room.id });
+            void syncServerTime(2);
             return;
           }
         } catch {
@@ -418,6 +421,8 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
             }),
           ),
         );
+        // Align timer games with the server clock before revealing the room.
+        void syncServerTime(3);
         setReady(true);
       } catch (err) {
         if (!disposed) {
@@ -645,10 +650,15 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
     const heartbeat = setInterval(() => {
       if (roomIdRef.current) socket.emit(Events.PRESENCE_HEARTBEAT, { roomId: roomIdRef.current });
     }, 5000);
+    // Keep the shared clock offset fresh across long calls (laptop sleep, clock drift).
+    const clockSync = setInterval(() => {
+      if (roomIdRef.current) void syncServerTime(2);
+    }, 60000);
 
     return () => {
       disposed = true;
       clearInterval(heartbeat);
+      clearInterval(clockSync);
       socket.off('connect', rejoin);
       socket.off(Events.ROOM_MEMBER_JOINED, onMemberJoined);
       socket.off(Events.ROOM_MEMBER_LEFT, onMemberLeft);
@@ -865,15 +875,37 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
     emitAction('TAP');
   }, [activity, emitAction]);
 
-  const loadMusic = useCallback((url: string, kind: MusicState['kind']) => {
+  const loadMusic = useCallback((
+    url: string,
+    kind: MusicState['kind'],
+    options: {
+      queue?: MusicQueueItem[];
+      queueIndex?: number;
+      playing?: boolean;
+      autoplay?: boolean;
+      fromIndex?: number;
+      fromUrl?: string;
+      time?: number;
+    } = {},
+  ) => {
     if (!roomIdRef.current) return;
-    getSocket().emit(Events.MUSIC_LOAD, { roomId: roomIdRef.current, url, kind });
+    getSocket().emit(Events.MUSIC_LOAD, {
+      roomId: roomIdRef.current,
+      url,
+      kind,
+      ...options,
+    });
     emitAction('MUSIC_PLAY');
   }, [emitAction]);
 
-  const syncMusic = useCallback((playing: boolean, time: number) => {
+  const syncMusic = useCallback((playing: boolean, time: number, autoplay?: boolean) => {
     if (!roomIdRef.current) return;
-    getSocket().emit(Events.MUSIC_SYNC, { roomId: roomIdRef.current, playing, time });
+    getSocket().emit(Events.MUSIC_SYNC, {
+      roomId: roomIdRef.current,
+      playing,
+      time,
+      ...(autoplay === undefined ? {} : { autoplay }),
+    });
   }, []);
 
   const updateQueue = useCallback((queue: MovieQueueItem[]) => {
@@ -1350,6 +1382,11 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
             partnerId={partner?.id ?? null}
             partnerName={partner?.name ?? null}
             partnerOnline={partnerOnlineNow}
+            music={state.music}
+            musicTabOpen={activity === 'music'}
+            onMusicLoad={loadMusic}
+            onMusicSync={syncMusic}
+            onMusicAction={emitAction}
           />
           <PushSetup userId={session.id} />
           <PermissionsPanel />

@@ -3,7 +3,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import type { GameState, InteractionAction } from '@luminova/types';
-import { PICTIONARY_PROMPTS } from '@/lib/game-prompts';
+import {
+  PICTIONARY_PROMPTS,
+  QUESTION_LADDER_EXTRA,
+  TRUTH_DARE_EXTRA,
+  KNOW_ME_EXTRA,
+  WOULD_YOU_RATHER_EXTRA,
+  DATE_ROULETTE_EXTRA,
+  CARD_IDEAS_EXTRA,
+  TYPING_PHRASES_EXTRA,
+  GEO_ROUNDS_EXTRA,
+  STORY_STARTERS,
+} from '@/lib/game-prompts';
+import { serverNow } from '@/lib/server-time';
 import { scrollToElement } from '@/lib/scroll';
 import {
   COUPLE_TRIVIA,
@@ -75,7 +87,7 @@ const CATALOG: GameDef[] = [
 const MOODS: { id: GameDef['mood'] | 'all'; label: string }[] = [
   { id: 'all', label: 'All' }, { id: 'cozy', label: 'Cozy' }, { id: 'flirty', label: 'Flirty' }, { id: 'deep', label: 'Deep' }, { id: 'playful', label: 'Playful' },
 ];
-const QUESTION_LADDER = {
+const QUESTION_LADDER_BASE = {
   light: [
     'What is your go-to comfort meal when you have had a long day?',
     'What song can you never skip when it comes on?',
@@ -173,7 +185,12 @@ const QUESTION_LADDER = {
     'What is one thing you would tell your younger self about love?',
   ],
 } as const;
-const TRUTH_DARE = {
+const QUESTION_LADDER = {
+  light: [...QUESTION_LADDER_BASE.light, ...QUESTION_LADDER_EXTRA.light],
+  personal: [...QUESTION_LADDER_BASE.personal, ...QUESTION_LADDER_EXTRA.personal],
+  deep: [...QUESTION_LADDER_BASE.deep, ...QUESTION_LADDER_EXTRA.deep],
+} as const;
+const TRUTH_DARE_BASE = {
   sweet: {
     truths: [
       'What is your favorite photo of us (or of me) on your phone right now?',
@@ -313,7 +330,21 @@ const TRUTH_DARE = {
     ],
   },
 } as const;
-const KNOW_ME = [
+const TRUTH_DARE = {
+  sweet: {
+    truths: [...TRUTH_DARE_BASE.sweet.truths, ...TRUTH_DARE_EXTRA.sweet.truths],
+    dares: [...TRUTH_DARE_BASE.sweet.dares, ...TRUTH_DARE_EXTRA.sweet.dares],
+  },
+  spicy: {
+    truths: [...TRUTH_DARE_BASE.spicy.truths, ...TRUTH_DARE_EXTRA.spicy.truths],
+    dares: [...TRUTH_DARE_BASE.spicy.dares, ...TRUTH_DARE_EXTRA.spicy.dares],
+  },
+  bold: {
+    truths: [...TRUTH_DARE_BASE.bold.truths, ...TRUTH_DARE_EXTRA.bold.truths],
+    dares: [...TRUTH_DARE_BASE.bold.dares, ...TRUTH_DARE_EXTRA.bold.dares],
+  },
+} as const;
+const KNOW_ME_BASE = [
   'My exact coffee/tea or favorite drink order:',
   'My biggest pet peeve:',
   'My dream vacation destination:',
@@ -365,7 +396,8 @@ const KNOW_ME = [
   'The thing I am most proud of this year:',
   'My favorite way to be cheered up:',
 ];
-const WOULD_YOU_RATHER = [
+const KNOW_ME = [...KNOW_ME_BASE, ...KNOW_ME_EXTRA] as const;
+const WOULD_YOU_RATHER_BASE = [
   ['A surprise visit tomorrow','A planned dream vacation next month'],
   ['Cook together on call','Watch a movie together in silence'],
   ['A long handwritten letter','A sweet voice note every morning'],
@@ -404,7 +436,9 @@ const WOULD_YOU_RATHER = [
   ['A shared journal','A shared photo album'],
   ['A secret language','A secret handshake'],
 ];
-const DATE_ROULETTE = ['Same-song slow dance on call','Order the same dessert and rate it','Build a shared playlist of 5 songs','Draw each other in 60 seconds','Plan our next real-life date minute by minute','Watch the same sunset/moon (send a pic)','Write a 4-line poem about us','Show-and-tell: one object that reminds you of us'];
+const WOULD_YOU_RATHER = [...WOULD_YOU_RATHER_BASE, ...WOULD_YOU_RATHER_EXTRA] as const;
+const DATE_ROULETTE_BASE = ['Same-song slow dance on call','Order the same dessert and rate it','Build a shared playlist of 5 songs','Draw each other in 60 seconds','Plan our next real-life date minute by minute','Watch the same sunset/moon (send a pic)','Write a 4-line poem about us','Show-and-tell: one object that reminds you of us'];
+const DATE_ROULETTE = [...DATE_ROULETTE_BASE, ...DATE_ROULETTE_EXTRA];
 const LOVE_DICE_ACTIONS = ['compliment','confess','dare','memory','plan','flirt'];
 const LOVE_DICE_VIBES = ['sweet','silly','bold','soft','dramatic','secret'];
 const LOVE_DICE_TIMES = ['10 seconds','20 seconds','30 seconds','1 minute'];
@@ -412,13 +446,14 @@ const STORY_STARTER = "It was 2:00 AM when we finally landed at our secret cabin
 const SECRET_WORDS_A = ['velvet','starlight','cinnamon'];
 const SECRET_WORDS_B = ['compass','midnight','honey'];
 const PICTIONARY = PICTIONARY_PROMPTS;
-const GEO_ROUNDS = [
+const GEO_ROUNDS_BASE = [
   { clue: 'Night markets, neon signs in Chinese characters, a harbour full of ferries, and typhoon season in summer.', options: ['Hong Kong', 'Taipei', 'Singapore', 'Osaka'], answer: 0, fact: 'Hong Kong — Victoria Harbour ferries and a very rainy season.' },
   { clue: 'Cherry blossoms, vending machines on every corner, and a famous scramble crossing.', options: ['Seoul', 'Tokyo', 'Busan', 'Kyoto'], answer: 1, fact: 'Tokyo — Shibuya Scramble and spring sakura.' },
   { clue: 'K-dramas filmed here, kimchi with almost every meal, and palaces between skyscrapers.', options: ['Bangkok', 'Hanoi', 'Seoul', 'Manila'], answer: 2, fact: 'Seoul — palaces, K-drama sets and kimchi.' },
   { clue: 'A river through the city, trams, tulips in spring and cycling everywhere.', options: ['Copenhagen', 'Amsterdam', 'Vienna', 'Prague'], answer: 1, fact: 'Amsterdam — canals, bikes and tulips.' },
   { clue: 'The Seine, Haussmann rooftops, and the world’s most famous tower sparkling at night.', options: ['Rome', 'Paris', 'Madrid', 'Brussels'], answer: 1, fact: 'Paris — the Seine and the Eiffel Tower.' },
 ];
+const GEO_ROUNDS = [...GEO_ROUNDS_BASE, ...GEO_ROUNDS_EXTRA];
 const TRIVIA = COUPLE_TRIVIA;
 const PILLOW_ITEMS = ['Under the blankets together', 'Lights dimmed', 'Headphones on', 'Same movie or song queued', 'Snacks/drinks ready', 'Phones on Do Not Disturb', 'One shared-home idea agreed'];
 const ESCAPE_SYMBOLS = ['♡', '☾', '✿', '★', '☁', '✦'];
@@ -441,29 +476,70 @@ function shuffleSeeded<T>(arr: readonly T[], seed: number): T[] {
   return copy;
 }
 
+/** Stable 32-bit FNV-1a hash used to store compact deck tokens. */
+function hashPrompt(value: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < value.length; i += 1) {
+    h ^= value.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return `#${h.toString(16).padStart(8, '0')}`;
+}
+
+function isToken(value: string): boolean {
+  return /^#[0-9a-f]{8}$/.test(value);
+}
+
 /**
- * Draw the next prompt the couple has not seen yet. When a deck is exhausted
- * it shuffles a fresh cycle (reset=true) so nothing stays repetitive.
+ * Draw the next prompt the couple has not seen yet.
+ *
+ * `seen` is persisted in game state, so it stores compact fixed-length hash
+ * tokens (and transparently migrates legacy full-text entries). The current
+ * prompt (from `state.prompt`) is always reported as seen so re-renders never
+ * shuffle the card away, and a deck only resets after every card has been
+ * played. When exhausted it starts a fresh cycle without repeating the card
+ * that is on screen.
  */
 function drawUnseen(
   pool: readonly string[],
   seenRaw: unknown,
   seed: number,
+  current = '',
 ): { text: string; seen: string[]; reset: boolean; remaining: number } {
   const clean = Array.from(new Set(pool.filter((p) => typeof p === 'string' && p.trim())));
   if (clean.length === 0) return { text: '', seen: [], reset: false, remaining: 0 };
-  const seen = Array.isArray(seenRaw)
-    ? (seenRaw as unknown[]).filter((v): v is string => typeof v === 'string' && clean.includes(v))
-    : [];
-  let available = clean.filter((p) => !seen.includes(p));
+  const tokenByText = new Map(clean.map((text) => [text, hashPrompt(text)] as const));
+  const validTokens = new Set(tokenByText.values());
+  const seenSet = new Set<string>();
+  if (Array.isArray(seenRaw)) {
+    for (const entry of seenRaw) {
+      if (typeof entry !== 'string') continue;
+      if (validTokens.has(entry)) {
+        seenSet.add(entry);
+      } else if (tokenByText.has(entry)) {
+        // Legacy state stored full prompt text: migrate it to a compact token.
+        seenSet.add(tokenByText.get(entry)!);
+      } else if (!isToken(entry)) {
+        const migrated = tokenByText.get(entry);
+        if (migrated) seenSet.add(migrated);
+      }
+    }
+  }
+  const currentText = clean.includes(current) ? current : '';
+  if (currentText) seenSet.add(tokenByText.get(currentText)!);
+  let available = clean.filter((p) => !seenSet.has(tokenByText.get(p)!));
   let reset = false;
   if (available.length === 0) {
-    available = clean;
     reset = true;
+    available = clean.filter((p) => p !== currentText);
+    if (available.length === 0) available = clean;
   }
-  const text = shuffleSeeded(available, seed + Math.imul(seen.length + 1, 7919))[0];
-  const nextSeen = reset ? [text] : [...seen, text];
-  return { text, seen: nextSeen, reset, remaining: Math.max(0, clean.length - nextSeen.length) };
+  const text = currentText || shuffleSeeded(available, seed + Math.imul(seenSet.size + 1, 7919))[0];
+  const nextSeenSet = reset ? new Set<string>() : new Set(seenSet);
+  nextSeenSet.add(tokenByText.get(text)!);
+  // Defensive cap: never let seen exceed the current deck size.
+  const seen = Array.from(nextSeenSet).slice(-clean.length);
+  return { text, seen, reset, remaining: Math.max(0, clean.length - seen.length) };
 }
 
 function mixPool(base: readonly string[], custom: unknown): string[] {
@@ -564,7 +640,7 @@ export function GamesPanel({ game, myId, partnerId, selected, onSelect, onAction
   const theirScore = partnerId ? (scores[partnerId] ?? 0) : 0;
   const visible = useMemo(() => CATALOG.filter((g) => mood === 'all' || g.mood === mood), [mood]);
   function celebrate(emoji: string) {
-    setBurst({ id: Date.now(), emoji });
+    setBurst({ id: serverNow(), emoji });
     window.setTimeout(() => setBurst(null), 1100);
     void playSfx('sparkle-ting').catch(() => undefined);
   }
@@ -820,8 +896,9 @@ function QuestionLadder({ state, myId, text, guess, setText, setGuess, patch, bu
   const seen = (state.seen as Record<string, string[]> | undefined) ?? {};
   const custom = cleanList(state.custom);
   const pool = mixPool(QUESTION_LADDER[level], custom);
-  const drawn = drawUnseen(pool, seen[level], level.length * 97 + 13);
-  const q = typeof state.prompt === 'string' && state.prompt ? state.prompt : drawn.text;
+  const currentPrompt = typeof state.prompt === 'string' ? state.prompt : '';
+  const drawn = drawUnseen(pool, seen[level], level.length * 97 + 13, currentPrompt);
+  const q = currentPrompt || drawn.text;
   const total = new Set(pool).size;
   const seenCount = drawn.seen.length;
   const stats = (state.stats as { played?: number; matched?: number } | undefined) ?? {};
@@ -837,7 +914,8 @@ function QuestionLadder({ state, myId, text, guess, setText, setGuess, patch, bu
 
   const nextPrompt = (nextLevel: LadderLevel) => {
     const nextPool = mixPool(QUESTION_LADDER[nextLevel], custom);
-    const nextSeen = (seen[nextLevel] ?? []) as string[];
+    const prior = Array.isArray(seen[nextLevel]) ? (seen[nextLevel] as unknown[]) : [];
+    const nextSeen = level === nextLevel && currentPrompt ? [...prior, currentPrompt] : prior;
     const next = drawUnseen(nextPool, nextSeen, nextLevel.length * 97 + 13 + (nextSeen.length + 1) * 31);
     patch({
       level: nextLevel,
@@ -956,8 +1034,9 @@ function TruthDare({ state, myId, partnerId, patch, onAction }: any) {
   const tierCustom = myCustom.filter((item) => item.tier === tier).map((item) => item.text);
   const pool = mixPool(TRUTH_DARE[tier][kind === 'truth' ? 'truths' : 'dares'], tierCustom);
   const key = `${tier}:${kind}`;
-  const drawn = drawUnseen(pool, seen[key], key.length * 53 + 7);
-  const prompt = typeof state.prompt === 'string' && state.prompt ? state.prompt : drawn.text;
+  const currentPrompt = typeof state.prompt === 'string' ? state.prompt : '';
+  const drawn = drawUnseen(pool, seen[key], key.length * 53 + 7, currentPrompt);
+  const prompt = currentPrompt || drawn.text;
   const suggested = suggestedDareTier(rounds);
   const total = new Set(pool).size;
   const seenCount = drawn.seen.length;
@@ -971,7 +1050,8 @@ function TruthDare({ state, myId, partnerId, patch, onAction }: any) {
       nextCustom.filter((item) => item.tier === nextTier).map((item) => item.text),
     );
     const nextKey = `${nextTier}:${nextKind}`;
-    const nextSeen = (seen[nextKey] ?? []) as string[];
+    const prior = Array.isArray(seen[nextKey]) ? (seen[nextKey] as unknown[]) : [];
+    const nextSeen = key === nextKey && prompt ? [...prior, prompt] : prior;
     const next = drawUnseen(nextPool, nextSeen, nextKey.length * 53 + 7 + (nextSeen.length + 1) * 29);
     patch({
       kind: nextKind,
@@ -1072,10 +1152,11 @@ function KnowMe({ state, myId, partnerId, text, guess, setText, setGuess, patch,
   const seen = (state.seen as string[] | undefined) ?? [];
   const custom = cleanList(state.custom);
   const pool = mixPool(KNOW_ME, custom);
-  const drawn = drawUnseen(pool, seen, 211);
-  const q = typeof state.q === 'string' && state.q ? state.q : drawn.text;
+  const currentQuestion = typeof state.q === 'string' ? state.q : '';
+  const drawn = drawUnseen(pool, seen, 211, currentQuestion);
+  const q = currentQuestion || drawn.text;
   const total = new Set(pool).size;
-  const seenNow = seen.length > 0 ? seen : drawn.seen;
+  const seenNow = drawn.seen;
   const seenCount = seenNow.length;
   const round = (state.round as Record<string, any>) ?? {};
   const mine = round[myId] ?? {};
@@ -1088,11 +1169,10 @@ function KnowMe({ state, myId, partnerId, text, guess, setText, setGuess, patch,
 
   const nextQuestion = () => {
     const next = drawUnseen(pool, seenNow, 211 + (seenNow.length + 1) * 37);
-    const fresh = state.q && drawn.reset ? drawUnseen(pool, seenNow, 211 + (seenNow.length + 1) * 41) : next;
-    patch({ q: fresh.text, seen: fresh.seen, round: {}, scored: false });
+    patch({ q: next.text, seen: next.seen, round: {}, scored: false });
     setText('');
     setGuess('');
-    if (fresh.reset) onAction('TAP');
+    if (next.reset) onAction('TAP');
   };
 
   const guessHit = (g?: string, a?: string) => {
@@ -1157,6 +1237,8 @@ function KnowMe({ state, myId, partnerId, text, guess, setText, setGuess, patch,
 
 function StoryGame({ state, myId, partnerId, text, setText, patch, onAction }: any) {
   const [wordGuess, setWordGuess] = useState('');
+  const starterIndex = Math.abs(Number(state.storyIdx ?? 0) || 0) % STORY_STARTERS.length;
+  const storyStarter = STORY_STARTERS[starterIndex] ?? STORY_STARTER;
   const lines = (state.lines as { by: string; text: string }[]) ?? [];
   const partnerWords = (state.starterBy ?? myId) === myId ? SECRET_WORDS_B : SECRET_WORDS_A;
   const wordGuesses = (state.wordGuesses as Record<string, string[]>) ?? {};
@@ -1167,13 +1249,13 @@ function StoryGame({ state, myId, partnerId, text, setText, patch, onAction }: a
   const mineTurn = turn === myId;
   const myWords = (state.starterBy ?? myId) === myId ? SECRET_WORDS_A : SECRET_WORDS_B;
   return <div className="space-y-3">
-    <Prompt label="Story starter" text={STORY_STARTER} />
+    <Prompt label="Story starter" text={storyStarter} />
     <p className="text-xs text-white/50">Take turns adding 1-3 sentences. Your secret words (sneak them in naturally): <span className="text-white/80">{myWords.join(', ')}</span></p>
     <div className="max-h-44 space-y-2 overflow-auto rounded-xl bg-black/20 p-3 text-sm">
       {lines.length === 0 ? <p className="text-white/40">No lines yet. Start the story.</p> : lines.map((l, i) => <p key={i}><span className="text-white/40">{l.by === myId ? 'You' : 'Them'}:</span> {l.text}</p>)}
     </div>
     <Field label={mineTurn ? 'Your turn (1-3 sentences)' : "Waiting for them... (you can still add)"} value={text} onChange={setText} placeholder="Add the next part of the story..." />
-    <div className="flex gap-2"><SmallBtn tone="primary" onClick={() => { if (!text.trim()) return; const next = [...lines, { by: myId, text: text.trim() }]; patch({ lines: next, turn: partnerId ?? myId, starterBy: state.starterBy ?? myId }); setText(''); onAction('TAP'); }}>Add to story</SmallBtn><SmallBtn onClick={() => patch({ lines: [], turn: myId, wordGuesses: {} })}>New story</SmallBtn></div>
+    <div className="flex gap-2"><SmallBtn tone="primary" onClick={() => { if (!text.trim()) return; const next = [...lines, { by: myId, text: text.trim() }]; patch({ lines: next, turn: partnerId ?? myId, starterBy: state.starterBy ?? myId }); setText(''); onAction('TAP'); }}>Add to story</SmallBtn><SmallBtn onClick={() => patch({ lines: [], turn: myId, wordGuesses: {}, storyIdx: starterIndex + 1 })}>New story</SmallBtn></div>
     <div className="rounded-xl bg-black/20 p-3">
       <p className="text-[11px] uppercase tracking-wider text-white/40">Guess their secret words</p>
       <p className="mt-1 text-xs text-white/55">When the story feels done, each of you guesses the other&apos;s 3 code words. Every word they missed earns you a Virtual Cuddle Voucher ♡</p>
@@ -1254,12 +1336,11 @@ function WouldYouRather({ state, myId, partnerId, patch, onAction }: any) {
   const presetKeys = WOULD_YOU_RATHER.map(([a, b]) => `${a}${RATHER_SEP}${b}`);
   const customKeys = customPairs.map((pair: { a: string; b: string }) => `${pair.a}${RATHER_SEP}${pair.b}`);
   const pool = [...customKeys, ...presetKeys];
-  const drawn = drawUnseen(pool, seen, 173);
-  const pairKey = typeof state.pair === 'string' && state.pair.includes(RATHER_SEP)
-    ? state.pair
-    : drawn.text;
+  const currentPair = typeof state.pair === 'string' && state.pair.includes(RATHER_SEP) ? state.pair : '';
+  const drawn = drawUnseen(pool, seen, 173, currentPair);
+  const pairKey = currentPair || drawn.text;
   const [optA, optB] = pairKey.split(RATHER_SEP);
-  const seenNow = seen.length > 0 ? seen : drawn.seen;
+  const seenNow = drawn.seen;
   const total = new Set(pool).size;
   const votes = (state.votes as Record<string, number>) ?? {};
   const myVote = votes[myId];
@@ -1386,7 +1467,7 @@ function MemoryCapsule({ state, myId, text, setText, patch, onAction }: any) {
     <Prompt label="Memory Time-Capsule" text="Pick a memory (a date, song, photo, moment). Share the story. Then pitch a sequel for when you see each other in person." />
     <Field label="The memory" value={myDraft.memory ?? ''} onChange={(v) => patch({ drafts: { ...draft, [myId]: { ...myDraft, memory: v } } })} placeholder="A moment I keep replaying..." />
     <Field label="The sequel (when we meet)" value={myDraft.sequel ?? ''} onChange={(v) => patch({ drafts: { ...draft, [myId]: { ...myDraft, sequel: v } } })} placeholder="Next time, we should..." />
-    <SmallBtn tone="primary" onClick={() => { const d = (state.drafts as any)?.[myId]; if (!d?.memory?.trim()) return; patch({ memories: [...memories, { by: myId, memory: d.memory.trim(), sequel: (d.sequel||'').trim(), at: Date.now() }], drafts: { ...draft, [myId]: { memory: '', sequel: '' } } }); onAction('HEART_EMOJI'); }}>Save to capsule</SmallBtn>
+    <SmallBtn tone="primary" onClick={() => { const d = (state.drafts as any)?.[myId]; if (!d?.memory?.trim()) return; patch({ memories: [...memories, { by: myId, memory: d.memory.trim(), sequel: (d.sequel||'').trim(), at: serverNow() }], drafts: { ...draft, [myId]: { memory: '', sequel: '' } } }); onAction('HEART_EMOJI'); }}>Save to capsule</SmallBtn>
     <div className="space-y-2 max-h-44 overflow-auto">{memories.slice().reverse().map((m, i) => { const key = `${m.by}:${m.at}`; const votes = ((state.sequelVotes as Record<string, string[]>) ?? {})[key] ?? []; return <div key={i} className="rounded-xl bg-black/20 p-3 text-sm"><p className="text-[11px] text-white/40">{m.by===myId?'You':'Them'} · memory</p><p className="mt-1">{m.memory}</p>{m.sequel && <><p className="mt-1 text-pink-200/80">Sequel: {m.sequel}</p><button type="button" onClick={() => patch({ sequelVotes: { ...((state.sequelVotes as Record<string, string[]>) ?? {}), [key]: votes.includes(myId) ? votes : [...votes, myId] } })} className="mt-2 rounded-full bg-white/10 px-2.5 py-1 text-[11px] text-white/75 transition hover:bg-white/20">Vote this sequel ♡{votes.length ? ` · ${votes.length}` : ''}</button></>}</div>; })}</div>
   </div>;
 }
@@ -1395,7 +1476,7 @@ function GratitudeJar({ state, myId, text, setText, patch, onAction }: any) {
   const notes = (state.notes as { by: string; text: string; at: number }[]) ?? [];
   return <div className="space-y-3">
     <Prompt label="Gratitude Jar" text="Drop small thank-yous and sweet notices. They add up." />
-    <div className="flex gap-2"><input className="input flex-1 py-2 text-sm" value={text} onChange={(e)=>setText(e.target.value)} placeholder="Thank you for..." onKeyDown={(e)=>{ if(e.key==='Enter' && text.trim()){ patch({ notes:[...notes,{by:myId,text:text.trim(),at:Date.now()}] }); setText(''); onAction('HEART_EMOJI'); } }} /><SmallBtn tone="primary" onClick={() => { if(!text.trim()) return; patch({ notes:[...notes,{by:myId,text:text.trim(),at:Date.now()}] }); setText(''); onAction('HEART_EMOJI'); }}>Drop in jar</SmallBtn></div>
+    <div className="flex gap-2"><input className="input flex-1 py-2 text-sm" value={text} onChange={(e)=>setText(e.target.value)} placeholder="Thank you for..." onKeyDown={(e)=>{ if(e.key==='Enter' && text.trim()){ patch({ notes:[...notes,{by:myId,text:text.trim(),at:serverNow()}] }); setText(''); onAction('HEART_EMOJI'); } }} /><SmallBtn tone="primary" onClick={() => { if(!text.trim()) return; patch({ notes:[...notes,{by:myId,text:text.trim(),at:serverNow()}] }); setText(''); onAction('HEART_EMOJI'); }}>Drop in jar</SmallBtn></div>
     <div className="space-y-2 max-h-44 overflow-auto">{notes.slice().reverse().map((n,i)=><div key={i} className="rounded-xl bg-black/20 px-3 py-2 text-sm"><span className="text-white/40">{n.by===myId?'You':'Them'}:</span> {n.text}</div>)}</div>
   </div>;
 }
@@ -1456,18 +1537,19 @@ function GeoGuess({ state, myId, partnerId, patch, bump, onAction }: any) {
 
 function BlindPortrait({ state, patch, onAction }: any) {
   const startedAt = (state.startedAt as number | null) ?? null;
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(() => serverNow());
   useEffect(() => {
     if (!startedAt) return;
-    const timer = setInterval(() => setNow(Date.now()), 250);
+    setNow(serverNow());
+    const timer = setInterval(() => setNow(serverNow()), 250);
     return () => clearInterval(timer);
   }, [startedAt]);
-  const remaining = startedAt ? Math.max(0, Math.ceil((startedAt + 60000 - now) / 1000)) : 60;
+  const remaining = startedAt ? Math.max(0, Math.min(60, Math.ceil((startedAt + 60000 - now) / 1000))) : 60;
   return <div className="space-y-3">
     <Prompt label="Sync-and-sketch: blind portrait" text="Look only at each other’s faces — not your paper or screen — and draw. Open the Draw together tab and start at the same time. Save the chaos as a scrapbook memory." />
     <div className="rounded-xl bg-white/10 p-4 text-center"><p className="text-[11px] text-white/40">Time left</p><p className="text-3xl font-bold text-pink-100">{startedAt ? `${remaining}s` : '60s'}</p><p className="mt-1 text-xs text-white/50">{startedAt ? (remaining > 0 ? 'Drawing blind together… no peeking!' : 'Time! Compare your masterpieces.') : 'Both open Draw together, then press Start at the same time.'}</p></div>
     <div className="flex flex-wrap gap-2">
-      <SmallBtn tone="primary" onClick={() => { patch({ startedAt: Date.now() }); onAction('TAP'); }}>Start together</SmallBtn>
+      <SmallBtn tone="primary" onClick={() => { patch({ startedAt: serverNow() }); onAction('TAP'); }}>Start together</SmallBtn>
       <SmallBtn onClick={() => patch({ startedAt: null })}>Stop / save</SmallBtn>
     </div>
   </div>;
@@ -1568,18 +1650,19 @@ function WordChain({ state, myId, text, setText, patch, onAction }: any) {
 function StaringContest({ state, myId, patch, bump, onAction }: any) {
   const startedAt = (state.startedAt as number | null) ?? null;
   const loser = (state.loser as string | null) ?? null;
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(() => serverNow());
   useEffect(() => {
     if (!startedAt || loser) return;
-    const timer = setInterval(() => setNow(Date.now()), 250);
+    setNow(serverNow());
+    const timer = setInterval(() => setNow(serverNow()), 250);
     return () => clearInterval(timer);
   }, [startedAt, loser]);
-  const remaining = startedAt && !loser ? Math.max(0, Math.ceil((startedAt + 45000 - now) / 1000)) : 45;
+  const remaining = startedAt && !loser ? Math.max(0, Math.min(45, Math.ceil((startedAt + 45000 - now) / 1000))) : 45;
   return <div className="space-y-3">
     <Prompt label="45-second staring contest" text="Eye contact on video, no looking away, no laughing. First to crack owes two dares. Wrong vibe guesses earlier add +10 seconds — agree a longer time on your call if you like." />
     <div className="rounded-xl bg-white/10 p-4 text-center"><p className="text-[11px] text-white/40">Time left</p><p className="text-3xl font-bold text-pink-100">{loser ? 'Done' : `${remaining}s`}</p>{loser && <p className="mt-1 text-sm text-pink-100">{loser===myId ? 'You cracked first — two dares owed!' : 'They cracked first — claim your two dares!'}</p>}</div>
     <div className="flex flex-wrap gap-2">
-      <SmallBtn tone="primary" onClick={() => { patch({ startedAt: Date.now(), loser: null }); onAction('TAP'); }}>Start</SmallBtn>
+      <SmallBtn tone="primary" onClick={() => { patch({ startedAt: serverNow(), loser: null }); onAction('TAP'); }}>Start</SmallBtn>
       <SmallBtn onClick={() => { patch({ loser: myId }); bump(0, 1); onAction('LAUGH_EMOJI'); }}>I looked away / laughed</SmallBtn>
       <SmallBtn onClick={() => patch({ startedAt: null, loser: null })}>Reset</SmallBtn>
     </div>
@@ -1587,13 +1670,14 @@ function StaringContest({ state, myId, patch, bump, onAction }: any) {
 }
 
 const MEMORY_SYMBOLS = ['💗', '🌙', '🍓', '🧸', '🌸', '☕', '🎵', '✨'];
-const TYPING_PHRASES = [
+const TYPING_PHRASES_BASE = [
   'you are my favourite hello and my hardest goodbye',
   'even far away you feel like home to me',
   'every love song suddenly makes sense because of you',
   'count the miles, multiply by kisses, still not enough',
   'you are the calm in all of my chaos',
 ];
+const TYPING_PHRASES = [...TYPING_PHRASES_BASE, ...TYPING_PHRASES_EXTRA];
 
 function winnerOf3(board: (string | null)[], lines: number[][]): string | null {
   for (const line of lines) {
@@ -1777,7 +1861,7 @@ function TypingRace({ state, myId, partnerId, patch, bump, onAction }: any) {
   const progress = Math.round((correctChars / phrase.length) * 100);
   const finish = () => {
     if (draft.trim().toLowerCase() !== phrase.toLowerCase() || myFinish) return;
-    const next: Record<string, number> = { ...finishes, [myId]: Date.now() };
+    const next: Record<string, number> = { ...finishes, [myId]: serverNow() };
     patch({ finishes: next });
     onAction('HEART_EMOJI');
     if (partnerId && next[String(partnerId)]) {
@@ -1808,7 +1892,7 @@ function RapidFire({ state, myId, partnerId, patch, bump, onAction }: any) {
   const revealed = Boolean(myAnswer && theirAnswer) || Boolean(firstCorrectBy);
   const answer = (choice: number) => {
     if (myAnswer) return;
-    const entry = { choice, at: Date.now() };
+    const entry = { choice, at: serverNow() };
     const nextAnswers = { ...answers, [myId]: entry };
     const isFirstCorrect = !firstCorrectBy && choice === question.a;
     patch({ answers: nextAnswers, firstCorrectBy: isFirstCorrect ? myId : firstCorrectBy });
@@ -1834,7 +1918,7 @@ const GAME_CATEGORIES = [
   { id: 'deep', label: 'Deep', emoji: '🌙' },
 ] as const;
 const GAME_EMOJIS = ['🎲', '💘', '🔥', '🎯', '🧩', '🎭', '🍿', '🌙', '🍀', '👑', '🎨', '🎵'];
-const CARD_IDEAS = [
+const CARD_IDEAS_BASE = [
   'Send a voice note doing your best impression of your partner laughing.',
   'Describe your perfect date night in exactly five words — no more.',
   'Text the emoji you use most when talking to your partner and explain why.',
@@ -1852,6 +1936,7 @@ const CARD_IDEAS = [
   'Whisper the cheesiest pickup line you know like it’s a secret.',
   'Say “I appreciate you because…” and finish it with something they never expected.',
 ];
+const CARD_IDEAS = [...CARD_IDEAS_BASE, ...CARD_IDEAS_EXTRA];
 
 function CustomCreate({ state, myId, partnerId, patch, bump, onAction }: any) {
   const [name, setName] = useState('');
@@ -1871,20 +1956,21 @@ function CustomCreate({ state, myId, partnerId, patch, bump, onAction }: any) {
   const cards = cleanList(state.cards);
   const cardSeen = cleanList(state.cardSeen);
   const cardPool = mixPool(CARD_IDEAS, cards);
-  const drawnCard = drawUnseen(cardPool, cardSeen, 409);
-  const card = typeof state.card === 'string' && state.card ? state.card : drawnCard.text;
-  const seenNow = cardSeen.length > 0 ? cardSeen : drawnCard.seen;
+  const currentCard = typeof state.card === 'string' ? state.card : '';
+  const drawnCard = drawUnseen(cardPool, cardSeen, 409, currentCard);
+  const card = currentCard || drawnCard.text;
+  const seenNow = drawnCard.seen;
   const turn = (state.turn as string | undefined) ?? myId;
 
   const create = () => {
     if (!name.trim() || !rules.trim()) return;
     const game: CustomGame = {
-      id: `${myId}-${Date.now()}`,
+      id: `${myId}-${serverNow()}`,
       name: name.trim(),
       rules: rules.trim(),
       win: win.trim(),
       by: myId,
-      at: Date.now(),
+      at: serverNow(),
       emoji,
       category,
     };
@@ -1898,7 +1984,7 @@ function CustomCreate({ state, myId, partnerId, patch, bump, onAction }: any) {
     if (!playText.trim()) return;
     const nextTurn = partnerId && (turn === myId ? partnerId : myId);
     patch({
-      plays: { ...plays, [gameId]: [...(plays[gameId] ?? []), { by: myId, text: playText.trim(), at: Date.now() }] },
+      plays: { ...plays, [gameId]: [...(plays[gameId] ?? []), { by: myId, text: playText.trim(), at: serverNow() }] },
       turn: nextTurn,
     });
     setPlayText('');
@@ -2224,148 +2310,593 @@ function Hangman({ state, myId, partnerId, patch, bump, onAction }: any) {
   </div>;
 }
 
-type PoseName = 'idle' | 'punch' | 'kick' | 'block' | 'hurt' | 'heal' | 'ko';
-const STICK_POSES: Record<PoseName, { head: [number, number]; neck: [number, number]; hip: [number, number]; elbowL: [number, number]; handL: [number, number]; elbowR: [number, number]; handR: [number, number]; kneeL: [number, number]; footL: [number, number]; kneeR: [number, number]; footR: [number, number] }> = {
+type PoseName = 'idle' | 'punch' | 'kick' | 'block' | 'hurt' | 'heal' | 'ko' | 'dodge' | 'victory';
+type Joint = [number, number];
+type StickPose = { head: Joint; neck: Joint; hip: Joint; elbowL: Joint; handL: Joint; elbowR: Joint; handR: Joint; kneeL: Joint; footL: Joint; kneeR: Joint; footR: Joint };
+
+const STICK_POSES: Record<PoseName, StickPose> = {
   idle: { head: [0, -98], neck: [0, -80], hip: [0, -40], elbowL: [-26, -50], handL: [-20, -32], elbowR: [26, -50], handR: [20, -32], kneeL: [-14, -18], footL: [-23, 0], kneeR: [14, -18], footR: [23, 0] },
-  punch: { head: [4, -96], neck: [2, -79], hip: [0, -40], elbowL: [-26, -50], handL: [-20, -32], elbowR: [36, -72], handR: [64, -74], kneeL: [-14, -18], footL: [-23, 0], kneeR: [14, -18], footR: [23, 0] },
-  kick: { head: [-4, -94], neck: [-2, -78], hip: [0, -40], elbowL: [-28, -52], handL: [-24, -34], elbowR: [24, -56], handR: [30, -38], kneeL: [-8, -16], footL: [-16, 0], kneeR: [34, -50], footR: [68, -42] },
-  block: { head: [0, -96], neck: [0, -79], hip: [0, -40], elbowL: [22, -58], handL: [18, -82], elbowR: [30, -62], handR: [26, -86], kneeL: [-14, -18], footL: [-23, 0], kneeR: [14, -18], footR: [23, 0] },
-  hurt: { head: [-14, -92], neck: [-9, -76], hip: [0, -40], elbowL: [-30, -44], handL: [-34, -28], elbowR: [10, -46], handR: [4, -30], kneeL: [-16, -18], footL: [-25, 0], kneeR: [10, -18], footR: [19, 0] },
-  heal: { head: [0, -98], neck: [0, -80], hip: [0, -40], elbowL: [-14, -56], handL: [-6, -74], elbowR: [14, -56], handR: [6, -74], kneeL: [-14, -18], footL: [-23, 0], kneeR: [14, -18], footR: [23, 0] },
+  punch: { head: [8, -94], neck: [5, -78], hip: [-2, -40], elbowL: [-30, -54], handL: [-28, -36], elbowR: [44, -76], handR: [78, -72], kneeL: [-16, -18], footL: [-28, 0], kneeR: [18, -18], footR: [28, 0] },
+  kick: { head: [-8, -90], neck: [-5, -77], hip: [0, -42], elbowL: [-34, -58], handL: [-42, -44], elbowR: [26, -58], handR: [34, -42], kneeL: [-10, -18], footL: [-20, 0], kneeR: [42, -62], footR: [84, -58] },
+  block: { head: [0, -96], neck: [0, -79], hip: [0, -40], elbowL: [22, -58], handL: [18, -82], elbowR: [30, -62], handR: [26, -86], kneeL: [-14, -18], footL: [-25, 0], kneeR: [14, -18], footR: [25, 0] },
+  hurt: { head: [-16, -90], neck: [-11, -75], hip: [0, -40], elbowL: [-32, -44], handL: [-38, -26], elbowR: [10, -46], handR: [4, -30], kneeL: [-18, -18], footL: [-28, 0], kneeR: [10, -18], footR: [20, 0] },
+  heal: { head: [0, -100], neck: [0, -81], hip: [0, -40], elbowL: [-18, -62], handL: [-10, -86], elbowR: [18, -62], handR: [10, -86], kneeL: [-14, -18], footL: [-23, 0], kneeR: [14, -18], footR: [23, 0] },
   ko: { head: [-58, -14], neck: [-38, -10], hip: [0, -6], elbowL: [-30, 6], handL: [-44, 2], elbowR: [24, 4], handR: [40, -2], kneeL: [-16, -2], footL: [-28, 0], kneeR: [18, -2], footR: [30, 0] },
+  dodge: { head: [6, -84], neck: [4, -68], hip: [-2, -36], elbowL: [-24, -48], handL: [-22, -30], elbowR: [24, -54], handR: [20, -38], kneeL: [-16, -16], footL: [-26, 0], kneeR: [16, -16], footR: [26, 0] },
+  victory: { head: [0, -102], neck: [0, -83], hip: [0, -41], elbowL: [-26, -68], handL: [-22, -96], elbowR: [26, -68], handR: [22, -96], kneeL: [-14, -18], footL: [-23, 0], kneeR: [14, -18], footR: [23, 0] },
 };
 
-function StickFigure({ pose, color, flip, ko }: { pose: PoseName; color: string; flip?: boolean; ko?: boolean }) {
-  const p = STICK_POSES[pose];
-  const j = (pt: [number, number]) => `${pt[0]} ${pt[1]}`;
+const PUNCH_WINDUP: StickPose = {
+  head: [-6, -96], neck: [-4, -79], hip: [2, -40],
+  elbowL: [-28, -54], handL: [-26, -36],
+  elbowR: [24, -62], handR: [-6, -70],
+  kneeL: [-18, -18], footL: [-30, 0], kneeR: [10, -18], footR: [18, 0],
+};
+
+const KICK_WINDUP: StickPose = {
+  head: [-6, -96], neck: [-4, -79], hip: [0, -40],
+  elbowL: [-30, -56], handL: [-30, -40],
+  elbowR: [26, -56], handR: [28, -40],
+  kneeL: [-14, -18], footL: [-24, 0], kneeR: [8, -50], footR: [-4, -34],
+};
+
+const BLOCK_IMPACT: StickPose = {
+  head: [-3, -95], neck: [-2, -78], hip: [0, -40],
+  elbowL: [24, -60], handL: [22, -84],
+  elbowR: [32, -64], handR: [30, -88],
+  kneeL: [-16, -18], footL: [-28, 0], kneeR: [12, -18], footR: [20, 0],
+};
+
+const clamp01 = (value: number) => Math.max(0, Math.min(1, value));
+const ease = (value: number) => {
+  const t = clamp01(value);
+  return t * t * (3 - 2 * t);
+};
+const segment = (t: number, from: number, to: number) => ease((t - from) / (to - from || 1));
+
+function lerpJoint(a: Joint, b: Joint, t: number): Joint {
+  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+}
+
+function lerpPose(a: StickPose, b: StickPose, t: number): StickPose {
+  if (t <= 0) return a;
+  if (t >= 1) return b;
+  return {
+    head: lerpJoint(a.head, b.head, t),
+    neck: lerpJoint(a.neck, b.neck, t),
+    hip: lerpJoint(a.hip, b.hip, t),
+    elbowL: lerpJoint(a.elbowL, b.elbowL, t),
+    handL: lerpJoint(a.handL, b.handL, t),
+    elbowR: lerpJoint(a.elbowR, b.elbowR, t),
+    handR: lerpJoint(a.handR, b.handR, t),
+    kneeL: lerpJoint(a.kneeL, b.kneeL, t),
+    footL: lerpJoint(a.footL, b.footL, t),
+    kneeR: lerpJoint(a.kneeR, b.kneeR, t),
+    footR: lerpJoint(a.footR, b.footR, t),
+  };
+}
+
+function idlePose(clock: number, phaseOffset: number): StickPose {
+  const p = STICK_POSES.idle;
+  const bob = Math.sin(clock / 520 + phaseOffset) * 1.7;
+  const sway = Math.sin(clock / 760 + phaseOffset * 1.4) * 1.1;
+  const arm = Math.sin(clock / 460 + phaseOffset * 1.7) * 2.4;
+  return {
+    ...p,
+    head: [p.head[0] + sway, p.head[1] + bob],
+    neck: [p.neck[0] + sway * 0.6, p.neck[1] + bob * 0.7],
+    hip: [p.hip[0], p.hip[1] + bob * 0.25],
+    elbowL: [p.elbowL[0] + sway * 0.4, p.elbowL[1] + arm],
+    handL: [p.handL[0] + sway * 0.6, p.handL[1] + arm * 1.5],
+    elbowR: [p.elbowR[0] + sway * 0.4, p.elbowR[1] - arm],
+    handR: [p.handR[0] + sway * 0.6, p.handR[1] - arm * 1.5],
+    footL: [p.footL[0] - bob * 0.2, p.footL[1]],
+    footR: [p.footR[0] + bob * 0.2, p.footR[1]],
+  };
+}
+
+function StickFigure({
+  pose,
+  color,
+  flip,
+  ko,
+  glow = 0,
+  guard = 0,
+}: {
+  pose: StickPose;
+  color: string;
+  flip?: boolean;
+  ko?: boolean;
+  glow?: number;
+  guard?: number;
+}) {
+  const j = (pt: Joint) => `${pt[0].toFixed(1)} ${pt[1].toFixed(1)}`;
   return (
-    <g transform={flip ? 'scale(-1 1)' : undefined} stroke={color} strokeWidth={6} strokeLinecap="round" fill="none">
-      <circle cx={p.head[0]} cy={p.head[1]} r={13} fill="none" stroke={color} strokeWidth={5} />
-      <line x1={p.head[0]} y1={p.head[1] + 12} x2={p.neck[0]} y2={p.neck[1]} />
-      <line x1={p.neck[0]} y1={p.neck[1]} x2={p.hip[0]} y2={p.hip[1]} />
-      <polyline points={`${j(p.neck)} ${j(p.elbowL)} ${j(p.handL)}`} />
-      <polyline points={`${j(p.neck)} ${j(p.elbowR)} ${j(p.handR)}`} />
-      <polyline points={`${j(p.hip)} ${j(p.kneeL)} ${j(p.footL)}`} />
-      <polyline points={`${j(p.hip)} ${j(p.kneeR)} ${j(p.footR)}`} />
-      {pose === 'heal' && <text x={-4} y={-112} fontSize={22} stroke="none" fill="#7FFFD4" textAnchor="middle">✚</text>}
-      {ko && <text x={-52} y={-34} fontSize={18} stroke="none" fill="#FFD93D">✦ ✦</text>}
+    <g transform={flip ? 'scale(-1 1)' : undefined} fill="none" strokeLinecap="round" strokeLinejoin="round">
+      {glow > 0.02 && (
+        <g stroke={color} strokeWidth={14} opacity={0.22 * glow}>
+          <line x1={pose.head[0]} y1={pose.head[1] + 12} x2={pose.neck[0]} y2={pose.neck[1]} />
+          <line x1={pose.neck[0]} y1={pose.neck[1]} x2={pose.hip[0]} y2={pose.hip[1]} />
+          <polyline points={`${j(pose.neck)} ${j(pose.elbowL)} ${j(pose.handL)}`} />
+          <polyline points={`${j(pose.neck)} ${j(pose.elbowR)} ${j(pose.handR)}`} />
+          <polyline points={`${j(pose.hip)} ${j(pose.kneeL)} ${j(pose.footL)}`} />
+          <polyline points={`${j(pose.hip)} ${j(pose.kneeR)} ${j(pose.footR)}`} />
+        </g>
+      )}
+      <g stroke={color} strokeWidth={6}>
+        <circle cx={pose.head[0]} cy={pose.head[1]} r={13} fill="rgba(15,8,28,0.55)" strokeWidth={5} />
+        <line x1={pose.head[0]} y1={pose.head[1] + 12} x2={pose.neck[0]} y2={pose.neck[1]} />
+        <line x1={pose.neck[0]} y1={pose.neck[1]} x2={pose.hip[0]} y2={pose.hip[1]} />
+        <polyline points={`${j(pose.neck)} ${j(pose.elbowL)} ${j(pose.handL)}`} />
+        <polyline points={`${j(pose.neck)} ${j(pose.elbowR)} ${j(pose.handR)}`} />
+        <polyline points={`${j(pose.hip)} ${j(pose.kneeL)} ${j(pose.footL)}`} />
+        <polyline points={`${j(pose.hip)} ${j(pose.kneeR)} ${j(pose.footR)}`} />
+      </g>
+      {/* expressive eyes so the fight reads on video calls */}
+      <g stroke="none" fill={ko ? '#FFD93D' : '#FFFFFF'}>
+        {ko ? (
+          <>
+            <text x={pose.head[0] - 6} y={pose.head[1] + 4} fontSize={10} textAnchor="middle">×</text>
+            <text x={pose.head[0] + 6} y={pose.head[1] + 4} fontSize={10} textAnchor="middle">×</text>
+          </>
+        ) : (
+          <>
+            <circle cx={pose.head[0] + 4} cy={pose.head[1] - 2} r={1.9} />
+            <circle cx={pose.head[0] + 9} cy={pose.head[1] - 2} r={1.9} />
+          </>
+        )}
+      </g>
+      {guard > 0.05 && (
+        <g transform={`translate(${pose.handL[0] + 26} ${pose.handL[1] - 4})`} opacity={guard}>
+          <path d="M -22 -30 Q 0 -48 22 -30 L 18 20 Q 0 36 -18 20 Z" fill="rgba(255,217,61,0.16)" stroke="#FFD93D" strokeWidth={2.2} />
+          <path d="M -10 -20 L 10 14 M 10 -20 L -10 14" stroke="rgba(255,217,61,0.55)" strokeWidth={1.5} />
+        </g>
+      )}
+      {ko && <text x={-52} y={-34} fontSize={18} stroke="none" fill="#FFD93D" transform={flip ? 'scale(-1 1)' : undefined}>✦ ✦</text>}
     </g>
   );
 }
 
+type DuelAction = {
+  id?: string;
+  by?: string;
+  kind?: 'punch' | 'kick' | 'block' | 'heal';
+  dmg?: number;
+  blocked?: boolean;
+  miss?: boolean;
+  ko?: boolean;
+  at?: number;
+};
+const DUEL_ACTION_MS = 1150;
+
+function actionActive(action: DuelAction | null): boolean {
+  if (!action?.kind || typeof action.at !== 'number') return false;
+  const elapsed = serverNow() - action.at;
+  return elapsed >= -150 && elapsed < DUEL_ACTION_MS;
+}
+
+type DuelFrame = {
+  pose: StickPose;
+  /** Screen-space offset from the fighter's home spot. */
+  dx: number;
+  glow: number;
+  guard: number;
+  flash: number;
+  heal: number;
+  koFall: boolean;
+};
+
 function StickmanDuel({ state, myId, partnerId, patch, bump, onAction }: any) {
   const hp = (state.hp as Record<string, number>) ?? {};
-  const poses = (state.poses as Record<string, PoseName>) ?? {};
   const turn = (state.turn as string | null) ?? myId;
   const guard = (state.guard as Record<string, boolean>) ?? {};
   const healsUsed = (state.healsUsed as Record<string, number>) ?? {};
   const winner = (state.winner as string | null) ?? null;
+  const action = (state.action as DuelAction | null) ?? null;
   const opponentId = partnerId ?? 'partner';
   const myHp = hp[myId] ?? 100;
   const theirHp = hp[opponentId] ?? 100;
-  const myTurn = turn === myId && !winner;
+  const myTurn = turn === myId && !winner && !actionActive(action);
   const last = (state.last as string) ?? 'Two stick legends enter the arena. Loser owes a cuddle.';
+  const [clock, setClock] = useState(() => serverNow());
+
+  // One shared rAF loop drives breathing, lunges, knockback and effects on both
+  // screens from the same server-clock timeline.
+  useEffect(() => {
+    let raf = 0;
+    let lastPaint = 0;
+    const loop = (stamp: number) => {
+      if (stamp - lastPaint > 24) {
+        lastPaint = stamp;
+        setClock(serverNow());
+      }
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
+  const elapsed = action?.at ? clock - action.at : DUEL_ACTION_MS + 1;
+  const active = Boolean(action && action.kind && elapsed >= -150 && elapsed < DUEL_ACTION_MS);
+  const t = active ? clamp01(elapsed / DUEL_ACTION_MS) : 1;
+
+  const actorSide: 'left' | 'right' = action?.by === myId ? 'left' : 'right';
+  const loserSide: 'left' | 'right' | null = winner ? (winner === myId ? 'right' : 'left') : null;
+
+  const baseIdleL = idlePose(clock, 0);
+  const baseIdleR = idlePose(clock, Math.PI * 0.9);
+
+  const buildSide = (side: 'left' | 'right'): DuelFrame => {
+    const idle = side === 'left' ? baseIdleL : baseIdleR;
+    const home = side === 'left' ? 170 : 470;
+    const sign = side === 'left' ? 1 : -1;
+    const isActor = side === actorSide;
+    const frame: DuelFrame = { pose: idle, dx: 0, glow: 0, guard: 0, flash: 0, heal: 0, koFall: false };
+
+    // Winner/loser pose once the duel has ended (and after any finishing blow finishes animating).
+    if (winner && !active) {
+      if (side === loserSide) {
+        frame.pose = STICK_POSES.ko;
+        frame.dx = sign * 26;
+        frame.koFall = true;
+        return frame;
+      }
+      const bounce = Math.abs(Math.sin(clock / 260)) * 5;
+      frame.pose = lerpPose(idle, STICK_POSES.victory, 0.72 + Math.sin(clock / 220) * 0.08);
+      frame.dx = -bounce * 0.6;
+      frame.glow = 0.7;
+      return frame;
+    }
+
+    if (!active || !action?.kind) return frame;
+
+    if (isActor) {
+      if (action.kind === 'punch' || action.kind === 'kick') {
+        const strikePose = action.kind === 'punch' ? STICK_POSES.punch : STICK_POSES.kick;
+        const windPose = action.kind === 'punch' ? PUNCH_WINDUP : KICK_WINDUP;
+        const wind = segment(t, 0, 0.22);
+        const strike = segment(t, 0.22, 0.48);
+        const recoil = segment(t, 0.68, 1);
+        let pose = lerpPose(idle, windPose, wind);
+        pose = lerpPose(pose, strikePose, strike);
+        pose = lerpPose(pose, idle, recoil);
+        const lunge = (action.kind === 'punch' ? 56 : 72) * strike * (1 - recoil);
+        const back = -10 * wind * (1 - strike);
+        frame.pose = pose;
+        frame.dx = sign * (lunge + back);
+        frame.glow = Math.max(strike * (1 - recoil) * 0.9, 0);
+        return frame;
+      }
+      if (action.kind === 'block') {
+        const up = segment(t, 0, 0.24);
+        const down = segment(t, 0.74, 1);
+        frame.pose = lerpPose(lerpPose(idle, STICK_POSES.block, up), idle, down);
+        frame.dx = -sign * 7 * up * (1 - down);
+        frame.guard = up * (1 - down);
+        frame.glow = frame.guard * 0.5;
+        return frame;
+      }
+      if (action.kind === 'heal') {
+        const raise = segment(t, 0, 0.28);
+        const lower = segment(t, 0.78, 1);
+        const upPose = lerpPose(idle, STICK_POSES.heal, raise);
+        frame.pose = lerpPose(upPose, idle, lower);
+        frame.heal = raise * (1 - lower);
+        frame.glow = frame.heal;
+        frame.dx = -sign * 4 * frame.heal;
+        return frame;
+      }
+      return frame;
+    }
+
+    // Defender side.
+    if (action.kind === 'punch' || action.kind === 'kick') {
+      const impactT = 0.46;
+      if (t < impactT) {
+        // Slight brace while the attack closes in.
+        const brace = segment(t, 0.12, impactT);
+        if (action.blocked) {
+          frame.pose = lerpPose(idle, STICK_POSES.block, brace);
+          frame.guard = brace * 0.85;
+        } else if (action.miss) {
+          frame.pose = lerpPose(idle, STICK_POSES.dodge, brace * 0.9);
+          frame.dx = sign * -10 * brace;
+        }
+        return frame;
+      }
+      const after = clamp01((t - impactT) / (1 - impactT));
+      if (action.miss) {
+        const duck = segment(t, 0.42, 0.56);
+        const rise = segment(t, 0.72, 1);
+        frame.pose = lerpPose(lerpPose(idle, STICK_POSES.dodge, duck), idle, rise);
+        frame.dx = sign * -14 * duck * (1 - rise);
+        return frame;
+      }
+      if (action.blocked) {
+        const hit = segment(t, impactT, 0.56);
+        const recover = segment(t, 0.72, 1);
+        frame.pose = lerpPose(lerpPose(idle, STICK_POSES.block, hit), idle, recover);
+        frame.guard = hit * (1 - recover) * 0.9;
+        frame.dx = sign * 16 * hit * (1 - recover * 0.5);
+        frame.flash = hit * (1 - recover) * 0.6;
+        return frame;
+      }
+      const stagger = segment(t, impactT, impactT + 0.14);
+      const settle = segment(t, 0.78, 1);
+      if (action.ko) {
+        const fall = segment(t, 0.54, 0.94);
+        frame.pose = lerpPose(lerpPose(idle, STICK_POSES.hurt, stagger), STICK_POSES.ko, fall);
+        frame.dx = sign * (26 * stagger + 18 * fall);
+        frame.flash = stagger * (1 - fall * 0.5);
+        frame.glow = stagger * 0.6;
+        frame.koFall = fall > 0.85;
+        return frame;
+      }
+      frame.pose = lerpPose(
+        lerpPose(lerpPose(idle, STICK_POSES.hurt, stagger), STICK_POSES.block, action.blocked ? 1 : 0),
+        idle,
+        settle,
+      );
+      frame.dx = sign * 26 * stagger * (1 - settle * 0.55);
+      frame.flash = stagger * (1 - settle);
+      frame.glow = stagger * 0.55 * (1 - settle);
+      return frame;
+    }
+
+    return frame;
+  };
+
+  const left = buildSide('left');
+  const right = buildSide('right');
+
+  // Screen shake on a clean hit.
+  const impactActive = active && action && (action.kind === 'punch' || action.kind === 'kick') && !action.miss && t >= 0.46;
+  const sinceImpact = active ? Math.max(0, t - 0.46) : 1;
+  const shakeAmp = impactActive ? Math.max(0, 5.5 * (1 - sinceImpact / 0.22)) : 0;
+  const shakeX = Math.sin(clock / 14) * shakeAmp;
+  const shakeY = Math.cos(clock / 17) * shakeAmp * 0.7;
+
+  // FX coordinates.
+  const actorX = actorSide === 'left' ? 170 + left.dx : 470 + right.dx;
+  const targetX = actorSide === 'left' ? 470 + right.dx : 170 + left.dx;
+  const forward = actorSide === 'left' ? 1 : -1;
+  const hitX = targetX - forward * 12;
+  const showStrike = active && (action?.kind === 'punch' || action?.kind === 'kick') && t > 0.18 && t < 0.72;
+  const showImpact = active && action && (action.kind === 'punch' || action.kind === 'kick') && !action.miss && t >= 0.46 && t < 0.78;
+  const showBlockSpark = active && action && (action.kind === 'punch' || action.kind === 'kick') && action.blocked && !action.miss && t >= 0.46 && t < 0.76;
+  const showHeal = active && action?.kind === 'heal' && t > 0.05 && t < 0.9;
+  const showDust = active && action && (action.kind === 'punch' || action.kind === 'kick') && !action.miss && (t < 0.56 || t > 0.86);
+
   const act = (kind: 'punch' | 'kick' | 'block' | 'heal') => {
     if (!myTurn) return;
+    const at = serverNow();
+    const actionId = `${myId}-${at}-${Math.random().toString(36).slice(2, 7)}`;
     const nextHp: Record<string, number> = { ...hp, [myId]: myHp, [opponentId]: theirHp };
     let nextGuard: Record<string, boolean> = { ...guard };
-    const nextPoses: Record<string, PoseName> = { [myId]: kind === 'block' ? 'block' : kind, [opponentId]: 'idle' };
+    let nextAction: DuelAction = { id: actionId, by: myId, kind, at };
     let text = '';
     if (kind === 'block') {
-      nextGuard[myId] = true; nextGuard[opponentId] = false;
+      nextGuard[myId] = true;
+      nextGuard[opponentId] = false;
       text = 'Block up! The next hit will sting half as much.';
     } else if (kind === 'heal') {
       const used = healsUsed[myId] ?? 0;
       if (used >= 2) return;
       nextHp[myId] = Math.min(100, myHp + 14);
-      patch({ hp: nextHp, guard: nextGuard, poses: nextPoses, healsUsed: { ...healsUsed, [myId]: used + 1 }, turn: partnerId ?? myId, last: `Heal +14 — hearts mended (heal left: ${2 - used - 1}).` });
+      nextAction = { ...nextAction, dmg: 0 };
+      patch({ hp: nextHp, guard: nextGuard, action: nextAction, healsUsed: { ...healsUsed, [myId]: used + 1 }, turn: partnerId ?? myId, last: `Heal +14 - hearts mended (heal left: ${2 - used - 1}).` });
       onAction('HEART_EMOJI');
       return;
     } else {
       const missed = kind === 'kick' && Math.random() < 0.25;
       let dmg = kind === 'punch' ? 8 + Math.floor(Math.random() * 7) : 12 + Math.floor(Math.random() * 9);
-      const blocked = guard[opponentId];
+      const blocked = Boolean(guard[opponentId]);
       if (blocked) dmg = Math.max(1, Math.round(dmg / 2));
       nextGuard = { [myId]: false, [opponentId]: false };
       if (missed) {
         text = 'Kick whiffs through the air!';
-        nextPoses[opponentId] = 'idle';
+        nextAction = { ...nextAction, miss: true, dmg: 0, blocked: false };
       } else {
         nextHp[opponentId] = Math.max(0, theirHp - dmg);
-        nextPoses[opponentId] = nextHp[opponentId] <= 0 ? 'ko' : blocked ? 'block' : 'hurt';
         text = blocked ? `Blocked! Only ${dmg} damage.` : `${kind === 'punch' ? 'Punch' : 'Kick'} lands for ${dmg}!`;
+        nextAction = { ...nextAction, miss: false, dmg, blocked };
       }
+      const ko = (nextHp[opponentId] ?? 100) <= 0;
+      if (ko) nextAction = { ...nextAction, ko: true };
+      patch({ hp: nextHp, guard: nextGuard, action: nextAction, turn: ko ? null : (partnerId ?? myId), winner: ko ? myId : null, last: ko ? `${text} K.O.!` : text });
+      if (ko) bump(2, 0);
+      onAction(ko ? 'CUDDLE' : 'TAP');
+      return;
     }
-    const ko = (nextHp[opponentId] ?? 100) <= 0;
-    patch({ hp: nextHp, guard: nextGuard, poses: nextPoses, turn: ko ? null : (partnerId ?? myId), winner: ko ? myId : null, last: ko ? `${text} K.O.!` : text });
-    if (ko) bump(2, 0);
-    onAction(kind === 'block' ? 'SHY_STICKER' : ko ? 'CUDDLE' : 'TAP');
+    patch({ hp: nextHp, guard: nextGuard, action: nextAction, turn: partnerId ?? myId, last: text });
+    onAction('SHY_STICKER');
   };
-  const myPose = winner ? (winner === myId ? 'heal' : 'ko') : (poses[myId] ?? 'idle');
-  const theirPose = winner ? (winner === opponentId ? 'heal' : 'ko') : (poses[opponentId] ?? 'idle');
+
+  const myHealsLeft = Math.max(0, 2 - (healsUsed[myId] ?? 0));
+  const sway = Math.sin(clock / 340) * 4;
+
   return <div className="space-y-3">
-    <Prompt label="Stickman Duel" text={winner ? (winner === myId ? 'K.O.! You win the duel (and a cuddle).' : 'K.O.! They win — demand a rematch.') : myTurn ? 'Your move, stick legend' : 'Their move…'} />
-    <div className="rounded-2xl border border-white/10 bg-gradient-to-b from-white/[0.06] to-transparent p-3">
-      <div className="mb-1 flex justify-between text-xs text-white/60"><span>You · {myHp} HP</span><span>{last}</span><span>Them · {theirHp} HP</span></div>
-      <div className="mb-2 flex gap-2">
-        <div className="h-3 flex-1 overflow-hidden rounded-full bg-white/10"><motion.div className="h-full bg-gradient-to-r from-[#FF4D67] to-[#FF9AD5]" animate={{ width: `${myHp}%` }} /></div>
-        <div className="h-3 flex-1 overflow-hidden rounded-full bg-white/10"><motion.div className="ml-auto h-full bg-gradient-to-l from-[#4DA6FF] to-[#7FFFD4]" animate={{ width: `${theirHp}%` }} /></div>
+    <Prompt label="Stickman Duel" text={winner ? (winner === myId ? 'K.O.! You win the duel (and a cuddle).' : 'K.O.! They win - demand a rematch.') : active ? 'Fight in motion...' : myTurn ? 'Your move, stick legend' : 'Their move...'} />
+    <div className="relative overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-b from-white/[0.07] via-[#241531]/50 to-transparent p-3">
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-[#FF4D67]/10 to-transparent" aria-hidden="true" />
+      <div className="relative mb-1 flex items-center justify-between gap-2 text-xs text-white/60">
+        <span>You - {myHp} HP</span>
+        <span className="min-w-0 flex-1 truncate text-center text-[11px] text-white/70" aria-live="polite">{last}</span>
+        <span>Them - {theirHp} HP</span>
       </div>
-      <motion.svg key={`${myPose}-${theirPose}-${turn ?? 'end'}`} viewBox="0 0 640 170" className="w-full" initial={{ x: theirPose === 'hurt' ? 6 : 0 }} animate={{ x: 0 }} transition={{ type: 'spring', stiffness: 260, damping: 12 }} aria-label="Stickman duel arena">
-        <line x1={20} y1={152} x2={620} y2={152} stroke="rgba(255,255,255,0.25)" strokeWidth={3} strokeLinecap="round" />
-        {/* lunging fighters: attacks close the distance, hits knock the receiver back */}
-        <motion.g
-          animate={{ x: myPose === 'punch' ? 34 : myPose === 'kick' ? 48 : myPose === 'hurt' ? -20 : myPose === 'block' ? -8 : 0 }}
-          transition={{ type: 'spring', stiffness: 520, damping: 15 }}
-        >
-          <g transform="translate(170 150)"><StickFigure pose={myPose} color="#FF8FAB" ko={myPose === 'ko'} /></g>
-        </motion.g>
-        <motion.g
-          animate={{ x: theirPose === 'punch' ? -34 : theirPose === 'kick' ? -48 : theirPose === 'hurt' ? 20 : theirPose === 'block' ? 8 : 0 }}
-          transition={{ type: 'spring', stiffness: 520, damping: 15 }}
-        >
-          <g transform="translate(470 150)"><StickFigure pose={theirPose} color="#7FD4FF" flip ko={theirPose === 'ko'} /></g>
-        </motion.g>
-        {/* speed streaks behind whoever is attacking */}
-        {(myPose === 'punch' || myPose === 'kick') && (
-          <motion.g key={`speed-me-${turn}`} initial={{ opacity: 0, x: -10 }} animate={{ opacity: [0, 0.8, 0], x: 16 }} transition={{ duration: 0.45 }}>
-            {[70, 90, 110].map((y, i) => <line key={i} x1={118 - i * 6} y1={y} x2={86 - i * 6} y2={y} stroke="rgba(255,143,171,0.55)" strokeWidth={2.5} strokeLinecap="round" />)}
-          </motion.g>
-        )}
-        {(theirPose === 'punch' || theirPose === 'kick') && (
-          <motion.g key={`speed-them-${turn}`} initial={{ opacity: 0, x: 10 }} animate={{ opacity: [0, 0.8, 0], x: -16 }} transition={{ duration: 0.45 }}>
-            {[70, 90, 110].map((y, i) => <line key={i} x1={522 + i * 6} y1={y} x2={554 + i * 6} y2={y} stroke="rgba(127,212,255,0.55)" strokeWidth={2.5} strokeLinecap="round" />)}
-          </motion.g>
-        )}
-        {/* impact bursts on the receiving fighter */}
-        {theirPose === 'hurt' && (
-          <motion.text key={`hit-them-${turn}`} x={444} y={76} textAnchor="middle" fontSize={34} initial={{ scale: 0.3, opacity: 0 }} animate={{ scale: [0.3, 1.4, 1], opacity: [0, 1, 0] }} transition={{ duration: 0.6 }}>💥</motion.text>
-        )}
-        {myPose === 'hurt' && (
-          <motion.text key={`hit-me-${turn}`} x={196} y={76} textAnchor="middle" fontSize={34} initial={{ scale: 0.3, opacity: 0 }} animate={{ scale: [0.3, 1.4, 1], opacity: [0, 1, 0] }} transition={{ duration: 0.6 }}>💥</motion.text>
-        )}
-        {/* heal sparkles */}
-        {(myPose === 'heal' || theirPose === 'heal') && [0, 1, 2].map((i) => (
-          <motion.text
-            key={`heal-${i}-${turn}`}
-            x={myPose === 'heal' ? 150 + i * 18 : 450 + i * 18}
-            y={70}
-            fontSize={16}
-            initial={{ opacity: 0, y: 80 }}
-            animate={{ opacity: [0, 1, 0], y: [80, 46, 20] }}
-            transition={{ duration: 0.9, delay: i * 0.12 }}
-          >✨</motion.text>
-        ))}
-        {winner && <text x={320} y={60} textAnchor="middle" fontSize={34} fontWeight={800} fill="#FFD93D">K.O.!</text>}
-      </motion.svg>
+      <div className="relative mb-2 flex gap-2">
+        <div className="h-3 flex-1 overflow-hidden rounded-full bg-white/10"><motion.div className="h-full rounded-full bg-gradient-to-r from-[#FF4D67] to-[#FF9AD5]" animate={{ width: `${myHp}%` }} transition={{ duration: 0.35 }} /></div>
+        <div className="h-3 flex-1 overflow-hidden rounded-full bg-white/10"><motion.div className="ml-auto h-full rounded-full bg-gradient-to-l from-[#4DA6FF] to-[#7FFFD4]" animate={{ width: `${theirHp}%` }} transition={{ duration: 0.35 }} /></div>
+      </div>
+      <svg viewBox="0 0 640 190" className="relative w-full select-none" role="img" aria-label="Animated stickman duel arena">
+        <defs>
+          <radialGradient id="duel-spot" cx="50%" cy="80%" r="65%">
+            <stop offset="0%" stopColor="rgba(255,92,240,0.20)" />
+            <stop offset="100%" stopColor="rgba(255,92,240,0)" />
+          </radialGradient>
+          <linearGradient id="duel-ground" x1="0" x2="1">
+            <stop offset="0%" stopColor="rgba(255,143,171,0.25)" />
+            <stop offset="50%" stopColor="rgba(255,255,255,0.3)" />
+            <stop offset="100%" stopColor="rgba(127,212,255,0.25)" />
+          </linearGradient>
+        </defs>
+        <ellipse cx={320 + sway} cy={169} rx={270} ry={30} fill="url(#duel-spot)" />
+        <line x1={20} y1={152} x2={620} y2={152} stroke="url(#duel-ground)" strokeWidth={3} strokeLinecap="round" />
+        <g transform={`translate(${shakeX.toFixed(2)} ${shakeY.toFixed(2)})`}>
+          {/* rope / ring posts for arena feel */}
+          <line x1={16} y1={88} x2={16} y2={156} stroke="rgba(255,255,255,0.18)" strokeWidth={4} strokeLinecap="round" />
+          <line x1={624} y1={88} x2={624} y2={156} stroke="rgba(255,255,255,0.18)" strokeWidth={4} strokeLinecap="round" />
+          <line x1={16} y1={100} x2={624} y2={100} stroke="rgba(255,255,255,0.07)" strokeWidth={2} />
+          <line x1={16} y1={130} x2={624} y2={130} stroke="rgba(255,255,255,0.07)" strokeWidth={2} />
+
+          {/* strike speed streaks behind the attacking fighter */}
+          {showStrike && actorSide && (
+            <g opacity={Math.min(1, segment(t, 0.18, 0.28) * (1 - segment(t, 0.58, 0.72))) * 0.85}>
+              {[0, 1, 2, 3].map((i) => {
+                const x = actorX - forward * (58 + i * 16);
+                return (
+                  <line
+                    key={i}
+                    x1={x}
+                    y1={74 + i * 13}
+                    x2={x - forward * (32 + i * 8)}
+                    y2={74 + i * 13}
+                    stroke={actorSide === 'left' ? 'rgba(255,143,171,0.65)' : 'rgba(127,212,255,0.65)'}
+                    strokeWidth={2.6}
+                    strokeLinecap="round"
+                  />
+                );
+              })}
+            </g>
+          )}
+
+          {/* feet dust on lunge / landing */}
+          {showDust && (
+            <g opacity={0.55}>
+              {[0, 1, 2].map((i) => {
+                const p = t < 0.56 ? t / 0.56 : (t - 0.86) / 0.14;
+                const baseX = actorSide === 'left' ? 150 : 490;
+                const drift = (i - 1) * 18 * p + forward * (i - 1) * 6;
+                return (
+                  <circle
+                    key={i}
+                    cx={baseX + drift}
+                    cy={149 - p * 10 - i * 2}
+                    r={3 + p * 6 + i}
+                    fill="rgba(255,255,255,0.35)"
+                    opacity={Math.max(0, 1 - p)}
+                  />
+                );
+              })}
+            </g>
+          )}
+
+          {/* left fighter (you) */}
+          <g transform={`translate(${(170 + left.dx).toFixed(2)} 152)`}>
+            <StickFigure pose={left.pose} color="#FF8FAB" ko={winner ? winner !== myId : left.koFall} glow={left.glow} guard={left.guard} />
+            {left.flash > 0.02 && (
+              <circle cx={0} cy={-58} r={42} fill="rgba(255,120,140,0.22)" opacity={left.flash} />
+            )}
+          </g>
+
+          {/* right fighter (them), mirrored to face left */}
+          <g transform={`translate(${(470 + right.dx).toFixed(2)} 152)`}>
+            <StickFigure pose={right.pose} color="#7FD4FF" flip ko={winner ? winner !== opponentId : right.koFall} glow={right.glow} guard={right.guard} />
+            {right.flash > 0.02 && (
+              <circle cx={0} cy={-58} r={42} fill="rgba(127,212,255,0.22)" opacity={right.flash} />
+            )}
+          </g>
+
+          {/* block impact spark */}
+          {showBlockSpark && (
+            <g transform={`translate(${hitX} 96)`} opacity={segment(t, 0.46, 0.52) * (1 - segment(t, 0.64, 0.76))}>
+              <path d="M -18 0 L -6 -4 L -2 -16 L 2 -16 L 6 -4 L 18 0 L 6 4 L 2 16 L -2 16 L -6 4 Z" fill="#FFD93D" opacity={0.85} />
+              <text x={0} y={-28} fontSize={12} fontWeight={800} fill="#FFE9A8" textAnchor="middle">BLOCK</text>
+            </g>
+          )}
+
+          {/* hit burst + damage number */}
+          {showImpact && (
+            <g transform={`translate(${hitX} 88)`}>
+              <g transform={`scale(${(0.45 + segment(t, 0.46, 0.6) * 0.85).toFixed(2)})`} opacity={1 - segment(t, 0.64, 0.78)}>
+                {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => {
+                  const a = (Math.PI * 2 * i) / 8 + 0.3;
+                  const r1 = 12;
+                  const r2 = 30 + i * 0.8;
+                  return <line key={i} x1={Math.cos(a) * r1} y1={Math.sin(a) * r1} x2={Math.cos(a) * r2} y2={Math.sin(a) * r2} stroke={i % 2 ? '#FFD93D' : '#FF8FAB'} strokeWidth={3.2} strokeLinecap="round" />;
+                })}
+                <circle cx={0} cy={0} r={9} fill="#FFF3C4" opacity={0.9} />
+              </g>
+              {action?.dmg ? (
+                <text
+                  x={actorSide === 'left' ? 20 : -20}
+                  y={-24 - segment(t, 0.46, 0.78) * 26}
+                  fontSize={20}
+                  fontWeight={900}
+                  fill="#FFE1E9"
+                  textAnchor="middle"
+                  opacity={1 - segment(t, 0.66, 0.78)}
+                >
+                  -{action.dmg}
+                </text>
+              ) : null}
+            </g>
+          )}
+          {active && action && (action.kind === 'punch' || action.kind === 'kick') && action.miss && t >= 0.42 && t < 0.76 && (
+            <text x={hitX} y={78} fontSize={18} fontWeight={800} fill="rgba(255,255,255,0.75)" textAnchor="middle" opacity={1 - segment(t, 0.62, 0.76)}>
+              MISS
+            </text>
+          )}
+
+          {/* heal aura */}
+          {showHeal && (
+            <g transform={`translate(${actorX} 152)`}>
+              {[0, 1, 2].map((i) => {
+                const p = (t * 1.4 + i * 0.28) % 1;
+                return (
+                  <circle
+                    key={i}
+                    cx={Math.sin((i + t * 5) * 2.1) * 18}
+                    cy={-22 - p * 96}
+                    r={2.5 + p * 4}
+                    fill="none"
+                    stroke="#7FFFD4"
+                    strokeWidth={2}
+                    opacity={Math.sin(p * Math.PI) * 0.85}
+                  />
+                );
+              })}
+              <ellipse cx={0} cy={-6} rx={38 + Math.sin(clock / 200) * 4} ry={8} fill="rgba(127,255,212,0.16)" />
+              <text x={0} y={-116 - Math.sin(clock / 240) * 3} fontSize={17} textAnchor="middle" fill="#7FFFD4" fontWeight={800}>+14</text>
+            </g>
+          )}
+
+          {/* guard shimmer on a standing block */}
+          {active && action?.kind === 'block' && t > 0.15 && t < 0.75 && (
+            <g transform={`translate(${actorX + forward * 28} 100)`} opacity={Math.sin(clamp01((t - 0.15) / 0.6) * Math.PI) * 0.8}>
+              <ellipse cx={0} cy={0} rx={16} ry={34} fill="rgba(255,217,61,0.12)" stroke="rgba(255,217,61,0.55)" strokeWidth={2} />
+            </g>
+          )}
+
+          {winner && !active && (
+            <g transform="translate(320 46)">
+              <motion.g initial={{ scale: 0.4, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 260, damping: 14 }}>
+                <rect x={-58} y={-24} width={116} height={36} rx={18} fill="rgba(255,217,61,0.15)" stroke="rgba(255,217,61,0.55)" />
+                <text x={0} y={1} textAnchor="middle" fontSize={22} fontWeight={900} fill="#FFD93D">K.O.!</text>
+              </motion.g>
+            </g>
+          )}
+        </g>
+      </svg>
     </div>
     <div className="flex flex-wrap gap-2">
-      <SmallBtn tone="primary" onClick={() => act('punch')}>👊 Punch</SmallBtn>
-      <SmallBtn tone="primary" onClick={() => act('kick')}>🦵 Kick</SmallBtn>
-      <SmallBtn onClick={() => act('block')}>🛡️ Block</SmallBtn>
-      <SmallBtn onClick={() => act('heal')}>✚ Heal ({2 - (healsUsed[myId] ?? 0)} left)</SmallBtn>
-      <SmallBtn onClick={() => patch({ hp: { [myId]: 100, [opponentId]: 100 }, poses: {}, guard: {}, healsUsed: {}, turn: myId, winner: null, last: 'Back to full health. Fight!' })}>New duel</SmallBtn>
+      <SmallBtn tone="primary" onClick={() => act('punch')}>Punch</SmallBtn>
+      <SmallBtn tone="primary" onClick={() => act('kick')}>Kick</SmallBtn>
+      <SmallBtn onClick={() => act('block')}>Block</SmallBtn>
+      <SmallBtn onClick={() => act('heal')}>Heal ({myHealsLeft} left)</SmallBtn>
+      <SmallBtn onClick={() => patch({ hp: { [myId]: 100, [opponentId]: 100 }, poses: {}, guard: {}, healsUsed: {}, action: null, turn: myId, winner: null, last: 'Back to full health. Fight!' })}>New duel</SmallBtn>
     </div>
+    <p className="text-[11px] text-white/40">Both screens replay the same blows in sync - punch, kick, block or heal (twice per duel). A kick can miss; blocking halves the next hit.</p>
   </div>;
 }
 
@@ -2377,7 +2908,7 @@ function LoveCoupons({ state, myId, patch, onAction }: any) {
   const coupons = (state.coupons as LoveCoupon[]) ?? [];
   const create = () => {
     if (!title.trim()) return;
-    patch({ coupons: [...coupons, { id: `${myId}-${Date.now()}`, title: title.trim(), detail: detail.trim(), from: myId, at: Date.now() }] });
+    patch({ coupons: [...coupons, { id: `${myId}-${serverNow()}`, title: title.trim(), detail: detail.trim(), from: myId, at: serverNow() }] });
     setTitle(''); setDetail('');
     onAction('HEART_EMOJI');
   };

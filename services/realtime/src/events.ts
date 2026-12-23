@@ -4,6 +4,7 @@ export const Events = {
   IDENTIFY: 'user:identify',
   RESUME: 'user:resume',
   CONNECTED: 'user:connected',
+  TIME_SYNC: 'time:sync',
 
   // rooms
   ROOM_CREATE: 'room:create',
