@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+
+# OAuth callbacks and upload endpoints are for the app, not for indexing.
+Disallow: /api/
+
+Sitemap: https://luminova-love.onrender.com/sitemap.xml

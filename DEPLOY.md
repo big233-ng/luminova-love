@@ -136,6 +136,9 @@ values into the Render dashboard (or your host's secret store) rather than commi
 - "Connect Google" also needs `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `OAUTH_SECRET` in the Render environment.
 - Direct visits to `/api/link/google/callback` return a friendly 200 page (not a redirect), so the URL is never
   reported as "unresponsive"; use the site root as the home page URL anyway.
+- If the service runs on Render's free plan it sleeps after ~15 idle minutes and a cold start is slower than
+  Google's checker waits. The `keepalive` workflow pings `/health` every 10 minutes (`.github/workflows/keepalive.yml`),
+  keeping the home page responsive during verification; a paid instance or uptime monitor does the same.
 
 ## Notes
 - **Chat encryption is end-to-end.** The AES-GCM room key is created in the browser and travels only in the

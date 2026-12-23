@@ -1,0 +1,29 @@
+name: keepalive
+
+# Render's free instances spin down after ~15 minutes without traffic, and a
+# cold start takes longer than Google's OAuth home-page check waits - which made
+# the consent screen report "home page URL unresponsive". A ping every 10
+# minutes keeps the service warm (750 free instance hours cover a full month).
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Wake the Render service
+        run: |
+          for attempt in 1 2 3; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 90 https://luminova-love.onrender.com/health || true)
+            echo "attempt $attempt -> HTTP $code"
+            [ "$code" = "200" ] && exit 0
+            sleep 20
+          done
+          # Never fail the workflow: a sleeping service is not a code error.
+          exit 0
