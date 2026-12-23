@@ -26,6 +26,13 @@ export function DeviceProfile() {
       root.dataset.screen = screen;
       root.dataset.touch = window.matchMedia?.('(pointer: coarse)').matches ? '1' : '0';
       root.dataset.orientation = width >= height ? 'landscape' : 'portrait';
+      // Low-power mode: modest CPUs/RAM or Save-Data → CSS drops blur+aurora.
+      const nav = navigator as Navigator & { deviceMemory?: number; connection?: { saveData?: boolean } };
+      const cores = nav.hardwareConcurrency ?? 8;
+      const memory = nav.deviceMemory ?? 8;
+      const saveData = Boolean(nav.connection?.saveData);
+      const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+      root.dataset.perf = cores <= 4 || memory <= 3 || saveData || reducedMotion ? 'low' : 'full';
       root.style.setProperty('--vh', `${height * 0.01}px`);
       root.style.setProperty('--screen-w', `${width}px`);
       root.style.setProperty('--screen-h', `${height}px`);

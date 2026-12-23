@@ -40,7 +40,13 @@ export function ActivityBar({
 
   return (
     <nav
-      className="scroll-thin flex gap-1 overflow-x-auto rounded-[22px] border border-white/10 bg-[#140b22]/75 p-1.5 shadow-[0_18px_50px_-22px_rgba(0,0,0,0.9)] backdrop-blur-xl sm:gap-1.5 sm:p-2"
+      className="scroll-thin flex gap-1 overflow-x-auto rounded-[22px] border border-white/10 bg-[#140b22]/75 p-1.5 shadow-[0_18px_50px_-22px_rgba(0,0,0,0.9)] backdrop-blur-md sm:gap-1.5 sm:p-2"
+      style={{
+        WebkitMaskImage:
+          'linear-gradient(90deg, transparent, black 20px, black calc(100% - 20px), transparent)',
+        maskImage:
+          'linear-gradient(90deg, transparent, black 20px, black calc(100% - 20px), transparent)',
+      }}
       role="tablist"
       aria-label="Choose what to do together"
     >
@@ -56,7 +62,7 @@ export function ActivityBar({
             type="button"
             onClick={() => onChange(item.id)}
             whileTap={{ scale: 0.95 }}
-            className={`relative flex shrink-0 items-center gap-1.5 rounded-[16px] px-2.5 py-2 text-[13px] font-semibold transition-colors sm:gap-2 sm:px-3.5 ${
+            className={`relative flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-[16px] px-3 py-2.5 text-[13px] font-semibold transition-colors sm:gap-2 sm:px-3.5 ${
               selected ? 'text-white' : 'text-white/55 hover:bg-white/[0.06] hover:text-white/90'
             }`}
             role="tab"
@@ -76,9 +82,14 @@ export function ActivityBar({
                 aria-hidden="true"
               />
             )}
-            <span className="relative text-base leading-none" aria-hidden="true">
+            <motion.span
+              className="relative text-base leading-none"
+              aria-hidden="true"
+              animate={{ scale: selected ? 1.25 : 1, rotate: selected ? [0, -10, 8, 0] : 0 }}
+              transition={{ type: 'spring', stiffness: 420, damping: 18 }}
+            >
               {item.emoji}
-            </span>
+            </motion.span>
             <span className="activity-label relative whitespace-nowrap">{item.label}</span>
             {partnerIsHere && !selected && (
               <span

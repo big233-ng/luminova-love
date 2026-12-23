@@ -307,7 +307,7 @@ export function WorldPanel({
         aria-label={view === 'exterior' ? `${season.label} season with ${currentWeather} weather — our home outside` : `${roomData?.label} inside our home`}
       >
         <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
-          {Array.from({ length: 22 }).map((_, i) => (
+          {Array.from({ length: 12 }).map((_, i) => (
             <motion.span
               key={i}
               className="absolute text-xl opacity-70"

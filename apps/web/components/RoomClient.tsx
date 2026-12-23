@@ -70,8 +70,19 @@ import { uploadAuthFor, uploadMedia } from '@/lib/upload-client';
 
 // The activity panels are split into their own chunks: a phone only downloads
 // the tab it is actually looking at instead of the whole room bundle.
+// Skeleton instead of plain "Loading…" text: perceived speed matters as
+// much as real speed, and shimmering blocks keep the layout stable.
 const panelLoading = () => (
-  <div className="grid min-h-[240px] place-items-center text-sm text-white/40">Loading…</div>
+  <div className="min-h-[240px] space-y-3 py-2" aria-label="Loading">
+    <div className="skeleton-bar h-10 w-2/3" />
+    <div className="skeleton-bar aspect-video w-full" />
+    <div className="grid grid-cols-3 gap-3">
+      <div className="skeleton-bar h-20" />
+      <div className="skeleton-bar h-20" />
+      <div className="skeleton-bar h-20" />
+    </div>
+    <div className="skeleton-bar h-24 w-full" />
+  </div>
 );
 const CallPanel = dynamic(() => import('./CallPanel').then((mod) => mod.CallPanel), {
   ssr: false,
@@ -202,6 +213,9 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
   const [gameStates, setGameStates] = useState<Record<string, GameState>>({});
   const [promptOffset, setPromptOffset] = useState(0);
   const [emotePop, setEmotePop] = useState<{ emote: EmoteType; name: string; isMe: boolean; key: number } | null>(null);
+  const [loveBursts, setLoveBursts] = useState<
+    Array<{ id: number; hearts: Array<{ spread: number; delay: number; size: number; glyph: string }> }>
+  >([]);
   const [partnerLive, setPartnerLive] = useState<import('@luminova/ui').LiveWeights | null>(null);
   const [secure, setSecure] = useState<{ fingerprint: string; b64: string } | null>(null);
   const secureRef = useRef<{ key: CryptoKey; b64: string } | null>(null);
@@ -910,6 +924,21 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
     [sendMessage, uploadAuth],
   );
 
+  // Floating love dock: a burst of hearts for your partner (and a little
+  // joy on your own screen) — the cheapest engagement there is.
+  const sendLove = useCallback(() => {
+    emitAction('HEART_EMOJI');
+    const id = Date.now() + Math.random();
+    const hearts = Array.from({ length: 9 }, (_, index) => ({
+      spread: Math.random() * 90 - 45,
+      delay: index * 0.07,
+      size: 18 + Math.random() * 16,
+      glyph: ['💗', '💖', '💕', '❤️'][index % 4],
+    }));
+    setLoveBursts((prev) => [...prev.slice(-2), { id, hearts }]);
+    window.setTimeout(() => setLoveBursts((prev) => prev.filter((burst) => burst.id !== id)), 2400);
+  }, [emitAction]);
+
   // The movie player can hand a title to the chat ("Send this title").
   useEffect(() => {
     const onShare = (event: Event) => {
@@ -1034,6 +1063,15 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
     focusActivity(next);
     emitAction('TAP');
   }, [emitAction, focusActivity]);
+
+  // 🎲 Surprise me: jump to a random corner of your world together.
+  const surpriseMe = useCallback(() => {
+    const ids = (Object.keys(ACTIVITY_META) as ActivityType[]).filter(
+      (id) => id !== activityRef.current && id !== 'chat',
+    );
+    const next = ids[Math.floor(Math.random() * ids.length)];
+    if (next) gotoActivity(next);
+  }, [gotoActivity]);
 
   // Ask YouTube for the full version of a track when a source only offers a
   // preview or an embed. Returns null when nothing matches.
@@ -1652,6 +1690,52 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
       <div className="sticky top-0 z-30 -mx-3 mb-3 bg-gradient-to-b from-[#0d0818]/95 via-[#0d0818]/80 to-transparent px-3 pb-2.5 pt-2 backdrop-blur-md sm:-mx-7 sm:px-7">
         <ActivityBar active={activity} partnerActivity={partnerActivity} onChange={gotoActivity} />
       </div>
+
+      {/* Quick love dock — always one tap away (hidden over the chat drawer) */}
+      {!chatOpen && (
+        <div className="fixed bottom-[max(0.9rem,env(safe-area-inset-bottom))] right-4 z-40 flex flex-col items-center gap-2">
+          <AnimatePresence>
+            {loveBursts.map((burst) => (
+              <span key={burst.id} className="pointer-events-none absolute bottom-28 right-2" aria-hidden="true">
+                {burst.hearts.map((heart, index) => (
+                  <motion.span
+                    key={index}
+                    initial={{ opacity: 0, y: 0, x: 0, scale: 0.6 }}
+                    animate={{ opacity: [0, 1, 0], y: -150, x: heart.spread, scale: 1.15 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 1.7, delay: heart.delay, ease: 'easeOut' }}
+                    style={{ position: 'absolute', fontSize: heart.size }}
+                  >
+                    {heart.glyph}
+                  </motion.span>
+                ))}
+              </span>
+            ))}
+          </AnimatePresence>
+          <motion.button
+            type="button"
+            whileTap={{ scale: 0.88 }}
+            onClick={sendLove}
+            aria-label="Send love to your partner"
+            title="Send love — hearts fly to your partner"
+            className="glass grid h-13 w-13 place-items-center rounded-full text-[22px] shadow-[0_14px_36px_-10px_rgba(255,77,103,0.7)]"
+            style={{ width: 52, height: 52 }}
+          >
+            💌
+          </motion.button>
+          <motion.button
+            type="button"
+            whileTap={{ scale: 0.88, rotate: 12 }}
+            onClick={surpriseMe}
+            aria-label="Surprise me — jump somewhere new together"
+            title="Surprise me — a random corner of your world"
+            className="glass grid h-13 w-13 place-items-center rounded-full text-[22px] shadow-[0_14px_36px_-12px_rgba(0,0,0,0.8)]"
+            style={{ width: 52, height: 52 }}
+          >
+            🎲
+          </motion.button>
+        </div>
+      )}
 
       {narrow && panelView ? (
         <div className="mx-auto w-full max-w-4xl">
