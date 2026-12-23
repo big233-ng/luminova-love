@@ -76,18 +76,19 @@ Override targets with `WEB_URL` / `REALTIME_URL` (set `REALTIME_URL` only for a 
 values into the Render dashboard (or your host's secret store) rather than committing them.
 
 ### Device movie uploads
-- `POST /api/uploads` streams a file from the browser/phone (Android Files/Downloads picker, desktop drag &
-  drop, iPhone Files) to disk. `GET/HEAD /api/uploads/<id>` serves it with HTTP Range support so the shared
-  `<video>` player can seek and sync.
+- Device uploads go through `POST /api/rooms/<roomCode>/uploads/token` (short-lived room-scoped
+  token) and `POST /api/uploads` (authenticated by that token), then stream to disk. Files shown in
+  chat/snaps are end-to-end encrypted in the browser, and `GET/HEAD /api/uploads/<id>?exp=…&sig=…`
+  serves protected media with short-lived signed URLs and HTTP Range support (the legacy unsigned
+  `/api/uploads/<id>` form is rejected with 403). Direct video sync uses the signed URL.
 - Storage location: `UPLOAD_DIR` if set, otherwise `<cwd>/data/uploads` (writable local disk), falling back
   to `os.tmpdir()/luminova-uploads` on read-only hosts.
 - On Render's ephemeral filesystem, uploaded files survive until the next deploy/restart. The
   checked-in `render.yaml` already provisions a 10 GB Render Disk mounted at `/var/data`
   (`UPLOAD_DIR=/var/data/uploads`) for the web service, so uploads persist across deploys there.
   Self-hosting? Point `UPLOAD_DIR` at a persistent volume or network mount.
-- Uploads are not authenticated at the file endpoint — anyone with the random 24-hex id URL can stream the
-  file, and the URL is shared with both partners in the room. Do not upload content you don't have the right
-  to share.
+- Uploads are protected by authenticated upload tokens and short-lived signed media URLs; do not share
+  signed URLs outside the room. Do not upload content you don't have the right to share.
 
 ### Watch parties across external sites
 - When a catalog title has no legal in-app stream, pressing Play shares its official page with the room as
@@ -107,10 +108,15 @@ values into the Render dashboard (or your host's secret store) rather than commi
   explicit taps and reports the browser's real permission state. Screen share is asked each time you host.
 
 ### Music catalogue
-- `GET /api/music?q=...` searches Deezer previews and automatically falls back to iTunes previews when
-  Deezer errors or returns no results. Shelves cover Titiana, John Michael Howell, K-drama/C-drama/anime
-  OSTs, Afrobeats & Amapiano, K-pop, Bollywood, Latin, R&B, gospel, classical, indie, country, hip-hop, EDM
-  and throwbacks.
+- `GET /api/music?q=...` searches Deezer previews/artist catalogues (expanded with pagination and common
+  artist aliases), falls back to iTunes previews and full-song YouTube matches when needed, and returns all
+  matching songs for artist searches. Shelves cover John Michael Howell, Vaultboy, K-drama/C-drama/anime OSTs,
+  Afrobeats & Amapiano, K-pop, Bollywood, Latin, R&B, gospel, classical, indie, country, hip-hop, EDM and
+  throwbacks.
+- Shared playback keeps the room playlist/queue in server state (`queue`, `queueIndex`, `autoplay`): the first
+  song played seeds the queue from its shelf/search list, and when a track ends both partners auto-advance in
+  sync. During a call, `CallPanel` offers a compact "In-call music" dock so both people hear the same song
+  while call filters remain available and usable.
 
 ## Notes
 - **Chat encryption is end-to-end.** The AES-GCM room key is created in the browser and travels only in the
