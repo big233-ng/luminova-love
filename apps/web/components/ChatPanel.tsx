@@ -258,8 +258,16 @@ export function ChatPanel({
       endRef.current?.scrollIntoView({ block: 'end' });
       return;
     }
-    if (atBottom) {
+    // Decide from the live element instead of the `atBottom` state: the state
+    // can lag one scroll event behind, which made the list jump when a new
+    // message arrived right after the user scrolled back to the bottom.
+    const list = listRef.current;
+    const nearBottom = list
+      ? list.scrollHeight - list.scrollTop - list.clientHeight < 140
+      : atBottom;
+    if (nearBottom) {
       scrollToElement(endRef.current, { block: 'end' });
+      setAtBottom(true);
       setNewCount(0);
     } else {
       setNewCount((count) => count + 1);
