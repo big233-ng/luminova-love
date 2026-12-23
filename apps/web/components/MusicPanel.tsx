@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { motion } from 'framer-motion';
 import { parseMusicUrl } from '@luminova/engines';
 import type { InteractionAction, MusicQueueItem, MusicState } from '@luminova/types';
 
@@ -432,6 +433,12 @@ export function MusicPanel({
   const [selectedTrack, setSelectedTrack] = useState<{ id: string; title: string } | null>(null);
   const [savingPlaylist, setSavingPlaylist] = useState(false);
   const [playlistName, setPlaylistName] = useState('');
+  const [karaokeOpen, setKaraokeOpen] = useState(false);
+  const [karaokeLineIdx, setKaraokeLineIdx] = useState<number | null>(null);
+  const [karaokeLevel, setKaraokeLevel] = useState(0);
+  const karaokeStreamRef = useRef<MediaStream | null>(null);
+  const karaokeCtxRef = useRef<AudioContext | null>(null);
+  const karaokeTimerRef = useRef<number | null>(null);
   const [resolving, setResolving] = useState(false);
   const [lyrics, setLyrics] = useState('');
   const lyricsEditingRef = useRef(false);
@@ -492,6 +499,67 @@ export function MusicPanel({
   useEffect(() => () => {
     if (lyricsTimerRef.current) window.clearTimeout(lyricsTimerRef.current);
   }, []);
+
+  /** 🎤 Karaoke: teleprompter lines from the shared lyrics pad + mic meter. */
+  const stopKaraokeMic = useCallback(() => {
+    if (karaokeTimerRef.current) {
+      window.clearInterval(karaokeTimerRef.current);
+      karaokeTimerRef.current = null;
+    }
+    karaokeStreamRef.current?.getTracks().forEach((track) => track.stop());
+    karaokeStreamRef.current = null;
+    void karaokeCtxRef.current?.close().catch(() => undefined);
+    karaokeCtxRef.current = null;
+    setKaraokeLevel(0);
+  }, []);
+
+  const toggleKaraoke = useCallback(async () => {
+    if (karaokeOpen) {
+      setKaraokeOpen(false);
+      setKaraokeLineIdx(null);
+      stopKaraokeMic();
+      return;
+    }
+    setKaraokeOpen(true);
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error('no mic');
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true },
+      });
+      karaokeStreamRef.current = stream;
+      const ctx = new AudioContext();
+      karaokeCtxRef.current = ctx;
+      const source = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      source.connect(analyser);
+      void ctx.resume().catch(() => undefined);
+      const data = new Uint8Array(analyser.frequencyBinCount);
+      karaokeTimerRef.current = window.setInterval(() => {
+        analyser.getByteFrequencyData(data);
+        let sum = 0;
+        for (const value of data) sum += value;
+        setKaraokeLevel(Math.min(1, sum / Math.max(1, data.length) / 140));
+      }, 120);
+    } catch {
+      setError('Karaoke still works without a mic — allow the microphone for the sing-along meter, or just follow the lyrics.');
+    }
+  }, [karaokeOpen, stopKaraokeMic]);
+
+  useEffect(() => () => stopKaraokeMic(), [stopKaraokeMic]);
+
+  const karaokeLines = useMemo(
+    () => lyrics.split('\n').map((line) => line.trim()).filter(Boolean),
+    [lyrics],
+  );
+  const karaokeAutoIdx =
+    duration > 0 && karaokeLines.length
+      ? Math.min(karaokeLines.length - 1, Math.max(0, Math.floor((localTime / duration) * karaokeLines.length)))
+      : 0;
+  const karaokeIdx = Math.min(
+    Math.max(0, karaokeLineIdx ?? karaokeAutoIdx),
+    Math.max(0, karaokeLines.length - 1),
+  );
 
   const loadShelf = useCallback(async (query: string, limit = 24) => {
     setShelfLoading(true);
@@ -1409,6 +1477,83 @@ export function MusicPanel({
       </div>
 
       {lyricsPad}
+
+      <div className="flex justify-end">
+        <button
+          type="button"
+          onClick={() => void toggleKaraoke()}
+          aria-pressed={karaokeOpen}
+          className={`rounded-full px-4 py-2 text-xs font-bold transition active:scale-95 ${
+            karaokeOpen
+              ? 'bg-gradient-to-r from-fuchsia-500 to-rose-500 text-white shadow-[0_10px_28px_-10px_rgba(255,92,240,0.8)]'
+              : 'border border-fuchsia-300/40 bg-fuchsia-400/10 text-fuchsia-100 hover:bg-fuchsia-400/20'
+          }`}
+          title="Karaoke teleprompter from your shared lyrics + live mic meter"
+        >
+          🎤 {karaokeOpen ? 'Stop karaoke' : 'Karaoke mode'}
+        </button>
+      </div>
+
+      {karaokeOpen && (
+        <section
+          aria-label="Karaoke teleprompter"
+          className="rounded-3xl border border-fuchsia-300/30 bg-gradient-to-br from-fuchsia-500/10 via-black/30 to-emerald-400/10 p-4 text-center"
+        >
+          <p className="text-[10px] font-bold uppercase tracking-[0.25em] text-fuchsia-100/70">🎤 Karaoke · sing together</p>
+          {karaokeLines.length > 0 ? (
+            <>
+              <p className="mt-1 truncate text-sm text-white/35">{karaokeLines[karaokeIdx - 1] ?? '♪ ♪ ♪'}</p>
+              <motion.p
+                key={karaokeIdx}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="mt-1 min-h-[3.2rem] font-heading text-2xl font-bold leading-snug text-white sm:text-3xl"
+              >
+                {karaokeLines[karaokeIdx]}
+              </motion.p>
+              <p className="truncate text-sm text-white/35">{karaokeLines[karaokeIdx + 1] ?? '♪ ♪ ♪'}</p>
+            </>
+          ) : (
+            <p className="mx-auto mt-2 max-w-md text-sm text-white/60">
+              Add lyrics in the ✍️ pad above — each line becomes a karaoke cue that follows the song for both of you.
+            </p>
+          )}
+          <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              className="btn-ghost px-3 py-1.5 text-xs"
+              disabled={karaokeIdx <= 0}
+              onClick={() => setKaraokeLineIdx(Math.max(0, karaokeIdx - 1))}
+            >
+              ⏮ Line
+            </button>
+            <span className="text-[11px] text-white/50">
+              {karaokeLines.length ? `${karaokeIdx + 1}/${karaokeLines.length}` : 'no lines yet'}
+              {karaokeLineIdx === null ? ' · follows song' : ' · manual'}
+            </span>
+            <button
+              type="button"
+              className="btn-ghost px-3 py-1.5 text-xs"
+              disabled={karaokeIdx >= karaokeLines.length - 1}
+              onClick={() => setKaraokeLineIdx(Math.min(karaokeLines.length - 1, karaokeIdx + 1))}
+            >
+              Line ⏭
+            </button>
+            {karaokeLineIdx !== null && (
+              <button type="button" className="btn-ghost px-3 py-1.5 text-xs" onClick={() => setKaraokeLineIdx(null)}>
+                Follow song 🎵
+              </button>
+            )}
+          </div>
+          <div className="mx-auto mt-3 h-2.5 w-full max-w-sm overflow-hidden rounded-full bg-white/10" aria-label="Your voice level">
+            <div
+              className="h-full bg-gradient-to-r from-emerald-300 via-amber-300 to-rose-400 transition-[width] duration-150"
+              style={{ width: `${Math.round(karaokeLevel * 100)}%` }}
+            />
+          </div>
+          <p className="mt-1 text-[10px] text-white/40">Your voice meter — sing loud, earn imaginary points, blame the latency 😄</p>
+        </section>
+      )}
 
       <section className="rounded-3xl border border-white/15 bg-white/[0.04] p-4" aria-label="Love song catalogue">
         <div className="flex flex-wrap items-end justify-between gap-2">

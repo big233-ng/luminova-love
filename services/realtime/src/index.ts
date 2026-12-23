@@ -606,6 +606,45 @@ function rememberMusic(roomId: string, state: MusicState): void {
 // auto-advance). Serializing them per room keeps a load and a stale sync from
 // landing out of order during the async database write.
 const musicLocks = new Map<string, Promise<void>>();
+
+// Sneak mode: a partner who taps the "sneak in" push link joins the room
+// invisibly for 20 seconds — presence/activity broadcasts about them are
+// suppressed server-side — then reveals themselves with a presence true.
+// In-memory only (a restart simply ends every sneak silently).
+const SNEAK_SECONDS = 20;
+const stealth = new Map<string, { roomId: string; until: number; timer: NodeJS.Timeout }>();
+const aloneNotifyAt = new Map<string, number>();
+
+function stealthActive(userId: string): boolean {
+  const entry = stealth.get(userId);
+  if (!entry) return false;
+  if (entry.until <= Date.now()) {
+    clearTimeout(entry.timer);
+    stealth.delete(userId);
+    return false;
+  }
+  return true;
+}
+
+function clearStealth(userId: string, announce: boolean): void {
+  const entry = stealth.get(userId);
+  if (!entry) return;
+  clearTimeout(entry.timer);
+  stealth.delete(userId);
+  if (announce) {
+    // A sneaker who already left must not pop back "online" from the timer.
+    if (!liveUserIdsIn(entry.roomId).has(userId)) return;
+    void db.setPresence(userId, { online: true, lastSeen: Date.now() }).catch(() => undefined);
+    io.to(entry.roomId).emit(Events.PRESENCE_UPDATE, { userId, online: true });
+  }
+}
+
+function armStealth(userId: string, roomId: string): void {
+  clearStealth(userId, false);
+  const timer = setTimeout(() => clearStealth(userId, true), SNEAK_SECONDS * 1000);
+  timer.unref?.();
+  stealth.set(userId, { roomId, until: Date.now() + SNEAK_SECONDS * 1000, timer });
+}
 function withMusicLock<T>(roomId: string, task: () => Promise<T>): Promise<T> {
   const previous = musicLocks.get(roomId) ?? Promise.resolve();
   const run = previous.then(task, task);
@@ -818,7 +857,7 @@ io.on('connection', (socket) => {
 
   socket.on(
     Events.ROOM_JOIN,
-    async (payload: { code?: string; token?: string }, ack) => {
+    async (payload: { code?: string; token?: string; sneak?: boolean | string }, ack) => {
       try {
         const user = await requireUser(socket, ack);
         if (!user) return;
@@ -855,15 +894,35 @@ io.on('connection', (socket) => {
         socket.join(room.id);
         rememberRoom(socket, room);
         markSeen(user.id);
+        const sneak = payload?.sneak === true || payload?.sneak === '1';
+        if (sneak) armStealth(user.id, room.id);
         // Presence write and the one-shot snapshot run in parallel (one RTT
         // each on the pool) so joining never waits on a long query chain.
         const [, snapshot] = await Promise.all([
-          db.setPresence(user.id, { online: true, lastSeen: Date.now() }).catch(() => undefined),
+          db.setPresence(user.id, { online: !sneak, lastSeen: Date.now() }).catch(() => undefined),
           roomSnapshot(room),
         ]);
         ack?.({ ok: true, ...snapshot });
-        socket.to(room.id).emit(Events.ROOM_MEMBER_JOINED, { user });
-        io.to(room.id).emit(Events.PRESENCE_UPDATE, { userId: user.id, online: true });
+        if (!sneak) {
+          socket.to(room.id).emit(Events.ROOM_MEMBER_JOINED, { user });
+          io.to(room.id).emit(Events.PRESENCE_UPDATE, { userId: user.id, online: true });
+          // Partner alone in the room? Alert them (max once per 5 minutes per
+          // room) with a link that even offers a 20-second sneak peek 🥷.
+          const other = snapshot.members.find((member) => member.id !== user.id);
+          const otherOnline = Boolean(other && (other as { online?: unknown }).online === true);
+          const lastNotified = aloneNotifyAt.get(room.id) ?? 0;
+          if (other && !otherOnline && Date.now() - lastNotified > 5 * 60_000) {
+            aloneNotifyAt.set(room.id, Date.now());
+            void notifyRoom(room, user.id, {
+              title: `💘 ${user.name} is in your room waiting for you`,
+              body: 'Join them now — or sneak in quietly for 20 seconds to peek 🥷',
+              url: `/room/${room.code}?token=${room.inviteToken}&sneak=1`,
+              tag: 'alone',
+            });
+          }
+        } else {
+          io.to(room.id).emit(Events.PRESENCE_UPDATE, { userId: user.id, online: false });
+        }
       } catch (error) {
         ack?.({ ok: false, error: 'Failed to join room.' });
         console.error('[room:join] Error:', error);
@@ -1604,6 +1663,17 @@ io.on('connection', (socket) => {
       // a struggling database, and never pile up overlapping writes.
       const typing = validateBoolean(payload?.typing);
       markSeen(user.id);
+      if (stealthActive(user.id)) {
+        // Sneaking: stay invisible — no presence broadcast, DB stays offline.
+        if (presenceWriteInFlight) return;
+        presenceWriteInFlight = true;
+        void db.setPresence(user.id, { online: false, typing: false, lastSeen: Date.now() })
+          .catch(() => undefined)
+          .finally(() => {
+            presenceWriteInFlight = false;
+          });
+        return;
+      }
       // Broadcast from memory first - the database write can take its time.
       io.to(room.id).emit(Events.PRESENCE_UPDATE, { userId: user.id, online: true, typing });
       if (presenceWriteInFlight) return;
@@ -1619,6 +1689,36 @@ io.on('connection', (socket) => {
         });
     } catch (error) {
       console.error('[presence:heartbeat] Error:', error);
+    }
+  });
+
+  // Sneak peek: join invisibly for 20s, then reveal (presence flips online).
+  socket.on(Events.SNEAK_START, async (payload: { roomId?: string }, ack) => {
+    try {
+      const user = await requireUser(socket, ack);
+      if (!user) return;
+      const roomId = validateString(payload?.roomId, 64, '');
+      const room = await resolveRoom(socket, roomId, ack);
+      if (!room) return;
+      armStealth(user.id, room.id);
+      await db.setPresence(user.id, { online: false, typing: false, lastSeen: Date.now() }).catch(() => undefined);
+      io.to(room.id).emit(Events.PRESENCE_UPDATE, { userId: user.id, online: false });
+      ack?.({ ok: true, seconds: SNEAK_SECONDS });
+    } catch (error) {
+      ack?.({ ok: false, error: 'Could not start sneak mode.' });
+      console.error('[sneak:start] Error:', error);
+    }
+  });
+
+  socket.on(Events.SNEAK_END, async (_payload: { roomId?: string }, ack) => {
+    try {
+      const user = await requireUser(socket, ack);
+      if (!user) return;
+      clearStealth(user.id, true);
+      ack?.({ ok: true });
+    } catch (error) {
+      ack?.({ ok: false, error: 'Could not end sneak mode.' });
+      console.error('[sneak:end] Error:', error);
     }
   });
 
@@ -1762,6 +1862,11 @@ io.on('connection', (socket) => {
         const roomId = validateString(payload?.roomId, 64, '');
         const room = await resolveRoom(socket, roomId, ack);
         if (!room) return;
+        if (stealthActive(user.id)) {
+          // Sneaking partners look without changing the room's activity.
+          ack?.({ ok: true, activity: validateActivity(payload?.activity) });
+          return;
+        }
         const activity = validateActivity(payload?.activity);
         await db.setActivity(room.id, activity);
         ack?.({ ok: true, activity });

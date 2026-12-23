@@ -184,6 +184,8 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const token = searchParams.get('token') ?? '';
+  const sneakRequested = searchParams.get('sneak') === '1';
+  const [stealthSeconds, setStealthSeconds] = useState<number | null>(null);
 
   const [session, setSession] = useState<SessionUser | null>(null);
   const [state, setState] = useState<RoomState>(emptyRoom);
@@ -435,6 +437,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
         let joined = await request<SocketResponse & RoomState>(Events.ROOM_JOIN, {
           code: roomCode,
           token,
+          ...(sneakRequested ? { sneak: true } : {}),
         });
         if (!joined.ok) {
           // The URL token may be stale or was stripped from the link. This
@@ -445,6 +448,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
             joined = await request<SocketResponse & RoomState>(Events.ROOM_JOIN, {
               code: roomCode,
               token: saved.token,
+              ...(sneakRequested ? { sneak: true } : {}),
             });
           }
         }
@@ -945,6 +949,38 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
     window.setTimeout(() => setLoveBursts((prev) => prev.filter((burst) => burst.id !== id)), 2400);
   }, [emitAction]);
 
+  // 🥷 Sneak peek: invisible for 20s after a sneak-link join, then reveal
+  // yourself with a heart. The server suppresses our presence meanwhile.
+  const stealthRevealedRef = useRef(false);
+  const revealStealth = useCallback(() => {
+    if (stealthRevealedRef.current) return;
+    stealthRevealedRef.current = true;
+    setStealthSeconds(null);
+    if (roomIdRef.current) {
+      getSocket().emit(Events.SNEAK_END, { roomId: roomIdRef.current });
+    }
+    emitAction('HEART_EMOJI');
+  }, [emitAction]);
+
+  const sneakStartedRef = useRef(false);
+  useEffect(() => {
+    if (!sneakRequested || !state.room || sneakStartedRef.current) return;
+    sneakStartedRef.current = true;
+    setStealthSeconds(20);
+  }, [sneakRequested, state.room]);
+
+  useEffect(() => {
+    if (stealthSeconds === null) return;
+    if (stealthSeconds <= 0) {
+      revealStealth();
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setStealthSeconds((seconds) => (seconds === null ? null : seconds - 1));
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [revealStealth, stealthSeconds]);
+
   // The movie player can hand a title to the chat ("Send this title").
   useEffect(() => {
     const onShare = (event: Event) => {
@@ -1080,6 +1116,37 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
     const next = ids[Math.floor(Math.random() * ids.length)];
     if (next) gotoActivity(next);
   }, [gotoActivity]);
+
+  // Chat song/video shares: either partner taps and you both play in sync.
+  const listenTogether = useCallback(
+    (url: string, kind: MusicState['kind'], title: string, artist: string) => {
+      const youtubeId = /[?&]v=([\w-]{6,})/.exec(url)?.[1];
+      loadMusic(url, kind, {
+        queue: [
+          {
+            id: youtubeId ?? url,
+            title,
+            artist,
+            preview: url,
+            kind,
+            ...(youtubeId ? { youtubeId } : {}),
+          },
+        ],
+        queueIndex: 0,
+        autoplay: true,
+      });
+      gotoActivity('music');
+    },
+    [gotoActivity, loadMusic],
+  );
+
+  const watchTogether = useCallback(
+    (url: string, title: string) => {
+      loadMedia(url, 'movie', 'other', title);
+      gotoActivity('movie');
+    },
+    [gotoActivity, loadMedia],
+  );
 
   // Ask YouTube for the full version of a track when a source only offers a
   // preview or an embed. Returns null when nothing matches.
@@ -1274,6 +1341,8 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
       }}
       onDelete={deleteMessage}
       onEdit={editChatMessage}
+      onListenTogether={listenTogether}
+      onWatchTogether={watchTogether}
       partnerSeenId={partnerSeenId}
       mediaKey={mediaKey}
       uploadAuth={uploadAuth}
@@ -1721,6 +1790,26 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
                 Later
               </button>
             </span>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {stealthSeconds !== null && (
+          <motion.div
+            initial={{ opacity: 0, y: -12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            className="mb-3 flex w-full flex-wrap items-center justify-between gap-2 rounded-2xl border border-dashed border-violet-300/50 bg-[#1a1033]/90 px-4 py-3 shadow-lg backdrop-blur"
+            role="status"
+          >
+            <p className="text-sm text-violet-100">
+              🥷 <strong>Sneaking…</strong> invisible to {partner?.name ?? 'your partner'} for{' '}
+              <strong>{stealthSeconds}s</strong> — peek at their stage and tabs, look don&apos;t touch 💘
+            </p>
+            <button type="button" className="btn-primary px-3.5 py-1.5 text-xs" onClick={revealStealth}>
+              Reveal now 💘
+            </button>
           </motion.div>
         )}
       </AnimatePresence>

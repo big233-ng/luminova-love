@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { openPermissionsPanel } from './PermissionsPanel';
 
 // ---------------------------------------------------------------------------
 // Small WAV encoder (16-bit PCM) for the offline mix export.
@@ -276,8 +277,12 @@ export function StudioPanel({
       recordTimerRef.current = window.setInterval(() => {
         setRecordSeconds(Math.floor((Date.now() - startedAt) / 1000));
       }, 250);
-    } catch {
+    } catch (cause) {
+      const name = cause instanceof DOMException ? cause.name : '';
       setError('Microphone access was blocked. Allow the mic when your phone/browser asks (or via 🔐 Permissions), then try again.');
+      if (name === 'NotAllowedError' || name === 'SecurityError') {
+        openPermissionsPanel('Allow microphone access to record your vocal in the studio.');
+      }
     }
   }, [drawMeter, ensureCtx]);
 

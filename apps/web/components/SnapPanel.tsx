@@ -19,6 +19,7 @@ import {
   type SnapFilterCategory,
 } from '@/lib/snap-filters';
 import { SnapFilterOverlay } from './SnapFilterOverlay';
+import { openPermissionsPanel } from './PermissionsPanel';
 import { SecureMedia } from './SecureMedia';
 
 type SnapSignal =
@@ -132,6 +133,7 @@ export function SnapPanel({
   const [offerReady, setOfferReady] = useState(false);
   // Filter tray search + custom filter creator
   const [filterQuery, setFilterQuery] = useState('');
+  const [trayWindow, setTrayWindow] = useState(60);
   const [customVersion, setCustomVersion] = useState(0);
   const [showCreator, setShowCreator] = useState(false);
   const [creatorName, setCreatorName] = useState('');
@@ -189,8 +191,12 @@ export function SnapPanel({
     // customVersion re-runs this after the creator saves a new filter.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [category, filterQuery, customVersion]);
-  // The catalogue has 1,000+ looks: render a window, search finds the rest.
-  const visibleTrayFilters = useMemo(() => filters.slice(0, 60), [filters]);
+  // The catalogue has 1,100+ looks: render a window, search/load-more the rest.
+  const visibleTrayFilters = useMemo(() => filters.slice(0, trayWindow), [filters, trayWindow]);
+
+  useEffect(() => {
+    setTrayWindow(60);
+  }, [category, customVersion, filterQuery]);
   const activeFilter = getSnapFilter(filterId);
   // Status stories: snaps flagged &status=1, visible for 24 hours.
   const statusStories = useMemo(() => {
@@ -271,14 +277,33 @@ export function SnapPanel({
     }
     setCameraBusy(true);
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: {
+      // Constraint ladder: ideal HD first, then facing-only, then any camera.
+      // Many Androids reject the HD ideal with OverconstrainedError and then
+      // show an empty interface — a simpler request still opens the real feed.
+      const audioConstraint = withAudio
+        ? { echoCancellation: true, noiseSuppression: true }
+        : false;
+      const attempt = (video: MediaTrackConstraints | boolean) =>
+        navigator.mediaDevices.getUserMedia({ video, audio: audioConstraint });
+      let stream: MediaStream;
+      try {
+        stream = await attempt({
           facingMode: nextFacing,
           width: { ideal: 1280 },
           height: { ideal: 720 },
-        },
-        audio: withAudio ? { echoCancellation: true, noiseSuppression: true } : false,
-      });
+        });
+      } catch (firstError) {
+        const firstName = firstError instanceof DOMException ? firstError.name : '';
+        if (firstName === 'OverconstrainedError' || firstName === 'NotFoundError' || firstName === 'DevicesNotFoundError') {
+          try {
+            stream = await attempt({ facingMode: nextFacing });
+          } catch {
+            stream = await attempt(true);
+          }
+        } else {
+          throw firstError;
+        }
+      }
       // Stop the previous camera tracks only once the new ones are live.
       const previous = streamRef.current;
       streamRef.current = stream;
@@ -294,7 +319,11 @@ export function SnapPanel({
       }
       return stream;
     } catch (err) {
+      const name = err instanceof DOMException ? err.name : '';
       setError(mediaError(err));
+      if (name === 'NotAllowedError' || name === 'SecurityError') {
+        openPermissionsPanel('Allow camera access to see your real camera feed in snaps. ' + mediaError(err));
+      }
       return null;
     } finally {
       setCameraBusy(false);
@@ -1380,6 +1409,15 @@ export function SnapPanel({
                 <p className="px-2 py-3 text-xs text-white/45">No filters match “{filterQuery}” — try “glow”, “kitty” or “rose”.</p>
               )}
             </div>
+            {filters.length > trayWindow && (
+              <button
+                type="button"
+                className="btn-ghost mt-1 w-full px-3 py-2 text-xs"
+                onClick={() => setTrayWindow((windowSize) => windowSize + 120)}
+              >
+                Load more looks · showing {visibleTrayFilters.length} of {filters.length.toLocaleString()}
+              </button>
+            )}
             {cohost === 'live' && (
               <p className="mt-1 text-[11px] text-white/45">
                 Tap a filter to dress yourself up, or switch <strong>Filter for</strong> to {partnerName ?? 'your partner'} to pick

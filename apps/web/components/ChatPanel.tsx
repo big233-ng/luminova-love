@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import type { ChatMessage, EmoteType, InteractionAction } from '@luminova/types';
+import type { ChatMessage, EmoteType, InteractionAction, MusicState } from '@luminova/types';
 import { InteractionTracker } from '@luminova/engines';
 import { fonts } from '@luminova/tokens';
 import { classifyMood, moodToAction, moodToEmote } from '@/lib/chat-mood';
@@ -32,6 +32,10 @@ interface ChatPanelProps {
   myId: string;
   typing: boolean;
   onSend: (text: string, kind: SendableKind, replyToId?: string | null) => void;
+  /** Play a shared song in the synced music room (both partners hear it). */
+  onListenTogether?: (url: string, kind: MusicState['kind'], title: string, artist: string) => void;
+  /** Watch a shared video in the synced movie player. */
+  onWatchTogether?: (url: string, title: string) => void;
   onTyping: (typing: boolean) => void;
   onAction: (action: InteractionAction) => void;
   onEmote?: (emote: EmoteType) => void;
@@ -146,6 +150,48 @@ function snapFilterBadge(url: string): string | null {
   }
 }
 
+/**
+ * Shared-song messages: a text message carrying this marker renders as a
+ * song card with Listen/Watch together buttons, so either partner can start
+ * the exact same playback synced in the music/movie rooms. The URL points at
+ * the full song on its own service (YouTube etc.) — no audio files are copied.
+ */
+const SONG_MARKER = '🎵SONGJSON:';
+
+export interface SongShare {
+  url: string;
+  kind: 'youtube' | 'audio';
+  title: string;
+  artist: string;
+}
+
+function parseSongShare(text: string): SongShare | null {
+  if (!text.startsWith(SONG_MARKER)) return null;
+  try {
+    const parsed = JSON.parse(text.slice(SONG_MARKER.length)) as Partial<SongShare>;
+    if (typeof parsed.url !== 'string' || !parsed.url) return null;
+    return {
+      url: parsed.url,
+      kind: parsed.kind === 'audio' ? 'audio' : 'youtube',
+      title: typeof parsed.title === 'string' && parsed.title ? parsed.title : 'Shared song',
+      artist: typeof parsed.artist === 'string' && parsed.artist ? parsed.artist : 'Unknown artist',
+    };
+  } catch {
+    return null;
+  }
+}
+
+type SongSearchTrack = {
+  id: number;
+  title: string;
+  artist: { name: string };
+  album: { title: string; cover_medium?: string };
+  preview: string;
+  duration: number;
+  kind?: string;
+  youtubeId?: string;
+};
+
 export function ChatPanel({
   messages,
   myId,
@@ -157,6 +203,8 @@ export function ChatPanel({
   onReact,
   onDelete,
   onEdit,
+  onListenTogether,
+  onWatchTogether,
   partnerSeenId,
   partner,
   onClose,
@@ -179,6 +227,11 @@ export function ChatPanel({
   const [search, setSearch] = useState('');
   const [pinnedId, setPinnedId] = useState<string | null>(null);
   const [lightbox, setLightbox] = useState<{ src: string; kind: 'image' | 'gif' } | null>(null);
+  const [songOpen, setSongOpen] = useState(false);
+  const [songQuery, setSongQuery] = useState('');
+  const [songResults, setSongResults] = useState<SongSearchTrack[]>([]);
+  const [songLoading, setSongLoading] = useState(false);
+  const [songError, setSongError] = useState('');
   const [editing, setEditing] = useState<ChatMessage | null>(null);
   const [recording, setRecording] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
@@ -402,6 +455,54 @@ export function ChatPanel({
     else stopTyping();
   }
 
+  const searchSongs = useCallback(async (term: string) => {
+    const query = term.trim();
+    if (!query) return;
+    setSongLoading(true);
+    setSongError('');
+    try {
+      const fetchTracks = async (source: 'youtube' | 'preview') => {
+        const response = await fetch(`/api/music?q=${encodeURIComponent(query)}&source=${source}&limit=12`);
+        return (await response.json().catch(() => null)) as { ok?: boolean; tracks?: SongSearchTrack[]; error?: string } | null;
+      };
+      let data = await fetchTracks('youtube');
+      if (!data?.ok || !data.tracks?.length) {
+        const fallback = await fetchTracks('preview');
+        if (fallback?.ok && fallback.tracks?.length) {
+          data = fallback;
+          setSongError('Full songs unavailable just now — showing previews you can listen together.');
+        }
+      }
+      if (!data?.ok || !data.tracks?.length) {
+        setSongResults([]);
+        setSongError(data?.error ?? 'No songs matched. Try a song title or artist name.');
+        return;
+      }
+      setSongResults(data.tracks);
+    } catch {
+      setSongResults([]);
+      setSongError('Song search is unavailable right now. Check your connection and try again.');
+    } finally {
+      setSongLoading(false);
+    }
+  }, []);
+
+  const sendSongShare = useCallback(
+    (track: SongSearchTrack) => {
+      const share: SongShare = {
+        url: track.preview,
+        kind: track.kind === 'youtube' || track.youtubeId ? 'youtube' : 'audio',
+        title: track.title,
+        artist: track.artist.name,
+      };
+      sendPayload(`${SONG_MARKER}${JSON.stringify(share)}`, 'text');
+      setSongOpen(false);
+      setSongQuery('');
+      setSongResults([]);
+    },
+    [sendPayload],
+  );
+
   async function uploadPhoto(file: File) {
     if (!uploadAuth) {
       setChatError('Still connecting to your room — try sending that photo again in a second.');
@@ -412,17 +513,18 @@ export function ChatPanel({
     setChatError('');
     try {
       const isVideo = file.type.startsWith('video/');
+      const isAudio = file.type.startsWith('audio/');
       const { url } = await uploadMedia({
         auth: uploadAuth,
-        kind: isVideo ? 'video' : 'image',
+        kind: isVideo ? 'video' : isAudio ? 'audio' : 'image',
         blob: file,
-        filename: file.name || (isVideo ? 'clip.mp4' : 'photo.jpg'),
+        filename: file.name || (isVideo ? 'clip.mp4' : isAudio ? 'song.mp3' : 'photo.jpg'),
         encryptKey: mediaKey,
       });
-      onSend(url, isVideo ? 'video' : 'image', null);
+      onSend(url, isVideo ? 'video' : isAudio ? 'audio' : 'image', null);
       onAction('TAP');
     } catch (error) {
-      setChatError(error instanceof Error ? error.message : 'Could not upload that photo or video.');
+      setChatError(error instanceof Error ? error.message : 'Could not upload that file.');
     } finally {
       setUploading(false);
       if (fileRef.current) fileRef.current.value = '';
@@ -731,6 +833,7 @@ export function ChatPanel({
                 : null;
             const showImage = !deleted && (message.kind === 'gif' || message.kind === 'image');
             const showVideo = !deleted && message.kind === 'video';
+            const songShare = !deleted && message.kind === 'text' ? parseSongShare(message.text) : null;
             const snapBadge = message.kind === 'image' || message.kind === 'video' ? snapFilterBadge(message.text) : null;
             const seenSource = partnerSeenId ? byId.get(partnerSeenId) : null;
             const seenByPartner = Boolean(seenSource && message.createdAt <= seenSource.createdAt);
@@ -888,6 +991,39 @@ export function ChatPanel({
                         </div>
                       ) : message.kind === 'system' ? (
                         <span className="text-xs uppercase tracking-wide text-white/55">{message.text}</span>
+                      ) : songShare ? (
+                        <span className="block w-64 max-w-full space-y-2" onClick={(event) => event.stopPropagation()}>
+                          <span className="flex items-center gap-2.5">
+                            <span className="grid h-10 w-10 flex-none place-items-center rounded-full bg-gradient-to-br from-[#34D399] to-[#FF5CF0] text-lg shadow-lg" aria-hidden="true">
+                              🎵
+                            </span>
+                            <span className="min-w-0">
+                              <span className="block truncate text-sm font-semibold text-white">{songShare.title}</span>
+                              <span className="block truncate text-[11px] text-white/55">{songShare.artist}</span>
+                            </span>
+                          </span>
+                          <span className="flex gap-1.5">
+                            <button
+                              type="button"
+                              className="btn-primary flex-1 px-3 py-1.5 text-[11px]"
+                              onClick={() => onListenTogether?.(songShare.url, songShare.kind, songShare.title, songShare.artist)}
+                              title="Play this song for both of you in the music room"
+                            >
+                              ▶ Listen together
+                            </button>
+                            {songShare.kind === 'youtube' && (
+                              <button
+                                type="button"
+                                className="btn-ghost px-3 py-1.5 text-[11px]"
+                                onClick={() => onWatchTogether?.(songShare.url, songShare.title)}
+                                title="Watch this video together in sync"
+                              >
+                                🎬 Watch
+                              </button>
+                            )}
+                          </span>
+                          <span className="block text-[10px] text-white/40">Tap Listen — it plays for both of you at the same time 💞</span>
+                        </span>
                       ) : (
                         <span className="whitespace-pre-wrap break-words">
                           {linkify(message.text).map((part, index) =>
@@ -1227,12 +1363,89 @@ export function ChatPanel({
 
         {chatError && <p className="mb-2 text-xs text-[#FF8FAB]">{chatError}</p>}
 
+        <AnimatePresence>
+          {songOpen && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              className="mb-2 overflow-hidden rounded-2xl border border-emerald-300/25 bg-emerald-400/[0.06] p-2.5"
+            >
+              <form
+                className="flex gap-1.5"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void searchSongs(songQuery);
+                }}
+              >
+                <input
+                  className="input h-9 min-w-0 flex-1 px-2.5 py-1 text-xs"
+                  value={songQuery}
+                  onChange={(event) => setSongQuery(event.target.value)}
+                  placeholder="Search any song or artist…"
+                  aria-label="Search songs to share"
+                  autoFocus
+                />
+                <button type="submit" className="btn-primary flex-none px-3 py-1.5 text-xs" disabled={songLoading}>
+                  {songLoading ? '…' : 'Search'}
+                </button>
+                <button
+                  type="button"
+                  className="btn-ghost flex-none px-2.5 py-1.5 text-xs"
+                  onClick={() => setSongOpen(false)}
+                  aria-label="Close song search"
+                >
+                  ✕
+                </button>
+              </form>
+              {songError && (
+                <p className="mt-1.5 text-[11px] text-amber-100/85" role="status">
+                  {songError}
+                </p>
+              )}
+              {songResults.length > 0 && (
+                <ul className="scroll-thin mt-2 max-h-56 space-y-1 overflow-y-auto" aria-label="Song results">
+                  {songResults.map((track) => (
+                    <li key={track.id} className="flex items-center gap-2 rounded-xl bg-black/25 px-2 py-1.5">
+                      {track.album.cover_medium ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={track.album.cover_medium} alt="" className="h-9 w-9 flex-none rounded-md object-cover" loading="lazy" />
+                      ) : (
+                        <span className="grid h-9 w-9 flex-none place-items-center rounded-md bg-white/5" aria-hidden="true">🎵</span>
+                      )}
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-xs font-semibold text-white/90">{track.title}</span>
+                        <span className="block truncate text-[10px] text-white/50">
+                          {track.artist.name}
+                          {track.duration > 0 ? ` · ${Math.floor(track.duration / 60)}:${String(track.duration % 60).padStart(2, '0')}` : ''}
+                          {' · '}
+                          {track.kind === 'youtube' || track.youtubeId ? 'full song' : 'preview'}
+                        </span>
+                      </span>
+                      <button type="button" className="btn-primary flex-none px-2.5 py-1 text-[11px]" onClick={() => sendSongShare(track)}>
+                        Send 🎵
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {!songLoading && songResults.length === 0 && !songError && (
+                <p className="mt-1.5 text-[11px] leading-snug text-white/45">
+                  Search a song — send it here, then either of you taps <strong>▶ Listen together</strong> and it plays for both of you in sync.
+                  (Songs stream from their own service — no files are copied.)
+                </p>
+              )}
+            </motion.div>
+          )}
+        </AnimatePresence>
+
         <div className="flex items-end gap-2">
           <input
             ref={fileRef}
             type="file"
-            accept="image/*,video/*"
+            accept="image/*,video/*,audio/*"
             hidden
+            aria-label="Send a photo, video or audio file"
             onChange={(event) => {
               const file = event.target.files?.[0];
               if (file) void uploadPhoto(file);
@@ -1271,10 +1484,24 @@ export function ChatPanel({
                 onClick={() => fileRef.current?.click()}
                 disabled={uploading}
                 className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/10 bg-white/[0.06] text-base transition hover:bg-white/15 disabled:opacity-40"
-                aria-label="Send a photo"
-                title="Send a photo"
+                aria-label="Send a photo, video or audio file"
+                title="Send a photo, video or song file (MP3)"
               >
                 {uploading ? '⏳' : '📷'}
+              </button>
+              <button
+                type="button"
+                onClick={() => { setSongOpen((value) => !value); setPicker(null); }}
+                aria-pressed={songOpen}
+                className={`grid h-10 w-10 shrink-0 place-items-center rounded-full border text-base transition ${
+                  songOpen
+                    ? 'border-emerald-300/50 bg-emerald-400/20'
+                    : 'border-white/10 bg-white/[0.06] hover:bg-white/15'
+                }`}
+                aria-label="Share a song"
+                title="Share a song — listen together in sync"
+              >
+                🎵
               </button>
               <button
                 type="button"

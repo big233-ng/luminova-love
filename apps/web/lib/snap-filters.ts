@@ -114,6 +114,7 @@ export const SNAP_FILTERS: SnapFilter[] = [
     caption: 'i miss you…',
     captionColor: '#FFD1DC',
     vignette: true,
+    beauty: 0.5,
   },
   {
     id: 'love-you',
@@ -127,6 +128,7 @@ export const SNAP_FILTERS: SnapFilter[] = [
     caption: 'i love you ♡',
     captionColor: '#FFE1EA',
     vignette: true,
+    beauty: 0.7,
   },
   {
     id: 'heart-eyes',
@@ -211,6 +213,7 @@ export const SNAP_FILTERS: SnapFilter[] = [
     stickers: SPARKLES,
     caption: 'you make me blush',
     captionColor: '#FFD1DC',
+    beauty: 0.9,
   },
   {
     id: 'kiss',

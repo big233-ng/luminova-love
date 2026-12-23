@@ -74,9 +74,21 @@ export function BrowsePanel({
           if (!data.ok) throw new Error(data.error ?? 'Video search failed.');
           setVideos(data.videos ?? []);
         } else if (nextTab === 'music') {
-          const res = await fetch(`/api/music?q=${encodeURIComponent(term)}&source=youtube&limit=24`);
-          const data = (await res.json()) as { ok: boolean; tracks?: MusicHit[]; error?: string };
-          if (!data.ok) throw new Error(data.error ?? 'No full songs matched. Try an artist name.');
+          const fetchMusic = async (source: string) => {
+            const res = await fetch(`/api/music?q=${encodeURIComponent(term)}&source=${source}&limit=24`);
+            return (await res.json().catch(() => null)) as { ok: boolean; tracks?: MusicHit[]; error?: string } | null;
+          };
+          let data = await fetchMusic('youtube');
+          if (!data?.ok || !data.tracks?.length) {
+            // Full-song source empty? Degrade to 30s previews instead of failing.
+            const fallback = await fetchMusic('preview');
+            if (fallback?.ok && fallback.tracks?.length) {
+              setMusic(fallback.tracks);
+              setError('Full songs are unavailable for that search right now — showing previews you can play together.');
+              return;
+            }
+          }
+          if (!data?.ok) throw new Error(data?.error ?? 'No songs matched. Try an artist name.');
           setMusic(data.tracks ?? []);
         } else if (nextTab === 'movies') {
           const params = new URLSearchParams({ kind: 'movie', lane: 'latest' });
@@ -199,9 +211,19 @@ export function BrowsePanel({
       )}
 
       {error && (
-        <p className="rounded-xl border border-rose-300/30 bg-rose-400/10 px-3 py-2 text-xs text-rose-100" role="alert">
-          {error}
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-300/30 bg-rose-400/10 px-3 py-2 text-xs text-rose-100" role="alert">
+          <span className="min-w-0 flex-1">{error}</span>
+          {tab !== 'web' && (
+            <button
+              type="button"
+              className="btn-ghost flex-none px-2.5 py-1 text-[11px]"
+              disabled={loading}
+              onClick={() => void load(tab, tab === 'news' || tab === 'movies' ? '' : query)}
+            >
+              Retry ↻
+            </button>
+          )}
+        </div>
       )}
 
       {tab === 'web' ? (

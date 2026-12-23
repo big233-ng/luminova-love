@@ -47,6 +47,8 @@ export const Events = {
   // presence
   PRESENCE_HEARTBEAT: 'presence:heartbeat',
   PRESENCE_UPDATE: 'presence:update',
+  SNEAK_START: 'sneak:start',
+  SNEAK_END: 'sneak:end',
 
   // shared systems
   GAME_ACTION: 'game:action',

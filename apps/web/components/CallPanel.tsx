@@ -134,6 +134,7 @@ export function CallPanel({
   const [filterTarget, setFilterTarget] = useState<'me' | 'partner'>('me');
   const [showFilters, setShowFilters] = useState(false);
   const [filterCategory, setFilterCategory] = useState<SnapFilterCategory | 'all'>('all');
+  const [filterWindow, setFilterWindow] = useState(60);
   const [musicDockOpen, setMusicDockOpen] = useState(false);
   const [musicDockMounted, setMusicDockMounted] = useState(false);
   const [recordingCall, setRecordingCall] = useState(false);
@@ -576,11 +577,12 @@ export function CallPanel({
     }
   }, [status, expanded, showFilters, sharing, partnerSharing]);
 
-  // Custom filters first, then the catalogue; cap the tray so 1,100+ looks
-  // stay a smooth horizontal scroll instead of thousands of buttons.
-  const visibleFilters = getAllSnapFilters()
-    .filter((filter) => filterCategory === 'all' || filter.category === filterCategory)
-    .slice(0, 60);
+  // Custom filters first, then the catalogue; window the tray so 1,100+
+  // looks stay a smooth horizontal scroll instead of thousands of buttons.
+  const allCallFilters = getAllSnapFilters().filter(
+    (filter) => filterCategory === 'all' || filter.category === filterCategory,
+  );
+  const visibleFilters = allCallFilters.slice(0, filterWindow);
   const overlaysVisible = !sharing && !partnerSharing;
 
   // "Watch together" shortcuts from the movie player: start/join the call and
@@ -810,7 +812,7 @@ export function CallPanel({
                     <button
                       key={cat.id}
                       type="button"
-                      onClick={() => setFilterCategory(cat.id)}
+                      onClick={() => { setFilterCategory(cat.id); setFilterWindow(60); }}
                       aria-pressed={filterCategory === cat.id}
                       className={`rounded-full px-2 py-0.5 text-[10px] font-semibold transition ${
                         filterCategory === cat.id
@@ -850,6 +852,15 @@ export function CallPanel({
                   ? `Pick a look for ${partnerName ?? 'your partner'} — it appears on their camera too.`
                   : 'Your filter appears on your camera and on your partner’s view of you.'}
               </p>
+              {allCallFilters.length > filterWindow && (
+                <button
+                  type="button"
+                  className="btn-ghost mt-1.5 w-full px-3 py-1.5 text-[11px]"
+                  onClick={() => setFilterWindow((size) => size + 120)}
+                >
+                  Load more looks · {visibleFilters.length} of {allCallFilters.length.toLocaleString()}
+                </button>
+              )}
             </div>
           )}
 
