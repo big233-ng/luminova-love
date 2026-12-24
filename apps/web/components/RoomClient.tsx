@@ -69,6 +69,8 @@ import { DailySpark } from './DailySpark';
 import { TimelinePanel } from './TimelinePanel';
 import { RoomDashboard, RoomMenu, RoomSidebar, type RoomTabMeta } from './RoomDashboard';
 import { RoomInvite } from './RoomInvite';
+import { ChatsPanel } from './ChatsPanel';
+import { SnapsReel } from './SnapsReel';
 import { MoreTabs } from './MoreTabs';
 import { PICTIONARY_PROMPTS } from '@/lib/game-prompts';
 import { scrollToElement } from '@/lib/scroll';
@@ -174,6 +176,8 @@ const ACTIVITY_META: Record<ActivityType, { emoji: string; label: string; sub: s
   browse: { emoji: '🧭', label: 'Browse together', sub: 'Videos, songs, movies, news & the web — all playable in sync', tint: '#ffb020' },
   studio: { emoji: '🎚️', label: 'Music studio', sub: 'Record over a beat, mix it, keep your song', tint: '#38bdf8' },
   dates: { emoji: '💘', label: 'Dates & surprises', sub: 'Plan virtual & real dates, secrets and everything in between', tint: '#ff2d55' },
+  chats: { emoji: '👥', label: 'Couples', sub: 'Chats with your couple partners', tint: '#1d7aff' },
+  snaps: { emoji: '📸', label: 'Snaps', sub: 'Shared snaps reel', tint: '#ff2d55' },
 };
 
 interface SocketResponse<T = unknown> {
@@ -1603,6 +1607,10 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
                   onUpdate={(patch) => updateWave(71, patch)}
                   onAction={emitAction}
                 />
+              ) : activity === 'chats' ? (
+                <ChatsPanel onNavigate={(id) => gotoActivity(id as ActivityType)} />
+              ) : activity === 'snaps' ? (
+                <SnapsReel onMakeSnap={() => gotoActivity('snap')} />
               ) : (
                 <div className="flex min-h-[400px] flex-col items-center justify-center gap-4 text-center">
                   <div>

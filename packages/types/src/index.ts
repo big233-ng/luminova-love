@@ -13,7 +13,9 @@ export type ActivityType =
   | 'waves'
   | 'browse'
   | 'studio'
-  | 'dates';
+  | 'dates'
+  | 'chats'
+  | 'snaps';
 
 export type Mood =
   | 'happy' | 'sad' | 'stressed' | 'excited'

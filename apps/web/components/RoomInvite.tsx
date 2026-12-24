@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { makeQrMatrix } from '@/lib/qr';
 
-type Step = 'home' | 'scan' | 'verifying' | 'join' | 'verified';
+type Step = 'home' | 'scan' | 'verifying' | 'onboarding' | 'preview' | 'verified';
 
 export function RoomInvite({
   code,
@@ -22,6 +22,7 @@ export function RoomInvite({
   const [joinName, setJoinName] = useState('');
   const [joinAvatar, setJoinAvatar] = useState('blue');
   const [shareStatus, setShareStatus] = useState('');
+  const [shareOpen, setShareOpen] = useState(false);
 
   const [url, setUrl] = useState('');
   useEffect(() => {
@@ -66,8 +67,21 @@ export function RoomInvite({
   const startScan = () => {
     setStep('scan');
     window.setTimeout(() => setStep('verifying'), 900);
-    window.setTimeout(() => setStep('join'), 1900);
+    window.setTimeout(() => setStep('onboarding'), 1900);
   };
+
+  const stepTitle =
+    step === 'home'
+      ? 'Invite Others'
+      : step === 'scan'
+        ? 'Scan To Invite'
+        : step === 'verifying'
+          ? 'Verifying link'
+          : step === 'onboarding'
+            ? 'Join the room'
+            : step === 'preview'
+              ? 'Store profile'
+              : 'You are in!';
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-[#061a3d]/85 p-4 backdrop-blur-md">
@@ -77,7 +91,7 @@ export function RoomInvite({
           <div>
             <p className="text-[9px] font-bold uppercase tracking-[0.24em] text-white/45">Invite</p>
             <h2 className="truncate font-heading text-base font-bold text-white">
-              {step === 'home' ? 'Invite Others' : step === 'scan' ? 'Scan To Invite' : step === 'verifying' ? 'Verifying link' : step === 'join' ? 'Join the room' : 'You are in!'}
+              {stepTitle}
             </h2>
           </div>
           <button
@@ -153,6 +167,13 @@ export function RoomInvite({
               >
                 <span aria-hidden="true">📷</span> Scan To Invite
               </button>
+              <button
+                type="button"
+                onClick={() => setShareOpen(true)}
+                className="mt-2 w-full rounded-full bg-white/10 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-white/20"
+              >
+                Share room
+              </button>
               <p className="mt-2 text-center text-[10px] text-white/40">Point the other phone's camera at the link, or open the link manually.</p>
             </>
           )}
@@ -173,7 +194,7 @@ export function RoomInvite({
             </div>
           )}
 
-          {step === 'join' && (
+          {step === 'onboarding' && (
             <div className="space-y-3">
               <label className="block text-[11px] font-semibold text-white/60">Name of Guest</label>
               <input
@@ -201,12 +222,37 @@ export function RoomInvite({
               <input className="input" placeholder="e.g. Here!" maxLength={40} />
               <button
                 type="button"
+                onClick={() => setStep('preview')}
+                className="w-full rounded-full bg-white px-4 py-2.5 text-sm font-bold text-[#0a2350]"
+              >
+                Continue
+              </button>
+            </div>
+          )}
+
+          {step === 'preview' && (
+            <div className="space-y-3">
+              <p className="text-[11px] font-semibold text-white/60">Both profiles will be added to this room</p>
+              <div className="flex items-center justify-center gap-4">
+                <div className="flex flex-col items-center gap-1.5">
+                  <span className="grid h-14 w-14 place-items-center rounded-full border border-white/20 bg-white/10 text-lg font-bold text-white">M</span>
+                  <p className="text-[10px] text-white/50">Host</p>
+                </div>
+                <span className="mt-8 text-lg text-white/40">+</span>
+                <div className="flex flex-col items-center gap-1.5">
+                  <span className="grid h-14 w-14 place-items-center rounded-full border border-white/20 bg-white/10 text-lg font-bold text-white">{joinName ? joinName.charAt(0).toUpperCase() : 'G'}</span>
+                  <p className="text-[10px] text-white/50">{joinName || 'Guest'}</p>
+                </div>
+              </div>
+              <button
+                type="button"
                 onClick={() => {
                   if (onJoin) onJoin(code, joinName || 'New friend');
+                  setStep('verified');
                 }}
                 className="w-full rounded-full bg-white px-4 py-2.5 text-sm font-bold text-[#0a2350]"
               >
-                Join room {code}
+                Add to chat
               </button>
             </div>
           )}
@@ -218,9 +264,58 @@ export function RoomInvite({
                 <p className="font-heading text-lg font-bold text-white">You are in!</p>
                 <p className="mt-1 text-xs text-white/55">Add your friend by sending a chat message or a snap in the room.</p>
               </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (onJoin) onJoin(code, joinName || 'New friend');
+                }}
+                className="mt-2 w-full rounded-full bg-white px-4 py-2.5 text-sm font-bold text-[#0a2350]"
+              >
+                Add to chat
+              </button>
             </div>
           )}
         </div>
+        {shareOpen && (
+          <div className="fixed inset-0 z-[70] flex items-center justify-center bg-[#061a3d]/85 p-4 backdrop-blur-md" onClick={() => setShareOpen(false)}>
+            <div className="w-full max-w-sm rounded-3xl border border-white/15 bg-[#0a2148] p-4 shadow-2xl" onClick={(event) => event.stopPropagation()}>
+              <p className="text-[9px] font-bold uppercase tracking-[0.24em] text-white/45">Share the room</p>
+              <p className="mt-1 break-all text-[11px] text-white/55">{url}</p>
+              <div className="mt-3 space-y-2">
+                <button
+                  type="button"
+                  className="w-full rounded-full bg-white px-4 py-2.5 text-sm font-bold text-[#0a2350]"
+                  onClick={() => {
+                    window.location.href = `sms:?body=${encodeURIComponent(url)}`;
+                    setShareOpen(false);
+                  }}
+                >
+                  Messages
+                </button>
+                <button
+                  type="button"
+                  className="w-full rounded-full border border-white/20 bg-white/5 px-4 py-2.5 text-sm font-bold text-white"
+                  onClick={() => {
+                    window.open(`https://wa.me/?text=${encodeURIComponent(url)}`, '_blank');
+                    setShareOpen(false);
+                  }}
+                >
+                  WhatsApp
+                </button>
+                <button
+                  type="button"
+                  className="w-full rounded-full bg-white/10 px-4 py-2.5 text-sm font-semibold text-white"
+                  onClick={() => {
+                    void copyLink();
+                    setShareOpen(false);
+                  }}
+                >
+                  Copy
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
