@@ -69,6 +69,7 @@ import { DailySpark } from './DailySpark';
 import { TimelinePanel } from './TimelinePanel';
 import { RoomDashboard, RoomMenu, RoomSidebar, type RoomTabMeta } from './RoomDashboard';
 import { RoomInvite } from './RoomInvite';
+import { MoreTabs } from './MoreTabs';
 import { PICTIONARY_PROMPTS } from '@/lib/game-prompts';
 import { scrollToElement } from '@/lib/scroll';
 import { uploadAuthFor, uploadMedia } from '@/lib/upload-client';
@@ -299,6 +300,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
   // hamburger sheet, bottom nav on phones and a sidebar on wide screens.
   const [homeOpen, setHomeOpen] = useState(true);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [moreTabsOpen, setMoreTabsOpen] = useState(false);
   const [lastActivity, setLastActivity] = useState<ActivityType | null>(null);
   const offlineTimersRef = useRef<Record<string, number>>({});
   const roomIdRef = useRef<string>('');
@@ -2110,59 +2112,59 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
         </div>
       )}
 
-      {/* Phone bottom navigation — Home / Tabs / Snap / Chat / More */}
+      {/* Phone bottom navigation - Movie | Anime | CUDDLE | Games | Music | More */}
       <nav className="bottom-nav" aria-label="Primary navigation">
         <button
           type="button"
-          onClick={goHome}
-          className={`bottom-nav-item ${narrow && !panelView && homeOpen && !chatOpen ? 'active' : ''}`}
-          aria-current={narrow && !panelView && homeOpen && !chatOpen ? 'page' : undefined}
+          onClick={() => gotoActivity('movie')}
+          className={`bottom-nav-item ${narrow && panelView && activity === 'movie' && !chatOpen ? 'active' : ''}`}
+          aria-current={narrow && panelView && activity === 'movie' && !chatOpen ? 'page' : undefined}
         >
-          <span className="bn-icon" aria-hidden="true">🏠</span> Home
+          <span className="bn-icon" aria-hidden="true">🎬</span> Movie
         </button>
         <button
           type="button"
-          onClick={() => {
-            setChatOpen(false);
-            setMenuOpen(false);
-            setPanelView(false);
-            setHomeOpen(true);
-            window.setTimeout(() => {
-              const el = document.getElementById('dash-tabs');
-              if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 12, behavior: 'smooth' });
-            }, 90);
-          }}
-          className="bottom-nav-item"
+          onClick={() => gotoActivity('anime')}
+          className={`bottom-nav-item ${narrow && panelView && activity === 'anime' && !chatOpen ? 'active' : ''}`}
+          aria-current={narrow && panelView && activity === 'anime' && !chatOpen ? 'page' : undefined}
         >
-          <span className="bn-icon" aria-hidden="true">🧩</span> Tabs
-        </button>
-        <button
-          type="button"
-          onClick={() => gotoActivity('snap')}
-          className={`bottom-nav-item ${narrow && panelView && activity === 'snap' && !chatOpen ? 'active' : ''}`}
-        >
-          <span className="bn-icon" aria-hidden="true">📸</span> Snap
+          <span className="bn-icon" aria-hidden="true">🌸</span> Anime
         </button>
         <button
           type="button"
           onClick={openChatFromShell}
-          className={`bottom-nav-item ${chatOpen ? 'active' : ''}`}
-          aria-current={chatOpen ? 'page' : undefined}
+          className="bottom-nav-item primary"
+          aria-label="Couple"
         >
-          <span className="bn-icon" aria-hidden="true">💬</span> Chat
-          {chatUnread > 0 && (
-            <span className="bn-badge">{chatUnread > 99 ? '99+' : chatUnread}</span>
-          )}
+          <span className="bn-icon" aria-hidden="true">💞</span> CUDDLE
         </button>
         <button
           type="button"
-          onClick={() => setMenuOpen(true)}
+          onClick={() => gotoActivity('games')}
+          className={`bottom-nav-item ${narrow && panelView && activity === 'games' && !chatOpen ? 'active' : ''}`}
+          aria-current={narrow && panelView && activity === 'games' && !chatOpen ? 'page' : undefined}
+        >
+          <span className="bn-icon" aria-hidden="true">🎮</span> Games
+        </button>
+        <button
+          type="button"
+          onClick={() => gotoActivity('music')}
+          className={`bottom-nav-item ${narrow && panelView && activity === 'music' && !chatOpen ? 'active' : ''}`}
+          aria-current={narrow && panelView && activity === 'music' && !chatOpen ? 'page' : undefined}
+        >
+          <span className="bn-icon" aria-hidden="true">🎵</span> Music
+        </button>
+        <button
+          type="button"
+          onClick={() => setMoreTabsOpen(true)}
           className="bottom-nav-item"
           aria-label="More room options"
         >
-          <span className="bn-icon" aria-hidden="true">☰</span> More
+          <span className="bn-icon" aria-hidden="true">?</span> More
         </button>
       </nav>
+      {/* More Tabs Menu */}
+      <MoreTabs open={moreTabsOpen} onClose={() => setMoreTabsOpen(false)} onSelect={(id) => gotoActivity(id as ActivityType)} />
 
       {/* Mobile chat: full-screen drawer */}
       {chatOpen && (
