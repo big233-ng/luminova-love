@@ -797,12 +797,32 @@ export function ChatPanel({
           />
         </div>
         <div className="min-w-0 flex-1">
-          <p className="text-[9px] font-bold uppercase tracking-[0.24em] text-white/45">Our messages</p>
+          <p className="text-[9px] font-bold uppercase tracking-[0.24em] text-white/45">OUR MESSAGES</p>
           <div className="flex items-baseline gap-2">
             <h3 className="truncate text-sm font-semibold">{partnerName}</h3>
             <p className={`truncate text-[11px] ${typing ? 'text-[#ff9db0]' : 'text-white/50'}`}>{status}</p>
           </div>
         </div>
+        <button
+          type="button"
+          className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-white/10 bg-white/[0.06] text-lg transition hover:bg-white/15 active:scale-90"
+          aria-label="Start a call"
+          title="Start a call"
+        >
+          U0001F4F1
+        </button>
+        <button
+          type="button"
+          onClick={() => { setMediaOnly((value) => !value); setSearchOpen(false); setChatMenuOpen(false); }}
+          className={`grid h-9 w-9 shrink-0 place-items-center rounded-full border text-lg transition active:scale-90 ${
+            mediaOnly ? 'border-white/40 bg-white/20' : 'border-white/10 bg-white/[0.06] hover:bg-white/15'
+          }`}
+          aria-label="Show only media, links and docs"
+          aria-pressed={mediaOnly}
+          title="Media, links & docs"
+        >
+          🗈
+        </button>
         <button
           type="button"
           onClick={() => {
@@ -1739,6 +1759,24 @@ export function ChatPanel({
                 title="Voice note"
               >
                 🎤
+              </button>
+              <button
+                type="button"
+                onClick={() => { setPicker('emoji'); setChatMenuOpen(false); }}
+                className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/10 bg-white/[0.06] text-base transition hover:bg-white/15 active:scale-90"
+                aria-label="Open emoji"
+                title="Emoji"
+              >
+                😀
+              </button>
+              <button
+                type="button"
+                onClick={() => { setPicker('stickers'); setChatMenuOpen(false); }}
+                className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/10 bg-white/[0.06] text-base transition hover:bg-white/15 active:scale-90"
+                aria-label="Open stickers"
+                title="Stickers"
+              >
+                🏻
               </button>
               <textarea
                 ref={inputRef}

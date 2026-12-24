@@ -68,6 +68,7 @@ import { PerfToggle } from './DeviceProfile';
 import { DailySpark } from './DailySpark';
 import { TimelinePanel } from './TimelinePanel';
 import { RoomDashboard, RoomMenu, RoomSidebar, type RoomTabMeta } from './RoomDashboard';
+import { RoomInvite } from './RoomInvite';
 import { PICTIONARY_PROMPTS } from '@/lib/game-prompts';
 import { scrollToElement } from '@/lib/scroll';
 import { uploadAuthFor, uploadMedia } from '@/lib/upload-client';
@@ -107,9 +108,6 @@ const MovieStage = dynamic(() => import('./MovieStage').then((mod) => mod.MovieS
 const MusicPanel = dynamic(() => import('./MusicPanel').then((mod) => mod.MusicPanel), {
   ssr: false,
   loading: panelLoading,
-});
-const InviteCard = dynamic(() => import('./InviteCard').then((mod) => mod.InviteCard), {
-  ssr: false,
 });
 const WorldPanel = dynamic(() => import('./WorldPanel').then((mod) => mod.WorldPanel), {
   ssr: false,
@@ -1425,7 +1423,6 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
     <>
               {activity === 'movie' || activity === 'anime' ? (
                 <div className="space-y-4">
-                  <MediaShelf roomId={activeRoomId} userId={session.id} defaultKind="video" onPlay={openShelfEntry} onAction={emitAction} />
                   <MovieStage
                   mode={activity}
                   state={state.movie}
@@ -1442,7 +1439,6 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
                 </div>
               ) : activity === 'music' ? (
                 <div className="space-y-4">
-                  <MediaShelf roomId={activeRoomId} userId={session.id} defaultKind="music" onPlay={openShelfEntry} onAction={emitAction} />
                   <MusicPanel
                   state={state.music}
                   userId={session.id}
@@ -1818,10 +1814,10 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
         </div>
         {copyError && <p className="basis-full text-left text-xs text-[#ff9db0] sm:text-right" role="alert">{copyError}</p>}
         {showInvite && state.room && (
-          <InviteCard
+          <RoomInvite
             code={state.room.code}
             token={state.room.inviteToken}
-            roomKey={secure?.b64 ?? null}
+            roomName={state.room.name ?? undefined}
             onClose={() => setShowInvite(false)}
           />
         )}
