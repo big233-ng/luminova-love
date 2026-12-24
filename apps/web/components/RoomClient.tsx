@@ -71,6 +71,7 @@ import { RoomDashboard, RoomMenu, RoomSidebar, type RoomTabMeta } from './RoomDa
 import { RoomInvite } from './RoomInvite';
 import { ChatsPanel } from './ChatsPanel';
 import { SnapsReel } from './SnapsReel';
+import { StatusHub } from './StatusHub';
 import { MoreTabs } from './MoreTabs';
 import { PICTIONARY_PROMPTS } from '@/lib/game-prompts';
 import { scrollToElement } from '@/lib/scroll';
@@ -178,6 +179,7 @@ const ACTIVITY_META: Record<ActivityType, { emoji: string; label: string; sub: s
   dates: { emoji: '💘', label: 'Dates & surprises', sub: 'Plan virtual & real dates, secrets and everything in between', tint: '#ff2d55' },
   chats: { emoji: '👥', label: 'Couples', sub: 'Chats with your couple partners', tint: '#1d7aff' },
   snaps: { emoji: '📸', label: 'Snaps', sub: 'Shared snaps reel', tint: '#ff2d55' },
+  status: { emoji: '📊', label: 'Status', sub: 'My status and couple statuses', tint: '#38bdf8' },
 };
 
 interface SocketResponse<T = unknown> {
@@ -1611,6 +1613,8 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
                 <ChatsPanel onNavigate={(id) => gotoActivity(id as ActivityType)} />
               ) : activity === 'snaps' ? (
                 <SnapsReel onMakeSnap={() => gotoActivity('snap')} />
+              ) : activity === 'status' ? (
+                <StatusHub />
               ) : (
                 <div className="flex min-h-[400px] flex-col items-center justify-center gap-4 text-center">
                   <div>

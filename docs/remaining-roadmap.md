@@ -22,10 +22,10 @@ Source of truth: `docs/layout-prototype.html` (structure only). Implement in thi
 - [ ] Preview After Capture: top-left Discard (with confirmation), video scrubber / image preview, right rail (Save -> To gallery / To snaps, Share, Post to Status).
 
 ## Phase 4 - status hub
-- [ ] My Status, + Create Status, horizontal cards of statuses from invited couples/others.
-- [ ] Media Picker (Gallery / Snaps tabs), multi-select images and videos.
-- [ ] Edit Status: preview canvas + bottom toolbar (Add music, Cut, Merge, Save).
-- [ ] Upload & Privacy: circular progress ring, Who to see? (Make public vs Selected people checkbox modal listing chat contacts + Save).
+- [x] My Status, + Create Status, horizontal cards of statuses from invited couples/others.
+- [x] Media Picker (Gallery / Snaps tabs), multi-select images and videos.
+- [x] Edit Status: preview canvas + bottom toolbar (Add music, Cut, Merge, Save).
+- [x] Upload & Privacy: circular progress ring, Who to see? (Make public vs Selected people checkbox modal listing chat contacts + Save).
 
 ## Phase 5 - calls
 - [ ] Video call: full-screen Host feed + PiP Guest; dynamic grid when 3+ callers join.

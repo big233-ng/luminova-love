@@ -15,7 +15,8 @@ export type ActivityType =
   | 'studio'
   | 'dates'
   | 'chats'
-  | 'snaps';
+  | 'snaps'
+  | 'status';
 
 export type Mood =
   | 'happy' | 'sad' | 'stressed' | 'excited'
