@@ -122,10 +122,10 @@ function Feature({ feature }: { feature: SnapFaceFeature }) {
     case 'crown':
       return (
         <g>
-          <path d="M 28 25 L 23 10 L 39 17 L 50 6 L 61 17 L 77 10 L 72 25 Z" fill="#FFD93D" stroke="#C9A227" strokeWidth={1.2} />
-          <circle cx={50} cy={19} r={2} fill="#FF5CF0" />
-          <circle cx={37} cy={21} r={1.5} fill="#4DA6FF" />
-          <circle cx={63} cy={21} r={1.5} fill="#4DA6FF" />
+          <path d="M 28 25 L 23 10 L 39 17 L 50 6 L 61 17 L 77 10 L 72 25 Z" fill="#ffb020" stroke="#C9A227" strokeWidth={1.2} />
+          <circle cx={50} cy={19} r={2} fill="#1d7aff" />
+          <circle cx={37} cy={21} r={1.5} fill="#3b82f6" />
+          <circle cx={63} cy={21} r={1.5} fill="#3b82f6" />
         </g>
       );
     case 'veil':
@@ -169,7 +169,7 @@ function Feature({ feature }: { feature: SnapFaceFeature }) {
       );
     case 'hearts-eyes':
       return (
-        <g fill="#FF4D67">
+        <g fill="#ff2d55">
           {[-1, 1].map((side) => {
             const x = 50 + side * 13;
             const y = 46;
@@ -266,7 +266,7 @@ export function SnapFilterOverlay({
       {!compact && filter.caption && (
         <p
           className="absolute inset-x-2 bottom-[6%] text-center font-heading text-[clamp(14px,3.6min,34px)] font-extrabold tracking-tight drop-shadow-[0_3px_10px_rgba(0,0,0,0.55)]"
-          style={{ color: filter.captionColor ?? '#fff' }}
+          style={{ color: filter.captionColor ?? '#ffffff' }}
         >
           {filter.caption}
         </p>

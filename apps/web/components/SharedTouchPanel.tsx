@@ -95,7 +95,7 @@ export function SharedTouchPanel({
           startRef.current = null;
         }}
         className={`relative h-36 select-none overflow-hidden rounded-xl border transition ${
-          pressing ? 'border-[#FF5CF0]/60 bg-[#FF5CF0]/10' : 'border-white/15 bg-white/[0.04]'
+          pressing ? 'border-[#1d7aff]/60 bg-[#1d7aff]/10' : 'border-white/15 bg-white/[0.04]'
         }`}
         role="button"
         tabIndex={0}
@@ -113,7 +113,7 @@ export function SharedTouchPanel({
             initial={{ scale: 0.4, opacity: 0.95 }}
             animate={{ scale: 1.4, opacity: 0.35 }}
             transition={{ duration: 0.6 }}
-            className="pointer-events-none absolute -ml-6 -mt-6 flex h-12 w-12 items-center justify-center rounded-full border border-[#FF8FAB]/70 bg-[#FF4D67]/30 text-lg"
+            className="pointer-events-none absolute -ml-6 -mt-6 flex h-12 w-12 items-center justify-center rounded-full border border-[#ff9db0]/70 bg-[#ff2d55]/30 text-lg"
             style={{ left: `${touch.x}%`, top: `${touch.y}%` }}
           >
             {touch.gesture === 'hold' ? '🫂' : touch.gesture === 'swipe' ? '💫' : '💗'}

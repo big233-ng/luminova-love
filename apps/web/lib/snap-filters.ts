@@ -104,7 +104,7 @@ export const SNAP_FILTERS: SnapFilter[] = [
     emoji: '🥺',
     category: 'miss',
     css: 'saturate(1.05) contrast(1.04) brightness(1.04) sepia(0.08)',
-    tint: 'linear-gradient(180deg, rgba(255,143,171,0.16), rgba(124,58,237,0.16))',
+    tint: 'linear-gradient(180deg, rgba(255,143,171,0.16), rgba(29, 78, 216,0.16))',
     stickers: [
       { glyph: '💌', x: 82, y: 22, size: 0.16, rotate: 12 },
       { glyph: '💗', x: 16, y: 30, size: 0.11, rotate: -10 },
@@ -112,7 +112,7 @@ export const SNAP_FILTERS: SnapFilter[] = [
       { glyph: '💭', x: 22, y: 70, size: 0.12 },
     ],
     caption: 'i miss you…',
-    captionColor: '#FFD1DC',
+    captionColor: '#ffd6de',
     vignette: true,
     beauty: 0.5,
   },
@@ -122,11 +122,11 @@ export const SNAP_FILTERS: SnapFilter[] = [
     emoji: '💖',
     category: 'love',
     css: 'saturate(1.18) contrast(1.05) brightness(1.05)',
-    tint: 'linear-gradient(135deg, rgba(255,77,103,0.2), rgba(255,92,240,0.18))',
+    tint: 'linear-gradient(135deg, rgba(255, 45, 85,0.2), rgba(29, 122, 255,0.18))',
     features: ['blush'],
     stickers: HEARTS,
     caption: 'i love you ♡',
-    captionColor: '#FFE1EA',
+    captionColor: '#e3f0ff',
     vignette: true,
     beauty: 0.7,
   },
@@ -136,7 +136,7 @@ export const SNAP_FILTERS: SnapFilter[] = [
     emoji: '😍',
     category: 'love',
     css: 'saturate(1.2) contrast(1.04)',
-    tint: 'rgba(255,92,240,0.08)',
+    tint: 'rgba(29, 122, 255,0.08)',
     stickers: [
       { glyph: '❤️', x: 39, y: 44, size: 0.14 },
       { glyph: '❤️', x: 61, y: 44, size: 0.14 },
@@ -144,7 +144,7 @@ export const SNAP_FILTERS: SnapFilter[] = [
       { glyph: '✨', x: 16, y: 24, size: 0.08 },
     ],
     caption: 'heart eyes for you',
-    captionColor: '#FFD1DC',
+    captionColor: '#ffd6de',
   },
   {
     id: 'cat',
@@ -155,7 +155,7 @@ export const SNAP_FILTERS: SnapFilter[] = [
     tint: 'rgba(255,170,200,0.06)',
     features: ['cat-ears', 'whiskers', 'nose', 'blush'],
     caption: 'meow ♡',
-    captionColor: '#FFE1EA',
+    captionColor: '#e3f0ff',
   },
   {
     id: 'bunny',
@@ -170,7 +170,7 @@ export const SNAP_FILTERS: SnapFilter[] = [
       { glyph: '🌸', x: 14, y: 24, size: 0.09 },
     ],
     caption: 'my little bunny',
-    captionColor: '#FFE1EA',
+    captionColor: '#e3f0ff',
   },
   {
     id: 'bear',
@@ -212,7 +212,7 @@ export const SNAP_FILTERS: SnapFilter[] = [
     features: ['blush'],
     stickers: SPARKLES,
     caption: 'you make me blush',
-    captionColor: '#FFD1DC',
+    captionColor: '#ffd6de',
     beauty: 0.9,
   },
   {
@@ -221,7 +221,7 @@ export const SNAP_FILTERS: SnapFilter[] = [
     emoji: '💋',
     category: 'love',
     css: 'saturate(1.16) contrast(1.05)',
-    tint: 'linear-gradient(180deg, rgba(255,77,103,0.14), rgba(255,92,240,0.1))',
+    tint: 'linear-gradient(180deg, rgba(255, 45, 85,0.14), rgba(29, 122, 255,0.1))',
     features: ['blush'],
     stickers: [
       { glyph: '💋', x: 80, y: 24, size: 0.14, rotate: 14 },
@@ -229,7 +229,7 @@ export const SNAP_FILTERS: SnapFilter[] = [
       { glyph: '💄', x: 16, y: 22, size: 0.1, rotate: -10 },
     ],
     caption: 'kiss me 💋',
-    captionColor: '#FFD1DC',
+    captionColor: '#ffd6de',
     vignette: true,
   },
   {
@@ -238,11 +238,11 @@ export const SNAP_FILTERS: SnapFilter[] = [
     emoji: '👑',
     category: 'cute',
     css: 'saturate(1.16) contrast(1.06) brightness(1.04)',
-    tint: 'linear-gradient(180deg, rgba(255,217,61,0.12), rgba(255,92,240,0.08))',
+    tint: 'linear-gradient(180deg, rgba(255,217,61,0.12), rgba(29, 122, 255,0.08))',
     features: ['crown', 'blush'],
     stickers: SPARKLES,
     caption: 'my king / queen 👑',
-    captionColor: '#FFE9A8',
+    captionColor: '#dbeafe',
   },
   {
     id: 'angel',
@@ -254,7 +254,7 @@ export const SNAP_FILTERS: SnapFilter[] = [
     features: ['halo', 'wings', 'blush'],
     stickers: [{ glyph: '🕊️', x: 82, y: 78, size: 0.11 }],
     caption: 'my angel',
-    captionColor: '#FFFFFF',
+    captionColor: '#ffffff',
     vignette: true,
   },
   {
@@ -271,7 +271,7 @@ export const SNAP_FILTERS: SnapFilter[] = [
       { glyph: '💕', x: 80, y: 20, size: 0.09 },
     ],
     caption: 'cupid got us',
-    captionColor: '#FFD1DC',
+    captionColor: '#ffd6de',
   },
   {
     id: 'flower',
@@ -289,7 +289,7 @@ export const SNAP_FILTERS: SnapFilter[] = [
       { glyph: '🌸', x: 78, y: 16, size: 0.11, rotate: 12 },
     ],
     caption: 'blooming with you',
-    captionColor: '#FFE1EA',
+    captionColor: '#e3f0ff',
   },
   {
     id: 'starlight',
@@ -341,7 +341,7 @@ export const SNAP_FILTERS: SnapFilter[] = [
       { glyph: '🤍', x: 16, y: 68, size: 0.08 },
     ],
     caption: 'forever starts with us',
-    captionColor: '#FFFFFF',
+    captionColor: '#ffffff',
     vignette: true,
   },
   {
@@ -423,7 +423,7 @@ export const SNAP_FILTERS: SnapFilter[] = [
       { glyph: '😘', x: 84, y: 76, size: 0.13, rotate: 8 },
     ],
     caption: 'kiss cam 😘',
-    captionColor: '#FFE1EA',
+    captionColor: '#e3f0ff',
     vignette: true,
   },
   {
@@ -467,7 +467,7 @@ const GENERATED_GRADES: { name: string; css: string; tint: string; beauty: numbe
   { name: 'Soft Skin', css: 'saturate(1.08) brightness(1.1) contrast(0.97)', tint: 'rgba(255,220,200,0.08)', beauty: 1 },
   { name: 'Golden Hour', css: 'sepia(0.18) saturate(1.15) brightness(1.03) contrast(1.04)', tint: 'rgba(255,180,90,0.12)', beauty: 0.6 },
   { name: 'Pastel Dream', css: 'saturate(0.92) brightness(1.12) contrast(0.94) hue-rotate(-6deg)', tint: 'rgba(200,180,255,0.1)', beauty: 0.8 },
-  { name: 'Love Letter', css: 'saturate(1.18) sepia(0.1) contrast(1.06)', tint: 'linear-gradient(135deg, rgba(255,77,103,0.16), rgba(255,150,120,0.1))', beauty: 0.5 },
+  { name: 'Love Letter', css: 'saturate(1.18) sepia(0.1) contrast(1.06)', tint: 'linear-gradient(135deg, rgba(255, 45, 85,0.16), rgba(255,150,120,0.1))', beauty: 0.5 },
   { name: 'Moonlight', css: 'saturate(0.85) brightness(1.05) contrast(1.08) hue-rotate(8deg)', tint: 'linear-gradient(180deg, rgba(90,120,255,0.18), rgba(140,90,255,0.12))', beauty: 0.4 },
   { name: 'Peachy', css: 'saturate(1.28) brightness(1.06) contrast(1.02)', tint: 'rgba(255,165,120,0.1)', beauty: 0.75 },
   { name: 'Clean Pop', css: 'saturate(1.3) contrast(1.12) brightness(1.04)', tint: 'rgba(255,255,255,0.05)', beauty: 0.45 },
@@ -566,7 +566,7 @@ for (let gi = 0; gi < GENERATED_GRADES.length; gi += 1) {
         features: face.features,
         stickers: set.stickers,
         caption: GENERATED_CAPTIONS[(gi * 3 + fi + si) % GENERATED_CAPTIONS.length],
-        captionColor: '#FFE1EA',
+        captionColor: '#e3f0ff',
         vignette: si % 2 === 0,
         beauty: grade.beauty,
       });
@@ -785,12 +785,12 @@ function drawFeature(
       ctx.lineTo(cx + m * 0.36, h * -0.02);
       ctx.lineTo(cx + m * 0.3, h * 0.14);
       ctx.closePath();
-      ctx.fillStyle = '#FFD93D';
+      ctx.fillStyle = '#ffb020';
       ctx.fill();
       ctx.strokeStyle = '#C9A227';
       ctx.lineWidth = Math.max(2, m * 0.01);
       ctx.stroke();
-      ctx.fillStyle = '#FF5CF0';
+      ctx.fillStyle = '#1d7aff';
       ctx.beginPath();
       ctx.arc(cx, h * 0.08, m * 0.025, 0, Math.PI * 2);
       ctx.fill();
@@ -845,7 +845,7 @@ function drawFeature(
       break;
     }
     case 'hearts-eyes': {
-      ctx.fillStyle = '#FF4D67';
+      ctx.fillStyle = '#ff2d55';
       for (const side of [-1, 1]) {
         const x = cx + side * m * 0.17;
         const y = h * 0.5;
@@ -981,7 +981,7 @@ export function drawSnapFilter(
     ctx.textBaseline = 'middle';
     ctx.lineWidth = Math.max(3, fontSize * 0.14);
     ctx.strokeStyle = 'rgba(20,8,30,0.55)';
-    ctx.fillStyle = filter.captionColor ?? '#FFFFFF';
+    ctx.fillStyle = filter.captionColor ?? '#ffffff';
     ctx.shadowColor = 'rgba(0,0,0,0.45)';
     ctx.shadowBlur = fontSize * 0.25;
     const y = h * 0.88;

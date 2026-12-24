@@ -199,9 +199,9 @@ export default function LuminovaApp() {
           <Text style={styles.barBtnText}>☰ Server</Text>
         </TouchableOpacity>
         <View pointerEvents="none" style={styles.barAccent}>
-          <View style={[styles.barAccentSeg, { backgroundColor: '#FF4D67' }]} />
-          <View style={[styles.barAccentSeg, { backgroundColor: '#FF5CF0' }]} />
-          <View style={[styles.barAccentSeg, { backgroundColor: '#8A2BE2' }]} />
+          <View style={[styles.barAccentSeg, { backgroundColor: '#1d7aff' }]} />
+          <View style={[styles.barAccentSeg, { backgroundColor: '#ff2d55' }]} />
+          <View style={[styles.barAccentSeg, { backgroundColor: '#60a5fa' }]} />
         </View>
       </View>
 
@@ -221,7 +221,7 @@ export default function LuminovaApp() {
             keyboardType="url"
             placeholder="https://luminova-love.onrender.com"
             placeholderTextColor="rgba(255,255,255,0.3)"
-            selectionColor="#FF5CF0"
+            selectionColor="#60a5fa"
             returnKeyType="go"
             onSubmitEditing={() => void applyServer(draft)}
           />
@@ -289,7 +289,7 @@ export default function LuminovaApp() {
               <View style={styles.loadingLogo}>
                 <Text style={styles.loadingHeart}>♥</Text>
               </View>
-              <ActivityIndicator size="large" color="#FF5CF0" />
+              <ActivityIndicator size="large" color="#60a5fa" />
               <Text style={styles.overlayText}>
                 {progress > 0 && progress < 1 ? `Loading Luminova… ${Math.round(progress * 100)}%` : 'Opening your room…'}
               </Text>
@@ -328,7 +328,7 @@ export default function LuminovaApp() {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#0d0818' },
+  root: { flex: 1, backgroundColor: '#061a3d' },
   bar: {
     height: 48,
     paddingHorizontal: 10,
@@ -336,7 +336,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
-    backgroundColor: '#150B26',
+    backgroundColor: '#0a2350',
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: 'rgba(255,255,255,0.1)',
     overflow: 'hidden',
@@ -357,8 +357,8 @@ const styles = StyleSheet.create({
     borderRadius: 9,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#FF4D67',
-    shadowColor: '#FF4D67',
+    backgroundColor: '#1d7aff',
+    shadowColor: '#1d7aff',
     shadowOpacity: 0.55,
     shadowRadius: 10,
     shadowOffset: { width: 0, height: 4 },
@@ -376,11 +376,11 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.12)',
     backgroundColor: 'rgba(255,255,255,0.06)',
   },
-  barBtnText: { color: 'rgba(255,246,250,0.86)', fontSize: 12.5, fontWeight: '700', letterSpacing: 0.2 },
-  barTitle: { color: '#FFF6FA', fontSize: 14.5, fontWeight: '800', letterSpacing: 0.2 },
+  barBtnText: { color: 'rgba(245,249,255,0.86)', fontSize: 12.5, fontWeight: '700', letterSpacing: 0.2 },
+  barTitle: { color: '#f5f9ff', fontSize: 14.5, fontWeight: '800', letterSpacing: 0.2 },
   dim: { opacity: 0.3 },
-  body: { flex: 1, backgroundColor: '#0d0818' },
-  web: { flex: 1, backgroundColor: '#0d0818' },
+  body: { flex: 1, backgroundColor: '#061a3d' },
+  web: { flex: 1, backgroundColor: '#061a3d' },
   editor: {
     margin: 10,
     marginBottom: 6,
@@ -388,7 +388,7 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.12)',
-    backgroundColor: '#170e2a',
+    backgroundColor: '#0c2654',
     gap: 8,
     shadowColor: '#000',
     shadowOpacity: 0.4,
@@ -396,27 +396,27 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 10 },
     elevation: 6,
   },
-  editorTitle: { color: '#FFF6FA', fontSize: 14, fontWeight: '800', letterSpacing: 0.2 },
-  editorHint: { color: 'rgba(255,246,250,0.55)', fontSize: 11.5, lineHeight: 17 },
+  editorTitle: { color: '#f5f9ff', fontSize: 14, fontWeight: '800', letterSpacing: 0.2 },
+  editorHint: { color: 'rgba(245,249,255,0.55)', fontSize: 11.5, lineHeight: 17 },
   input: {
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.14)',
     borderRadius: 14,
     paddingHorizontal: 14,
     height: 46,
-    color: '#FFF6FA',
-    backgroundColor: 'rgba(6,3,14,0.55)',
+    color: '#f5f9ff',
+    backgroundColor: 'rgba(4,17,41,0.65)',
     fontSize: 14,
   },
   editorRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' },
   primaryBtn: {
     minHeight: 42,
-    backgroundColor: '#FF4D67',
+    backgroundColor: '#1d7aff',
     borderRadius: 999,
     paddingHorizontal: 20,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#FF4D67',
+    shadowColor: '#1d7aff',
     shadowOpacity: 0.5,
     shadowRadius: 14,
     shadowOffset: { width: 0, height: 8 },
@@ -433,7 +433,7 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.18)',
     backgroundColor: 'rgba(255,255,255,0.06)',
   },
-  ghostBtnText: { color: 'rgba(255,246,250,0.85)', fontSize: 13, fontWeight: '700' },
+  ghostBtnText: { color: 'rgba(245,249,255,0.85)', fontSize: 13, fontWeight: '700' },
   overlay: {
     ...StyleSheet.absoluteFillObject,
     backgroundColor: 'rgba(10,6,20,0.94)',
@@ -447,7 +447,7 @@ const styles = StyleSheet.create({
     borderRadius: 26,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.12)',
-    backgroundColor: '#150d27',
+    backgroundColor: '#0a2350',
     paddingVertical: 28,
     paddingHorizontal: 22,
     alignItems: 'center',
@@ -459,15 +459,15 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#FF4D67',
-    shadowColor: '#FF4D67',
+    backgroundColor: '#ff2d55',
+    shadowColor: '#ff2d55',
     shadowOpacity: 0.65,
     shadowRadius: 18,
     shadowOffset: { width: 0, height: 8 },
     elevation: 6,
   },
   loadingHeart: { color: '#fff', fontSize: 26, fontWeight: '900', marginTop: -2 },
-  overlayText: { color: 'rgba(255,246,250,0.7)', fontSize: 13, fontWeight: '600', textAlign: 'center' },
+  overlayText: { color: 'rgba(245,249,255,0.7)', fontSize: 13, fontWeight: '600', textAlign: 'center' },
   progressTrack: {
     width: '100%',
     height: 5,
@@ -475,20 +475,20 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.1)',
     overflow: 'hidden',
   },
-  progressFill: { height: '100%', borderRadius: 999, backgroundColor: '#FF5CF0' },
+  progressFill: { height: '100%', borderRadius: 999, backgroundColor: '#ff2d55' },
   errorCard: {
     width: '100%',
     maxWidth: 340,
     borderRadius: 26,
     borderWidth: 1,
-    borderColor: 'rgba(255,92,240,0.3)',
-    backgroundColor: '#150d27',
+    borderColor: 'rgba(255,45,85,0.35)',
+    backgroundColor: '#0a2350',
     paddingVertical: 24,
     paddingHorizontal: 20,
     alignItems: 'center',
     gap: 10,
   },
   errorEmoji: { fontSize: 40 },
-  errorTitle: { color: '#FFF6FA', fontSize: 18, fontWeight: '800' },
-  errorText: { color: 'rgba(255,246,250,0.6)', fontSize: 13, textAlign: 'center', lineHeight: 19, marginBottom: 4 },
+  errorTitle: { color: '#f5f9ff', fontSize: 18, fontWeight: '800' },
+  errorText: { color: 'rgba(245,249,255,0.6)', fontSize: 13, textAlign: 'center', lineHeight: 19, marginBottom: 4 },
 });

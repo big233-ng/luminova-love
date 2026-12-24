@@ -86,7 +86,7 @@ export function GifPicker({ onPick }: { onPick: (url: string) => void }) {
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           placeholder={TENOR_KEY ? 'Search GIFs (hug, kiss, laughing…)' : 'Paste a GIF link (https://…/hug.gif)'}
-          className="min-w-0 flex-1 rounded-full border border-white/15 bg-white/10 px-3.5 py-1.5 text-xs text-white outline-none placeholder:text-white/35 focus:border-[#FF5CF0]/60"
+          className="min-w-0 flex-1 rounded-full border border-white/15 bg-white/10 px-3.5 py-1.5 text-xs text-white outline-none placeholder:text-white/35 focus:border-[#1d7aff]/60"
           autoCapitalize="none"
         />
       </div>
@@ -97,7 +97,7 @@ export function GifPicker({ onPick }: { onPick: (url: string) => void }) {
             value={pasted}
             onChange={(event) => setPasted(event.target.value)}
             placeholder="https://media.tenor.com/…/hug.gif"
-            className="min-w-0 flex-1 rounded-full border border-white/15 bg-white/10 px-3.5 py-1.5 text-xs text-white outline-none placeholder:text-white/35 focus:border-[#FF5CF0]/60"
+            className="min-w-0 flex-1 rounded-full border border-white/15 bg-white/10 px-3.5 py-1.5 text-xs text-white outline-none placeholder:text-white/35 focus:border-[#1d7aff]/60"
             autoCapitalize="none"
           />
           <button
@@ -119,7 +119,7 @@ export function GifPicker({ onPick }: { onPick: (url: string) => void }) {
               type="button"
               onClick={() => onPick(gif.url)}
               title={gif.title}
-              className="group relative aspect-square overflow-hidden rounded-xl border border-white/10 bg-white/5 transition hover:border-[#FF5CF0]/50 active:scale-95"
+              className="group relative aspect-square overflow-hidden rounded-xl border border-white/10 bg-white/5 transition hover:border-[#1d7aff]/50 active:scale-95"
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={gif.preview} alt={gif.title} loading="lazy" className="h-full w-full object-cover" />

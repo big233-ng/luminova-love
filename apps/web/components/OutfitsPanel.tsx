@@ -34,20 +34,20 @@ const categories = [
 const accessories = ['none', 'glasses', 'hat', 'earrings', 'necklace', 'watch', 'scarf'];
 
 const colorPresets = [
-  '#FF4D67', '#FF8FAB', '#FFB5C5', // Pinks
-  '#7B2CBF', '#9D4EDD', '#C77DFF', // Purples
+  '#ff2d55', '#ff9db0', '#FFB5C5', // Pinks
+  '#1e40af', '#9D4EDD', '#C77DFF', // Purples
   '#2D6A4F', '#40916C', '#52B788', // Greens
   '#1E88E5', '#42A5F5', '#90CAF9', // Blues
   '#F4511E', '#FF7043', '#FFAB91', // Oranges
-  '#FFD700', '#FFEB3B', '#FFF176', // Yellows
+  '#FFD700', '#FFEB3B', '#ffffff76', // Yellows
 ];
 
 export function OutfitsPanel({ wave, userId, characterId, onUpdate, onAction }: OutfitsPanelProps) {
   const [showCreate, setShowCreate] = useState(false);
   const [name, setName] = useState('');
   const [category, setCategory] = useState<'casual' | 'formal' | 'cozy' | 'sleep' | 'special'>('casual');
-  const [primaryColor, setPrimaryColor] = useState('#FF4D67');
-  const [accentColor, setAccentColor] = useState('#7B2CBF');
+  const [primaryColor, setPrimaryColor] = useState('#ff2d55');
+  const [accentColor, setAccentColor] = useState('#1e40af');
   const [accessory, setAccessory] = useState('none');
 
   const outfits = (wave?.state?.outfits as Outfit[]) ?? [];

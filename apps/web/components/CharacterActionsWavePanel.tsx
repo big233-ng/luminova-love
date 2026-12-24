@@ -90,7 +90,7 @@ export function CharacterActionsWavePanel({
             onClick={() => trigger(item.action)}
             className={`rounded-xl border px-2 py-2 text-left text-xs transition ${
               selectedAction === item.action
-                ? 'border-[#FF5CF0]/50 bg-[#FF5CF0]/15 text-white'
+                ? 'border-[#1d7aff]/50 bg-[#1d7aff]/15 text-white'
                 : 'border-white/10 bg-white/[0.04] text-white/70 hover:bg-white/10'
             }`}
           >

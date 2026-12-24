@@ -6,19 +6,19 @@ import type { ActivityType } from '@luminova/types';
 import { scrollToElement } from '@/lib/scroll';
 
 const activities: { id: ActivityType; emoji: string; label: string; tint: string }[] = [
-  { id: 'movie', emoji: '🎬', label: 'Movie night', tint: '#FF4D67' },
-  { id: 'anime', emoji: '🌸', label: 'Anime', tint: '#FF8FAB' },
-  { id: 'games', emoji: '🎮', label: 'Games', tint: '#8A2BE2' },
-  { id: 'music', emoji: '🎵', label: 'Music', tint: '#34D399' },
-  { id: 'studio', emoji: '🎚️', label: 'Studio', tint: '#34D399' },
-  { id: 'dates', emoji: '💘', label: 'Dates', tint: '#FF4D67' },
-  { id: 'browse', emoji: '🧭', label: 'Browse', tint: '#FBBF24' },
-  { id: 'drawing', emoji: '🎨', label: 'Draw', tint: '#4DA6FF' },
-  { id: 'snap', emoji: '📸', label: 'Snap', tint: '#FF5CF0' },
-  { id: 'world', emoji: '🌍', label: 'Our world', tint: '#FFD93D' },
-  { id: 'characters', emoji: '🧸', label: 'Avatars', tint: '#FF5CF0' },
-  { id: 'chat', emoji: '💬', label: 'Just talk', tint: '#FF4D67' },
-  { id: 'waves', emoji: '🌊', label: 'Waves', tint: '#22D3EE' },
+  { id: 'movie', emoji: '🎬', label: 'Movie night', tint: '#ff2d55' },
+  { id: 'anime', emoji: '🌸', label: 'Anime', tint: '#ff9db0' },
+  { id: 'games', emoji: '🎮', label: 'Games', tint: '#1e40af' },
+  { id: 'music', emoji: '🎵', label: 'Music', tint: '#38bdf8' },
+  { id: 'studio', emoji: '🎚️', label: 'Studio', tint: '#38bdf8' },
+  { id: 'dates', emoji: '💘', label: 'Dates', tint: '#ff2d55' },
+  { id: 'browse', emoji: '🧭', label: 'Browse', tint: '#ffb020' },
+  { id: 'drawing', emoji: '🎨', label: 'Draw', tint: '#3b82f6' },
+  { id: 'snap', emoji: '📸', label: 'Snap', tint: '#1d7aff' },
+  { id: 'world', emoji: '🌍', label: 'Our world', tint: '#ffb020' },
+  { id: 'characters', emoji: '🧸', label: 'Avatars', tint: '#1d7aff' },
+  { id: 'chat', emoji: '💬', label: 'Just talk', tint: '#ff2d55' },
+  { id: 'waves', emoji: '🌊', label: 'Waves', tint: '#38bdf8' },
 ];
 
 export function ActivityBar({
@@ -41,7 +41,7 @@ export function ActivityBar({
 
   return (
     <nav
-      className="scroll-thin activity-dock flex gap-1 overflow-x-auto rounded-[22px] border border-white/10 bg-[#140b22]/75 p-1.5 shadow-[0_18px_50px_-22px_rgba(0,0,0,0.9)] backdrop-blur-md sm:gap-1.5 sm:p-2"
+      className="scroll-thin activity-dock flex gap-1 overflow-x-auto rounded-[22px] border border-white/10 bg-[#0a2148]/75 p-1.5 shadow-[0_18px_50px_-22px_rgba(0,0,0,0.9)] backdrop-blur-md sm:gap-1.5 sm:p-2"
       style={{
         WebkitMaskImage:
           'linear-gradient(90deg, transparent, black 20px, black calc(100% - 20px), transparent)',
@@ -77,7 +77,7 @@ export function ActivityBar({
                 transition={{ type: 'spring', stiffness: 420, damping: 34 }}
                 className="absolute inset-0 rounded-[16px]"
                 style={{
-                  background: `linear-gradient(135deg, ${item.tint}, #FF5CF0 130%)`,
+                  background: `linear-gradient(135deg, ${item.tint}, #1d7aff 130%)`,
                   boxShadow: `0 10px 26px -8px ${item.tint}99`,
                 }}
                 aria-hidden="true"

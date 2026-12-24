@@ -6,7 +6,6 @@ import type { ChatMessage, EmoteType, InteractionAction, MusicState } from '@lum
 import { InteractionTracker } from '@luminova/engines';
 import { fonts } from '@luminova/tokens';
 import { classifyMood, moodToAction, moodToEmote } from '@/lib/chat-mood';
-import { scrollToElement } from '@/lib/scroll';
 import { EmojiPicker } from './chat/EmojiPicker';
 import { StickerPicker } from './chat/StickerPicker';
 import { GifPicker, isGifUrl } from './chat/GifPicker';
@@ -36,6 +35,8 @@ interface ChatPanelProps {
   onListenTogether?: (url: string, kind: MusicState['kind'], title: string, artist: string) => void;
   /** Watch a shared video in the synced movie player. */
   onWatchTogether?: (url: string, title: string) => void;
+  /** Open the room invite sheet from the chat menu. */
+  onInvite?: () => void;
   onTyping: (typing: boolean) => void;
   onAction: (action: InteractionAction) => void;
   onEmote?: (emote: EmoteType) => void;
@@ -205,6 +206,7 @@ export function ChatPanel({
   onEdit,
   onListenTogether,
   onWatchTogether,
+  onInvite,
   partnerSeenId,
   partner,
   onClose,
@@ -225,6 +227,11 @@ export function ChatPanel({
   const [isTouch, setIsTouch] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [search, setSearch] = useState('');
+  const [chatMenuOpen, setChatMenuOpen] = useState(false);
+  const [mediaOnly, setMediaOnly] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [chatTheme, setChatTheme] = useState<'ocean' | 'ember' | 'royal'>('ocean');
+  const [disappearingHint, setDisappearingHint] = useState(false);
   const [pinnedId, setPinnedId] = useState<string | null>(null);
   const [lightbox, setLightbox] = useState<{ src: string; kind: 'image' | 'gif' } | null>(null);
   const [songOpen, setSongOpen] = useState(false);
@@ -248,19 +255,71 @@ export function ChatPanel({
   const detachRef = useRef<(() => void) | null>(null);
   const lastTap = useRef<{ id: string; at: number }>({ id: '', at: 0 });
   const longPress = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const firstScroll = useRef(true);
+  const stickRef = useRef(true);
+  const lastCountRef = useRef(0);
+  const rafRef = useRef(0);
+  const settleTimersRef = useRef<number[]>([]);
+  const forcePinRef = useRef(false);
 
   const byId = useMemo(() => new Map(messages.map((message) => [message.id, message])), [messages]);
   const rows = useMemo(() => groupRows(messages, myId), [messages, myId]);
   const roomId = messages[0]?.roomId ?? '';
   const searchTerm = search.trim().toLowerCase();
-  const shownRows = useMemo(
-    () =>
-      searchTerm
-        ? rows.filter((row) => row.message.text.toLowerCase().includes(searchTerm))
-        : rows,
-    [rows, searchTerm],
-  );
+  const shownRows = useMemo(() => {
+    let next = rows;
+    if (searchTerm) next = next.filter((row) => row.message.text.toLowerCase().includes(searchTerm));
+    if (mediaOnly) {
+      next = next.filter((row) => {
+        const m = row.message;
+        if (m.kind === 'image' || m.kind === 'gif' || m.kind === 'video' || m.kind === 'audio') return true;
+        return m.kind === 'text' && (/(https?:\/\/[^\s<>"']+)/i.test(m.text) || parseSongShare(m.text) !== null);
+      });
+    }
+    return next;
+  }, [mediaOnly, rows, searchTerm]);
+
+  // ---------------------------------------------------------- auto-scroll --
+  // Only ever move the message list itself. Calling scrollIntoView() here used
+  // to scroll the page / mobile drawer ancestors and fight the list, which made
+  // the chat jump upward and hide the newest message on Android.
+  const pinToLatest = useCallback((smooth = false) => {
+    const list = listRef.current;
+    if (!list) return;
+    stickRef.current = true;
+    const apply = () => {
+      if (!listRef.current) return;
+      if (smooth) {
+        try {
+          list.scrollTo({ top: list.scrollHeight, behavior: 'smooth' });
+        } catch {
+          list.scrollTop = list.scrollHeight;
+        }
+      } else {
+        list.scrollTop = list.scrollHeight;
+      }
+    };
+    apply();
+    window.cancelAnimationFrame(rafRef.current);
+    rafRef.current = window.requestAnimationFrame(() => {
+      apply();
+      rafRef.current = window.requestAnimationFrame(apply);
+    });
+    // The keyboard, composer growth and image decoding can all change the
+    // viewport a few frames after a send — settle once more for each case.
+    const timer = window.setTimeout(apply, 140);
+    const timer2 = window.setTimeout(apply, 380);
+    settleTimersRef.current.push(timer, timer2);
+    if (settleTimersRef.current.length > 10) {
+      settleTimersRef.current.splice(0, settleTimersRef.current.length - 10).forEach((id) => window.clearTimeout(id));
+    }
+    setAtBottom(true);
+    setNewCount(0);
+  }, []);
+
+  const isNearLatest = useCallback((list: HTMLDivElement | null) => {
+    if (!list) return true;
+    return list.scrollHeight - list.scrollTop - list.clientHeight <= 88;
+  }, []);
 
   // Pinned message: kept per room on this device (no server round-trip).
   useEffect(() => {
@@ -289,13 +348,22 @@ export function ChatPanel({
   const pinnedMessage = pinnedId ? byId.get(pinnedId) : null;
 
   const jumpTo = useCallback((messageId: string) => {
+    const list = listRef.current;
     const element = document.getElementById(`chat-msg-${messageId}`);
-    if (!element) return;
-    scrollToElement(element, { block: 'center' });
+    if (!list || !element || !list.contains(element)) return;
+    // Scroll only the message list — never the window or drawer ancestors.
+    const targetTop = Math.max(0, element.offsetTop - list.clientHeight / 2 + element.offsetHeight / 2);
+    try {
+      list.scrollTo({ top: targetTop, behavior: 'smooth' });
+    } catch {
+      list.scrollTop = targetTop;
+    }
+    stickRef.current = false;
+    setAtBottom(false);
     element.animate?.(
       [
-        { boxShadow: '0 0 0 2px rgba(255,92,240,0.9)' },
-        { boxShadow: '0 0 0 2px rgba(255,92,240,0)' },
+        { boxShadow: '0 0 0 2px rgba(29, 122, 255, 0.95)' },
+        { boxShadow: '0 0 0 2px rgba(255, 45, 85, 0)' },
       ],
       { duration: 1600 },
     );
@@ -303,31 +371,73 @@ export function ChatPanel({
 
   useEffect(() => {
     setIsTouch(window.matchMedia?.('(pointer: coarse)').matches ?? false);
-  }, []);
+    try {
+      setMuted(window.localStorage.getItem(`luminova.chat.muted.${roomId}`) === '1');
+      const savedTheme = window.localStorage.getItem('luminova.chat.theme');
+      if (savedTheme === 'ember' || savedTheme === 'royal' || savedTheme === 'ocean') setChatTheme(savedTheme);
+    } catch {
+      /* storage blocked — defaults are fine */
+    }
+  }, [roomId]);
 
+  // Follow the live list on first paint, new messages, partner typing, images
+  // decoding and keyboard/composer resizes. Only pin when the reader is already
+  // at the bottom (or just sent something themselves); otherwise count unread.
   useEffect(() => {
-    if (firstScroll.current) {
-      firstScroll.current = false;
-      endRef.current?.scrollIntoView({ block: 'end' });
+    const list = listRef.current;
+    if (!list) return;
+    const previous = lastCountRef.current;
+    const grew = messages.length > previous;
+    lastCountRef.current = messages.length;
+    const newest = messages[messages.length - 1];
+    const newestIsMine = Boolean(newest && newest.senderId === myId);
+    const force = messages.length <= 1 || (grew && (newestIsMine || forcePinRef.current));
+    forcePinRef.current = false;
+    if (force || (grew && stickRef.current)) {
+      pinToLatest(false);
       return;
     }
-    // Decide from the live element instead of the `atBottom` state: the state
-    // can lag one scroll event behind, which made the list jump when a new
-    // message arrived right after the user scrolled back to the bottom.
-    const list = listRef.current;
-    const nearBottom = list
-      ? list.scrollHeight - list.scrollTop - list.clientHeight < 140
-      : atBottom;
-    if (nearBottom) {
-      scrollToElement(endRef.current, { block: 'end' });
-      setAtBottom(true);
-      setNewCount(0);
-    } else {
-      setNewCount((count) => count + 1);
+    if (grew) setNewCount((count) => count + Math.max(1, messages.length - previous));
+  }, [messages, myId, pinToLatest]);
+
+  useEffect(() => {
+    if (typing && stickRef.current) pinToLatest(false);
+  }, [typing, pinToLatest]);
+
+  useEffect(() => {
+    if (picker || draft.trim()) {
+      if (stickRef.current) pinToLatest(false);
     }
-    // Only react to new messages, not to every re-render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [messages.length]);
+  }, [picker, draft, pinToLatest]);
+
+  useEffect(() => {
+    // Initial paint + images / fonts that load after mount.
+    pinToLatest(false);
+    const list = listRef.current;
+    if (!list || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      if (stickRef.current) pinToLatest(false);
+    });
+    observer.observe(list);
+    if (endRef.current) observer.observe(endRef.current);
+    Array.from(list.querySelectorAll('img')).forEach((img) => observer.observe(img));
+    return () => observer.disconnect();
+  }, [pinToLatest]);
+
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const onResize = () => {
+      if (stickRef.current) pinToLatest(false);
+    };
+    viewport.addEventListener('resize', onResize);
+    return () => viewport.removeEventListener('resize', onResize);
+  }, [pinToLatest]);
+
+  useEffect(() => () => {
+    window.cancelAnimationFrame(rafRef.current);
+    settleTimersRef.current.forEach((id) => window.clearTimeout(id));
+  }, []);
 
   useEffect(() => {
     const element = inputRef.current;
@@ -365,6 +475,7 @@ export function ChatPanel({
     const apply = () => {
       root.style.setProperty('--luminova-viewport-height', `${Math.round(viewport.height)}px`);
       root.style.setProperty('--luminova-viewport-top', `${Math.round(viewport.offsetTop)}px`);
+      if (stickRef.current) pinToLatest(false);
     };
     apply();
     viewport.addEventListener('resize', apply);
@@ -375,7 +486,7 @@ export function ChatPanel({
       root.style.removeProperty('--luminova-viewport-height');
       root.style.removeProperty('--luminova-viewport-top');
     };
-  }, [onClose]);
+  }, [onClose, pinToLatest]);
 
   const signalTyping = useCallback(() => {
     if (!typingSent.current) {
@@ -433,6 +544,7 @@ export function ChatPanel({
         if (isGifUrl(value)) finalKind = 'gif';
         else if (IMAGE_URL_RE.test(value) && !value.includes(' ')) finalKind = 'image';
       }
+      forcePinRef.current = true;
       onSend(value, finalKind, replyTo?.id ?? null);
       if (finalKind === 'text') {
         const mood = classifyMood(value);
@@ -445,8 +557,9 @@ export function ChatPanel({
       setReplyTo(null);
       setDraft('');
       stopTyping();
+      requestAnimationFrame(() => pinToLatest(false));
     },
-    [onSend, replyTo, onEmote, onAction, stopTyping, editing, onEdit],
+    [onSend, replyTo, onEmote, onAction, stopTyping, editing, onEdit, pinToLatest],
   );
 
   function handleChange(value: string) {
@@ -651,15 +764,15 @@ export function ChatPanel({
 
   return (
     <div
-      className={`relative flex h-full min-h-0 flex-col overflow-hidden rounded-3xl border border-white/15 bg-[#140b22]/90 backdrop-blur-xl ${className}`}
+      className={`chat-theme-${chatTheme} relative flex h-full min-h-0 flex-col overflow-hidden rounded-3xl border border-white/15 bg-[#061a3d]/95 backdrop-blur-xl ${className}`}
     >
       {/* ------------------------------------------------------------ header */}
-      <header className="flex items-center gap-3 border-b border-white/10 px-3 py-2.5 sm:px-4">
+      <header className="relative flex items-center gap-2.5 border-b border-white/10 bg-gradient-to-r from-[#0b2a61]/90 via-[#0a2148]/80 to-[#1d7aff]/20 px-3 py-2.5 sm:px-4">
         {onClose && (
           <button
             type="button"
             onClick={onClose}
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-lg text-white/80 transition hover:bg-white/10"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-white/15 bg-white/10 text-xl leading-none text-white transition active:scale-90"
             aria-label="Close chat"
           >
             ‹
@@ -667,36 +780,39 @@ export function ChatPanel({
         )}
         <div className="relative shrink-0">
           <div
-            className="grid h-10 w-10 place-items-center rounded-full text-base font-bold text-white shadow-lg"
+            className="grid h-10 w-10 place-items-center rounded-full text-base font-bold text-white shadow-lg ring-2 ring-white/25"
             style={{
               background: partner?.accent
-                ? `linear-gradient(135deg, ${partner.accent}, #FF5CF0)`
-                : 'linear-gradient(135deg, #FF4D67, #FF5CF0)',
+                ? `linear-gradient(135deg, ${partner.accent}, #1d7aff)`
+                : 'linear-gradient(135deg, #ff2d55, #1d7aff)',
             }}
             aria-hidden
           >
             {partnerName.slice(0, 1).toUpperCase()}
           </div>
           <span
-            className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-[#140b22] ${
+            className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-[#0a2148] ${
               partner?.online ? 'bg-emerald-400' : 'bg-white/30'
             }`}
           />
         </div>
         <div className="min-w-0 flex-1">
-          <h3 className="truncate text-sm font-semibold">{partnerName}</h3>
-          <p className={`truncate text-[11px] ${typing ? 'text-[#FF8FAB]' : 'text-white/45'}`}>
-            {status}
-            {partner?.online && !typing ? ' · you two are connected' : ''}
-          </p>
+          <p className="text-[9px] font-bold uppercase tracking-[0.24em] text-white/45">Our messages</p>
+          <div className="flex items-baseline gap-2">
+            <h3 className="truncate text-sm font-semibold">{partnerName}</h3>
+            <p className={`truncate text-[11px] ${typing ? 'text-[#ff9db0]' : 'text-white/50'}`}>{status}</p>
+          </div>
         </div>
         <button
           type="button"
           onClick={() => {
             setSearchOpen((value) => !value);
             setSearch('');
+            setChatMenuOpen(false);
           }}
-          className="grid h-9 w-9 place-items-center rounded-full text-base transition hover:bg-white/10"
+          className={`grid h-9 w-9 place-items-center rounded-full border text-base transition active:scale-90 ${
+            searchOpen ? 'border-white/40 bg-white/20' : 'border-white/10 bg-white/[0.06] hover:bg-white/15'
+          }`}
           aria-label={searchOpen ? 'Close search' : 'Search messages'}
           title="Search messages"
         >
@@ -704,14 +820,116 @@ export function ChatPanel({
         </button>
         <button
           type="button"
-          onClick={() => setPicker((value) => (value === 'emoji' ? null : 'emoji'))}
-          className="grid h-9 w-9 place-items-center rounded-full text-lg transition hover:bg-white/10"
+          onClick={() => { setPicker((value) => (value === 'emoji' ? null : 'emoji')); setChatMenuOpen(false); }}
+          className="grid h-9 w-9 place-items-center rounded-full border border-white/10 bg-white/[0.06] text-lg transition hover:bg-white/15 active:scale-90"
           aria-label="Open emoji and stickers"
           title="Emoji, stickers and GIFs"
         >
           😊
         </button>
+        <button
+          type="button"
+          onClick={() => setChatMenuOpen((value) => !value)}
+          className={`grid h-9 w-9 place-items-center rounded-full border text-lg transition active:scale-90 ${
+            chatMenuOpen ? 'border-white/40 bg-white/20' : 'border-white/10 bg-white/[0.06] hover:bg-white/15'
+          }`}
+          aria-label="Chat options"
+          aria-expanded={chatMenuOpen}
+          title="Chat options"
+        >
+          ⋯
+        </button>
+
+        <AnimatePresence>
+          {chatMenuOpen && (
+            <>
+              <button
+                type="button"
+                className="fixed inset-0 z-20 cursor-default"
+                aria-label="Close chat options"
+                onClick={() => setChatMenuOpen(false)}
+              />
+              <motion.div
+                initial={{ opacity: 0, y: -6, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -4, scale: 0.97 }}
+                transition={{ duration: 0.14 }}
+                className="absolute right-3 top-[calc(100%+6px)] z-30 w-64 overflow-hidden rounded-2xl border border-white/15 bg-[#0a2148]/98 p-1.5 text-left text-xs text-white shadow-2xl backdrop-blur-xl"
+                role="menu"
+              >
+                {onInvite && (
+                  <button type="button" role="menuitem" className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 hover:bg-white/10" onClick={() => { onInvite(); setChatMenuOpen(false); }}>
+                    <span>👥</span> Invite another person
+                  </button>
+                )}
+                <button type="button" role="menuitem" className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 hover:bg-white/10" onClick={() => { setSearchOpen(true); setSearch(''); setChatMenuOpen(false); }}>
+                  <span>🔍</span> Search chat
+                </button>
+                <button type="button" role="menuitem" className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-2 hover:bg-white/10 ${mediaOnly ? 'bg-white/10' : ''}`} onClick={() => { setMediaOnly((v) => !v); setSearchOpen(false); setChatMenuOpen(false); }}>
+                  <span>🖼️</span> Media, links &amp; docs {mediaOnly ? <span className="ml-auto text-[10px] text-[#60a5fa]">ON</span> : null}
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 hover:bg-white/10"
+                  onClick={() => {
+                    const next = !muted;
+                    setMuted(next);
+                    try { if (roomId) window.localStorage.setItem(`luminova.chat.muted.${roomId}`, next ? '1' : '0'); } catch { /* storage blocked */ }
+                    setChatMenuOpen(false);
+                  }}
+                >
+                  <span>{muted ? '🔕' : '🔔'}</span> {muted ? 'Unmute notifications' : 'Mute notifications'}
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 hover:bg-white/10"
+                  onClick={() => {
+                    const order: Array<typeof chatTheme> = ['ocean', 'ember', 'royal'];
+                    const next = order[(order.indexOf(chatTheme) + 1) % order.length];
+                    setChatTheme(next);
+                    try { window.localStorage.setItem('luminova.chat.theme', next); } catch { /* storage blocked */ }
+                  }}
+                >
+                  <span>🎨</span> Chat theme <span className="ml-auto rounded-full bg-white/10 px-2 py-0.5 text-[10px] capitalize">{chatTheme}</span>
+                </button>
+                <button type="button" role="menuitem" className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 hover:bg-white/10" onClick={() => { setSongOpen(true); setPicker(null); setChatMenuOpen(false); }}>
+                  <span>🎵</span> Listen together
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 hover:bg-white/10"
+                  onClick={() => {
+                    const lines = messages.map((m) => `[${new Date(m.createdAt).toLocaleString()}] ${m.senderName}: ${m.kind === 'text' ? m.text : `[${m.kind}]`}`);
+                    const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
+                    const link = document.createElement('a');
+                    link.href = URL.createObjectURL(blob);
+                    link.download = `luminova-chat-${roomId || 'room'}.txt`;
+                    link.click();
+                    window.setTimeout(() => URL.revokeObjectURL(link.href), 1500);
+                    setChatMenuOpen(false);
+                  }}
+                >
+                  <span>⬇️</span> Export chat (.txt)
+                </button>
+                <button type="button" role="menuitem" className="flex w-full items-start gap-2 rounded-xl px-2.5 py-2 text-left hover:bg-white/10" onClick={() => { setDisappearingHint((v) => !v); setChatMenuOpen(false); }}>
+                  <span>⏳</span>
+                  <span>Disappearing messages <span className="block text-[10px] font-normal text-white/45">Server retention required — not active yet</span></span>
+                </button>
+              </motion.div>
+            </>
+          )}
+        </AnimatePresence>
       </header>
+
+      {disappearingHint && (
+        <div className="flex items-start gap-2 border-b border-white/10 bg-[#ff2d55]/10 px-3 py-1.5 text-[11px] text-white/70">
+          <span className="min-w-0 flex-1">Disappearing messages need encrypted server-side retention — we have not enabled it rather than pretend it deletes for both of you.</span>
+          <button type="button" onClick={() => setDisappearingHint(false)} className="text-white/50" aria-label="Dismiss note">✕</button>
+        </div>
+      )}
 
       <AnimatePresence initial={false}>
         {searchOpen && (
@@ -727,7 +945,7 @@ export function ChatPanel({
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder="Search this chat…"
-                className="min-w-0 flex-1 rounded-full border border-white/15 bg-white/10 px-3.5 py-1.5 text-xs text-white outline-none placeholder:text-white/35 focus:border-[#FF5CF0]/60"
+                className="min-w-0 flex-1 rounded-full border border-white/15 bg-white/10 px-3.5 py-1.5 text-xs text-white outline-none placeholder:text-white/35 focus:border-[#1d7aff]/60"
               />
               {searchTerm && (
                 <span className="whitespace-nowrap text-[10px] text-white/45">
@@ -754,7 +972,7 @@ export function ChatPanel({
         <button
           type="button"
           onClick={() => jumpTo(pinnedMessage.id)}
-          className="flex items-center gap-2 border-b border-white/10 bg-[#FF5CF0]/10 px-3 py-1.5 text-left text-[11px] text-white/70 transition hover:bg-[#FF5CF0]/15"
+          className="flex items-center gap-2 border-b border-white/10 bg-[#1d7aff]/10 px-3 py-1.5 text-left text-[11px] text-white/70 transition hover:bg-[#1d7aff]/15"
           title="Jump to the pinned message"
         >
           <span className="shrink-0">📌</span>
@@ -784,16 +1002,18 @@ export function ChatPanel({
       )}
 
       {/* ---------------------------------------------------------- messages */}
+      <div className="relative min-h-0 flex-1">
       <div
         ref={listRef}
-        className="scroll-thin relative flex-1 overflow-y-auto overscroll-contain px-3 py-3 sm:px-4"
+        className="chat-list scroll-thin absolute inset-0 overflow-y-auto overscroll-contain px-3 py-3 sm:px-4"
         onScroll={(event) => {
           const element = event.currentTarget;
-          const near = element.scrollHeight - element.scrollTop - element.clientHeight < 90;
-          setAtBottom(near);
+          const near = isNearLatest(element);
+          stickRef.current = near;
+          setAtBottom((previous) => (previous === near ? previous : near));
           if (near) setNewCount(0);
         }}
-        onClick={() => setMenuFor(null)}
+        onClick={() => { setMenuFor(null); setChatMenuOpen(false); }}
       >
         {rows.length === 0 && (
           <div className="flex h-full flex-col items-center justify-center gap-2 py-10 text-center">
@@ -807,20 +1027,30 @@ export function ChatPanel({
         {rows.length > 0 && shownRows.length === 0 && (
           <div className="flex h-full flex-col items-center justify-center gap-2 py-10 text-center">
             <span className="text-3xl">🔍</span>
-            <p className="text-sm font-medium text-white/70">No messages match “{search.trim()}”</p>
+            <p className="text-sm font-medium text-white/70">
+              {mediaOnly ? 'No photos, videos, links or songs yet' : `No messages match “${search.trim()}”`}
+            </p>
             <button
               type="button"
-              onClick={() => setSearch('')}
+              onClick={() => { setSearch(''); setMediaOnly(false); }}
               className="rounded-full bg-white/10 px-3 py-1 text-xs text-white/70 hover:bg-white/20"
             >
-              Clear search
+              Clear filters
             </button>
           </div>
         )}
-        {searchTerm && shownRows.length > 0 && (
-          <p className="mb-2 px-1 text-[10px] uppercase tracking-wider text-white/35">
-            {shownRows.length} match{shownRows.length === 1 ? '' : 'es'} · clear the search to see the whole chat
-          </p>
+        {(searchTerm || mediaOnly) && shownRows.length > 0 && (
+          <div className="mb-2 flex flex-wrap items-center gap-2 px-1 text-[10px] uppercase tracking-wider text-white/45">
+            <span>
+              {shownRows.length} {mediaOnly ? 'media item' : 'match'}{shownRows.length === 1 ? '' : mediaOnly ? 's' : 'es'}
+              {searchTerm ? ` for “${search.trim()}”` : ''}
+            </span>
+            {mediaOnly && (
+              <button type="button" onClick={() => setMediaOnly(false)} className="rounded-full bg-white/10 px-2 py-0.5 normal-case text-white/70">
+                Media only · clear
+              </button>
+            )}
+          </div>
         )}
 
         <AnimatePresence initial={false}>
@@ -863,7 +1093,7 @@ export function ChatPanel({
                       {groupEnd && (
                         <div
                           className="grid h-6 w-6 place-items-center rounded-full text-[10px] font-bold text-white"
-                          style={{ background: partner?.accent ?? '#7B2CBF' }}
+                          style={{ background: partner?.accent ?? '#1e40af' }}
                           aria-hidden
                         >
                           {message.senderName.slice(0, 1).toUpperCase()}
@@ -896,20 +1126,11 @@ export function ChatPanel({
                       }}
                       className={`relative cursor-pointer select-text px-3.5 py-2 text-sm leading-relaxed shadow-lg transition ${
                         mine
-                          ? 'rounded-[20px] text-white'
-                          : 'rounded-[20px] border border-white/10 bg-white/[0.09] text-white/95'
+                          ? `chat-bubble-mine rounded-[20px] text-white ${deleted ? 'opacity-70' : ''}`
+                          : 'chat-bubble-theirs rounded-[20px] border border-white/20 text-[#082253]'
                       } ${groupStart ? (mine ? 'rounded-tr-md' : 'rounded-tl-md') : ''} ${
                         groupEnd ? (mine ? 'rounded-br-md' : 'rounded-bl-md') : ''
                       } ${deleted ? 'italic opacity-70' : ''}`}
-                      style={
-                        mine
-                          ? {
-                              background: deleted
-                                ? 'rgba(255,255,255,0.08)'
-                                : 'linear-gradient(135deg, rgba(255,77,103,0.92), rgba(255,92,240,0.8))',
-                            }
-                          : undefined
-                      }
                     >
                       {quoted && (
                         <div className="mb-1.5 rounded-xl border-l-2 border-white/50 bg-black/20 px-2 py-1 text-[11px]">
@@ -974,7 +1195,7 @@ export function ChatPanel({
                         </div>
                       ) : sticker ? (
                         <span className="flex flex-col items-center gap-0.5 py-1" title={sticker.label}>
-                          <span className="text-5xl leading-none drop-shadow-[0_6px_16px_rgba(255,92,240,0.35)]">
+                          <span className="text-5xl leading-none drop-shadow-[0_6px_16px_rgba(29, 122, 255,0.35)]">
                             {sticker.emoji}
                           </span>
                         </span>
@@ -994,7 +1215,7 @@ export function ChatPanel({
                       ) : songShare ? (
                         <span className="block w-64 max-w-full space-y-2" onClick={(event) => event.stopPropagation()}>
                           <span className="flex items-center gap-2.5">
-                            <span className="grid h-10 w-10 flex-none place-items-center rounded-full bg-gradient-to-br from-[#34D399] to-[#FF5CF0] text-lg shadow-lg" aria-hidden="true">
+                            <span className="grid h-10 w-10 flex-none place-items-center rounded-full bg-gradient-to-br from-[#38bdf8] to-[#1d7aff] text-lg shadow-lg" aria-hidden="true">
                               🎵
                             </span>
                             <span className="min-w-0">
@@ -1084,7 +1305,7 @@ export function ChatPanel({
                             key={emoji}
                             type="button"
                             onClick={() => react(message.id, emoji)}
-                            className="rounded-full border border-white/15 bg-[#22152f] px-1.5 py-0.5 text-[11px] shadow transition hover:scale-110"
+                            className="rounded-full border border-white/15 bg-[#0e2a58] px-1.5 py-0.5 text-[11px] shadow transition hover:scale-110"
                             title={`React ${emoji}`}
                           >
                             {emoji} {count}
@@ -1117,7 +1338,7 @@ export function ChatPanel({
                       animate={{ opacity: 1, y: 0, scale: 1 }}
                       exit={{ opacity: 0, y: 4, scale: 0.97 }}
                       transition={{ duration: 0.14 }}
-                      className={`relative z-10 mb-1 flex flex-wrap items-center gap-1 rounded-2xl border border-white/15 bg-[#1d1229] p-1.5 shadow-2xl ${
+                      className={`relative z-10 mb-1 flex flex-wrap items-center gap-1 rounded-2xl border border-white/15 bg-[#0d2652] p-1.5 shadow-2xl ${
                         mine ? 'ml-auto mr-8 w-fit' : 'ml-8 w-fit'
                       }`}
                       onClick={(event) => event.stopPropagation()}
@@ -1186,7 +1407,7 @@ export function ChatPanel({
                             onDelete(message.id);
                             setMenuFor(null);
                           }}
-                          className="rounded-full px-2 py-1 text-xs text-[#FF8FAB] transition hover:bg-white/10"
+                          className="rounded-full px-2 py-1 text-xs text-[#ff9db0] transition hover:bg-white/10"
                         >
                           Delete
                         </button>
@@ -1224,25 +1445,31 @@ export function ChatPanel({
         <div ref={endRef} />
       </div>
 
-      {/* jump to latest */}
+      {/* jump to latest — stays inside the list wrapper so it never covers the composer */}
       <AnimatePresence>
         {(!atBottom || newCount > 0) && (
           <motion.button
             type="button"
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 8 }}
-            onClick={() => {
-              scrollToElement(endRef.current, { block: 'end' });
-              setAtBottom(true);
-              setNewCount(0);
-            }}
-            className="absolute bottom-[168px] left-1/2 z-10 -translate-x-1/2 rounded-full border border-white/20 bg-[#241534]/95 px-3 py-1.5 text-[11px] font-medium text-white shadow-xl backdrop-blur"
+            initial={{ opacity: 0, y: 8, scale: 0.9 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 8, scale: 0.9 }}
+            onClick={() => pinToLatest(true)}
+            className="chat-latest-btn"
+            aria-label={newCount > 0 ? `Jump to ${newCount} new messages` : 'Jump to latest message'}
+            title="Jump to the latest message"
           >
-            {newCount > 0 ? `${newCount} new message${newCount > 1 ? 's' : ''}` : 'Latest'} ↓
+            <span aria-hidden="true" className="text-sm leading-none">↓</span>
+            {newCount > 0 ? (
+              <span className="grid min-w-5 place-items-center rounded-full bg-white px-1 text-[10px] font-extrabold text-[#0a2148]">
+                {newCount > 99 ? '99+' : newCount}
+              </span>
+            ) : (
+              <span>Latest</span>
+            )}
           </motion.button>
         )}
       </AnimatePresence>
+      </div>
 
       {/* ------------------------------------------------------- picker sheet */}
       <AnimatePresence initial={false}>
@@ -1252,7 +1479,7 @@ export function ChatPanel({
             animate={{ height: 236, opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
             transition={{ duration: 0.18 }}
-            className="overflow-hidden border-t border-white/10 bg-[#170d26]"
+            className="overflow-hidden border-t border-white/10 bg-[#091d41]"
           >
             <div className="flex items-center gap-1 px-3 pt-2">
               {(
@@ -1307,7 +1534,7 @@ export function ChatPanel({
 
       {/* ---------------------------------------------------------- composer */}
       <div
-        className="border-t border-white/10 p-2.5 sm:p-3"
+        className="chat-composer-bar border-t border-white/10 p-2.5 sm:p-3"
         style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
       >
         <AnimatePresence>
@@ -1316,7 +1543,7 @@ export function ChatPanel({
               initial={{ opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: 'auto' }}
               exit={{ opacity: 0, height: 0 }}
-              className="mb-2 flex items-center gap-2 overflow-hidden rounded-xl border-l-2 border-[#FF5CF0] bg-white/[0.07] px-3 py-1.5 text-xs"
+              className="mb-2 flex items-center gap-2 overflow-hidden rounded-xl border-l-2 border-[#1d7aff] bg-white/[0.07] px-3 py-1.5 text-xs"
             >
               <div className="min-w-0 flex-1">
                 <p className="font-semibold text-white/80">Replying to {replyTo.senderName}</p>
@@ -1361,7 +1588,7 @@ export function ChatPanel({
           )}
         </AnimatePresence>
 
-        {chatError && <p className="mb-2 text-xs text-[#FF8FAB]">{chatError}</p>}
+        {chatError && <p className="mb-2 text-xs text-[#ff9db0]">{chatError}</p>}
 
         <AnimatePresence>
           {songOpen && (
@@ -1471,7 +1698,7 @@ export function ChatPanel({
                 type="button"
                 onClick={() => stopRecording()}
                 className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-lg text-white shadow-lg transition hover:scale-105"
-                style={{ background: 'linear-gradient(135deg, #FF4D67, #FF5CF0)' }}
+                style={{ background: 'linear-gradient(135deg, #ff2d55, #1d7aff)' }}
                 aria-label="Send voice note"
               >
                 ➤
@@ -1533,6 +1760,11 @@ export function ChatPanel({
                   }
                 }}
                 onBlur={stopTyping}
+                onFocus={() => {
+                  stickRef.current = true;
+                  requestAnimationFrame(() => pinToLatest(false));
+                  window.setTimeout(() => pinToLatest(false), 260);
+                }}
                 placeholder={
                   editing
                     ? 'Edit your message…'
@@ -1547,7 +1779,7 @@ export function ChatPanel({
                   type="button"
                   onClick={() => sendPayload(draft, 'text')}
                   className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-lg text-white shadow-lg transition hover:scale-105 active:scale-95"
-                  style={{ background: 'linear-gradient(135deg, #FF4D67, #FF5CF0)' }}
+                  style={{ background: 'linear-gradient(135deg, #ff2d55, #1d7aff)' }}
                   aria-label={editing ? 'Save edit' : 'Send message'}
                 >
                   {editing ? '✓' : '➤'}

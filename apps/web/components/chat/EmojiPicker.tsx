@@ -82,7 +82,7 @@ export function EmojiPicker({ onPick }: { onPick: (emoji: string) => void }) {
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           placeholder="Search emoji (heart, laugh, bear…)"
-          className="w-full rounded-full border border-white/15 bg-white/10 px-3.5 py-1.5 text-xs text-white outline-none placeholder:text-white/35 focus:border-[#FF5CF0]/60"
+          className="w-full rounded-full border border-white/15 bg-white/10 px-3.5 py-1.5 text-xs text-white outline-none placeholder:text-white/35 focus:border-[#1d7aff]/60"
           autoCapitalize="none"
         />
       </div>

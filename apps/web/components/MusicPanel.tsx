@@ -440,6 +440,9 @@ export function MusicPanel({
   const karaokeCtxRef = useRef<AudioContext | null>(null);
   const karaokeTimerRef = useRef<number | null>(null);
   const [resolving, setResolving] = useState(false);
+  const [audioBlocked, setAudioBlocked] = useState(false);
+  const musicSourceRef = useRef(musicSource);
+  musicSourceRef.current = musicSource;
   // Resolved YouTube ids are cached per title/artist so a next-track switch
   // never waits on (or fails because of) a repeated lookup.
   const resolvedCacheRef = useRef<Map<string, string>>(new Map());
@@ -599,10 +602,11 @@ export function MusicPanel({
   const launchAt = useCallback(async (
     list: MusicQueueItem[],
     index: number,
-    options: { fromIndex?: number; fromUrl?: string; autoplay?: boolean } = {},
+    options: { fromIndex?: number; fromUrl?: string; autoplay?: boolean; skipResolve?: boolean } = {},
   ) => {
     if (!list.length || index < 0 || index >= list.length) return;
     setError('');
+    setAudioBlocked(false);
     setUrl('');
     setSelectedTrack({ id: list[index].id, title: list[index].title });
     const token = ++resolveTokenRef.current;
@@ -612,13 +616,21 @@ export function MusicPanel({
     if (!youtubeId && !target.full && target.kind !== 'youtube') {
       youtubeId = resolvedCacheRef.current.get(cacheKey);
     }
-    const needsResolve = !youtubeId && !target.full && target.kind !== 'youtube';
+    // Android fix: a 30-second preview starts immediately. Only the explicit
+    // "Full songs" source (or a queue entry that is already a full song) pays
+    // the cost of resolving a YouTube video first.
+    const wantsFull =
+      musicSourceRef.current === 'full' || target.full === true || target.kind === 'youtube' || Boolean(youtubeId);
+    const needsResolve =
+      wantsFull && !options.skipResolve && !youtubeId && !target.full && target.kind !== 'youtube';
     if (needsResolve) setResolving(true);
     try {
       if (needsResolve) {
         // A catalogue entry is only a 30s sample: fetch the full song from
         // YouTube first and fall back to the preview only if it has no match.
         try {
+          const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+          const timeout = window.setTimeout(() => controller?.abort(), 6500);
           const params = new URLSearchParams({
             q: `${target.title} ${target.artist}`.trim(),
             resolve: '1',
@@ -626,7 +638,8 @@ export function MusicPanel({
             artist: target.artist,
             duration: String(target.duration || 0),
           });
-          const response = await fetch(`/api/music?${params.toString()}`);
+          const response = await fetch(`/api/music?${params.toString()}`, controller ? { signal: controller.signal } : undefined);
+          window.clearTimeout(timeout);
           const data = (await response.json().catch(() => null)) as { ok?: boolean; youtubeId?: string } | null;
           if (data?.ok && data.youtubeId) {
             youtubeId = data.youtubeId;
@@ -944,9 +957,28 @@ export function MusicPanel({
 
   const handleYouTubeError = useCallback((code: number) => {
     // 2/5 = bad request/html5 issue, 100 = removed, 101/150 = owner disabled embedding.
+    const current = currentStateRef.current;
+    const list = current?.queue ?? [];
+    const index = typeof current?.queueIndex === 'number' ? current.queueIndex : -1;
+    const item = index >= 0 ? list[index] : null;
+    // If this queue row still carries a real 30-second audio preview, play it
+    // instead of failing: Android users then at least hear the song together.
+    if (item && item.preview && !/youtube\.com|youtu\.be/i.test(item.preview)) {
+      setShelfNote(`YouTube blocked "${item.title}" here — playing its 30s preview instead.`);
+      onLoad(item.preview, 'audio', {
+        queue: list,
+        queueIndex: index,
+        playing: true,
+        autoplay: current?.autoplay !== false,
+        repeat: current?.repeat ?? 'off',
+        fromIndex: index,
+        fromUrl: current?.url,
+      });
+      return;
+    }
     if ([2, 5, 100, 101, 150].includes(code) && tryAutoSkip('That video cannot be embedded')) return;
-    setError(`YouTube could not play this track (error ${code}). Tap ⏭ next, or pick another song.`);
-  }, [tryAutoSkip]);
+    setError(`YouTube could not play this track (error ${code}). Tap ⏭ next, or pick another song or the 30s preview shelf.`);
+  }, [onLoad, tryAutoSkip]);
 
   useEffect(() => {
     if (!state) return;
@@ -975,7 +1007,18 @@ export function MusicPanel({
       }
       if (state.playing) {
         if (audio.paused) {
-          void audio.play().catch(() => {
+          void audio.play().then(() => setAudioBlocked(false)).catch((cause: unknown) => {
+            const blocked =
+              typeof DOMException !== 'undefined' &&
+              cause instanceof DOMException &&
+              (cause.name === 'NotAllowedError' || cause.name === 'AbortError');
+            if (blocked) {
+              // Android WebView blocks programmatic playback after a socket
+              // broadcast. Keep the song queued and show an explicit tap button.
+              setAudioBlocked(true);
+              setError('Tap the red play button to start the song on this device — Android asks for one tap first.');
+              return;
+            }
             setPlaying(false);
             if (!tryAutoSkip('This audio source could not be played')) {
               setError('This audio source could not be played in your browser.');
@@ -1004,6 +1047,22 @@ export function MusicPanel({
       }
     }
   }, [commandYouTube, state, tryAutoSkip]);
+
+  // If Android held the first autoplay, the very next tap anywhere in the panel
+  // resumes the same audio element (a real user gesture is all it needs).
+  useEffect(() => {
+    if (!audioBlocked) return;
+    const retry = () => {
+      const audio = audioRef.current;
+      if (!audio) return;
+      void audio.play().then(() => {
+        setAudioBlocked(false);
+        setError('');
+      }).catch(() => undefined);
+    };
+    window.addEventListener('pointerdown', retry, { once: true });
+    return () => window.removeEventListener('pointerdown', retry);
+  }, [audioBlocked]);
 
   useEffect(() => {
     if (state?.kind !== 'soundcloud') return;
@@ -1120,10 +1179,21 @@ export function MusicPanel({
   const toggle = useCallback(() => {
     const next = !playing;
     setPlaying(next);
+    setAudioBlocked(false);
+    setError('');
     if (state?.kind === 'audio') {
       if (next) {
         if (canAnalyzeAudio(state.url)) setupVisualizer();
-        void audioRef.current?.play().catch(() => {
+        void audioRef.current?.play().then(() => setAudioBlocked(false)).catch((cause: unknown) => {
+          const blocked =
+            typeof DOMException !== 'undefined' &&
+            cause instanceof DOMException &&
+            (cause.name === 'NotAllowedError' || cause.name === 'AbortError');
+          if (blocked) {
+            setAudioBlocked(true);
+            setError('Android still needs one direct tap on the play button to start audio.');
+            return;
+          }
           setPlaying(false);
           setError('This audio source could not be played in your browser.');
         });
@@ -1362,7 +1432,7 @@ export function MusicPanel({
               type="button"
               onClick={() => setMusicSource(id)}
               className={`rounded-full px-2.5 py-1 text-[10px] font-semibold transition ${
-                musicSource === id ? 'bg-[#FF5CF0]/30 text-white' : 'bg-white/5 text-white/55 hover:bg-white/10'
+                musicSource === id ? 'bg-[#1d7aff]/30 text-white' : 'bg-white/5 text-white/55 hover:bg-white/10'
               }`}
             >
               {label}
@@ -1405,12 +1475,12 @@ export function MusicPanel({
                   onClick={() => playDeezerTrack(track)}
                   className={`group w-24 shrink-0 overflow-hidden rounded-xl border text-left transition hover:border-white/30 hover:bg-white/10 ${
                     selectedTrack?.id === String(track.id)
-                      ? 'border-[#FF5CF0]/60 bg-[#FF5CF0]/10'
+                      ? 'border-[#1d7aff]/60 bg-[#1d7aff]/10'
                       : 'border-white/10 bg-white/[0.04]'
                   }`}
                   aria-label={`Play ${track.full ? 'full song' : 'preview'} ${track.title} by ${track.artist.name} together`}
                 >
-                  <div className="aspect-square bg-[#180f26]">
+                  <div className="aspect-square bg-[#081d40]">
                     {track.album.cover_medium ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img src={track.album.cover_medium} alt="" loading="lazy" className="h-full w-full object-cover transition group-hover:scale-105" />
@@ -1450,115 +1520,315 @@ export function MusicPanel({
           </div>
         </details>
 
-        {error && <p className="text-[11px] text-[#FF8FAB]" role="alert">{error}</p>}
+        {error && <p className="text-[11px] text-[#ff9db0]" role="alert">{error}</p>}
         {visualizerError && <p className="text-[10px] text-white/40" role="status">{visualizerError}</p>}
       </div>
     );
   }
 
+  const currentQueueItem = queueIndex >= 0 ? queue[queueIndex] : null;
+  const nowTitle =
+    currentQueueItem?.title ??
+    selectedTrack?.title ??
+    (parsedTrack ? 'Shared track' : 'Choose a song for the two of you');
+  const nowSubtitle =
+    currentQueueItem?.artist ??
+    (state
+      ? state.kind === 'youtube'
+        ? 'YouTube'
+        : state.kind === 'soundcloud'
+          ? 'SoundCloud'
+          : state.kind === 'spotify'
+            ? 'Spotify'
+            : 'Shared audio'
+      : 'Both of you hear the same music in sync');
+  const nowCover =
+    currentQueueItem?.cover ??
+    (selectedTrack
+      ? shelfTracks.find((track) => String(track.id) === selectedTrack.id)?.album.cover_medium
+      : undefined);
+  const shelfQuery = MUSIC_SHELVES.find((item) => item.id === shelf)?.query ?? 'love songs';
+  const hasNext =
+    queueIndex >= 0 && (queueIndex + 1 < queue.length || (repeat === 'all' && queue.length > 0));
+  const externalUrl = state?.url && /^https?:/i.test(state.url) ? state.url : null;
+  const sourceLabel =
+    state?.kind === 'youtube'
+      ? 'YouTube Music'
+      : state?.kind === 'spotify'
+        ? 'Spotify'
+        : state?.kind === 'soundcloud'
+          ? 'SoundCloud'
+          : 'source';
+
   return (
-    <div className="flex h-full flex-col gap-4">
-      <div className="relative flex min-h-[330px] flex-1 items-center justify-center overflow-hidden rounded-3xl border border-white/15 bg-gradient-to-br from-purple/40 via-black/30 to-love/30 p-8">
-        {state?.kind === 'audio' ? (
-          <>
-            <canvas ref={canvasRef} className="absolute inset-0 h-full w-full opacity-80" />
-            <audio
-              key={state.url}
-              ref={audioRef}
-              src={state.url}
-              onLoadedMetadata={(event) => setDuration(event.currentTarget.duration || 0)}
-              onTimeUpdate={(event) => setLocalTime(event.currentTarget.currentTime)}
-              onError={() => {
-                if (!tryAutoSkip('That audio link could not be played')) {
-                  setError('This audio source could not be played in your browser.');
-                }
-              }}
-              onEnded={() => {
-                setPlaying(false);
-                advanceRef.current();
-              }}
-            />
-          </>
-        ) : state?.kind === 'spotify' && spotifyPath ? (
-          <iframe
-            src={`https://open.spotify.com/embed${spotifyPath}?utm_source=luminova-love&theme=0`}
-            className="h-[340px] w-full rounded-2xl"
-            allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
-            loading="lazy"
-            title="Spotify shared music"
-          />
-        ) : state?.kind === 'soundcloud' ? (
-          <iframe
-            ref={frameRef}
-            src={soundcloudEmbedUrl(state.url)}
-            className="h-full w-full rounded-2xl"
-            allow="autoplay"
-            title="SoundCloud shared music"
-          />
-        ) : parsedTrack && (parsedTrack.youtubeVideoId || parsedTrack.youtubePlaylistId) ? (
-          <YouTubePlayerView
-            key={parsedTrack.youtubeVideoId ?? parsedTrack.youtubePlaylistId}
-            videoId={parsedTrack.youtubeVideoId}
-            playlistId={parsedTrack.youtubePlaylistId}
-            onReady={handleYouTubeReady}
-            onStateChange={handleYouTubeStateChange}
-            onError={handleYouTubeError}
-          />
-        ) : (
-          <div className="text-center">
-            <p className="text-6xl">🎵</p>
-            <p className="mt-4 font-heading text-2xl">A song for the two of you</p>
-            <p className="mt-2 text-sm text-white/55">Load a YouTube Music, SoundCloud, or direct audio track below.</p>
+    <div className="music-studio flex flex-col gap-4 text-white">
+      {/* Header + search (sketch: Listen Together) */}
+      <section className="music-hero p-4 sm:p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-[10px] font-bold uppercase tracking-[0.24em] text-white/55">Waves · music room</p>
+            <h2 className="mt-1 font-heading text-2xl font-bold sm:text-3xl">Listen Together</h2>
+            <p className="mt-1 max-w-md text-xs leading-relaxed text-white/65">
+              Search a song, pick a shelf and both of you hear the same track at the same moment.
+            </p>
           </div>
-        )}
-        {state && (
-          <div className="absolute inset-x-4 bottom-4 flex items-center gap-3 rounded-2xl bg-black/75 px-4 py-3 backdrop-blur-xl">
-            <button onClick={toggle} aria-label={playing ? 'Pause music' : 'Play music'} className="text-2xl">
-              {playing ? '⏸' : '▶️'}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              className={`pill-chip ${karaokeOpen ? 'pill-chip-active' : ''}`}
+              onClick={() => void toggleKaraoke()}
+              aria-pressed={karaokeOpen}
+              title="Karaoke teleprompter from your shared lyrics + live mic meter"
+            >
+              🎤 {karaokeOpen ? 'Stop karaoke' : 'Karaoke mode'}
             </button>
-            {queueIndex > 0 && (
-              <button onClick={() => playQueueIndex(queueIndex - 1)} aria-label="Previous song" title="Previous song in queue">⏮</button>
+          </div>
+        </div>
+
+        <form
+          className="music-search mt-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (musicSearch.trim()) void loadShelf(musicSearch.trim(), 48);
+          }}
+        >
+          <span aria-hidden="true">🔍</span>
+          <input
+            value={musicSearch}
+            onChange={(event) => setMusicSearch(event.target.value)}
+            placeholder="Search songs, artists, OSTs…"
+            aria-label="Search songs or an artist"
+          />
+          <button type="submit">Search</button>
+        </form>
+
+        <div className="mt-2.5 flex flex-wrap items-center gap-2">
+          {(
+            [
+              ['preview', '⚡ 30s previews'],
+              ['full', '🎧 Full songs'],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setMusicSource(id)}
+              className={`pill-chip ${musicSource === id ? 'pill-chip-active' : ''}`}
+              aria-pressed={musicSource === id}
+            >
+              {label}
+            </button>
+          ))}
+          <span className="text-[10px] text-white/50">
+            {musicSource === 'full'
+              ? 'Complete songs — YouTube first, open archive fallback'
+              : 'Instant samples — full song fetched from YouTube when available'}
+          </span>
+        </div>
+      </section>
+
+      {/* Now playing hero */}
+      <section className="music-now-card p-4 sm:p-5" aria-label="Now playing">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="relative h-24 w-24 shrink-0 overflow-hidden rounded-2xl border border-white/15 bg-[#081d40] sm:h-28 sm:w-28">
+            {nowCover ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={nowCover} alt="" className="h-full w-full object-cover" />
+            ) : (
+              <div className="grid h-full w-full place-items-center text-4xl" aria-hidden="true">🎵</div>
             )}
-            <button onClick={() => seek(-10)} aria-label="Back 10 seconds">⏪</button>
-            <span className="font-mono text-xs">{formatTime(localTime)} / {formatTime(duration)}</span>
-            <div className="h-1 flex-1 rounded-full bg-white/20" aria-label="Playback position">
-              <div className="h-full rounded-full bg-gradient-to-r from-love to-rose" style={{ width: `${duration > 0 ? Math.min(100, localTime / duration * 100) : 0}%` }} />
-            </div>
-            <button onClick={() => seek(10)} aria-label="Forward 10 seconds">⏩</button>
-            {(queueIndex < queue.length - 1 || repeat === 'all') && queueIndex >= 0 && (
-              <button onClick={() => playQueueIndex(queueIndex + 1)} aria-label="Next song" title={repeat === 'all' ? 'Next song (wraps to the first with repeat all)' : 'Next song in queue'}>⏭</button>
+            {playing && (
+              <span className="absolute bottom-1.5 left-1.5 rounded-full bg-[#ff2d55] px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-white">
+                Live
+              </span>
             )}
           </div>
+          <div className="min-w-0 flex-1">
+            <p className="section-eyebrow">{state ? 'Now playing together' : 'Ready when you are'}</p>
+            <h3 className="mt-1 truncate font-heading text-xl font-bold sm:text-2xl">{nowTitle}</h3>
+            <p className="truncate text-xs text-white/60">{nowSubtitle}</p>
+            <div className="mt-2.5 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                className="grid h-9 w-9 place-items-center rounded-full border border-white/20 bg-white/10 text-sm transition hover:bg-white/20 active:scale-90 disabled:opacity-35"
+                onClick={() => playQueueIndex(queueIndex - 1)}
+                disabled={queueIndex <= 0}
+                aria-label="Previous song"
+              >
+                ⏮
+              </button>
+              <button
+                type="button"
+                className="music-play-btn"
+                onClick={toggle}
+                disabled={!state && queue.length === 0}
+                aria-label={playing ? 'Pause music' : 'Play music'}
+                title={state ? (playing ? 'Pause for both' : 'Play for both') : 'Pick a song below'}
+              >
+                {playing ? '⏸' : '▶'}
+              </button>
+              <button
+                type="button"
+                className="grid h-9 w-9 place-items-center rounded-full border border-white/20 bg-white/10 text-sm transition hover:bg-white/20 active:scale-90 disabled:opacity-35"
+                onClick={() => playQueueIndex(queueIndex + 1)}
+                disabled={!hasNext}
+                aria-label="Next song"
+                title="Next song"
+              >
+                ⏭
+              </button>
+              <button
+                type="button"
+                className={`pill-chip ${autoplay ? 'pill-chip-active' : ''}`}
+                onClick={() => sync(playing, localTime, !autoplay)}
+                aria-pressed={autoplay}
+                title="Automatically play the next song in this list when one ends"
+              >
+                Autoplay {autoplay ? 'on' : 'off'}
+              </button>
+              <button
+                type="button"
+                className={`pill-chip ${repeat !== 'off' ? 'pill-chip-active' : ''}`}
+                onClick={cycleRepeat}
+                aria-pressed={repeat !== 'off'}
+                title="Repeat mode (shared): off → repeat all → repeat this song"
+              >
+                {repeatMeta.icon} {repeatMeta.label}
+              </button>
+            </div>
+          </div>
+          {state && (
+            <div className="flex w-full flex-col gap-1.5 sm:w-52">
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  className="rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-[11px] font-semibold transition hover:bg-white/20 active:scale-95"
+                  onClick={() => seek(-10)}
+                >
+                  ↺ 10s
+                </button>
+                <button
+                  type="button"
+                  className="rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-[11px] font-semibold transition hover:bg-white/20 active:scale-95"
+                  onClick={() => seek(10)}
+                >
+                  10s ↻
+                </button>
+              </div>
+              {externalUrl && (
+                <a
+                  className="rounded-full px-3 py-1.5 text-center text-[11px] font-bold text-white transition active:scale-95"
+                  style={{ background: 'linear-gradient(135deg,#1d7aff,#1e40af)' }}
+                  href={externalUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Open in {sourceLabel} ↗
+                </a>
+              )}
+            </div>
+          )}
+        </div>
+
+        {state ? (
+          <div className="mt-3 rounded-2xl border border-white/10 bg-black/25 p-2.5">
+            <div className="relative w-full overflow-hidden rounded-2xl bg-[#071c3f]">
+              {state.kind === 'audio' ? (
+                <>
+                  <canvas ref={canvasRef} className="absolute inset-0 h-full w-full opacity-70" />
+                  <audio
+                    key={state.url}
+                    ref={audioRef}
+                    src={state.url}
+                    onLoadedMetadata={(event) => setDuration(event.currentTarget.duration || 0)}
+                    onTimeUpdate={(event) => setLocalTime(event.currentTarget.currentTime)}
+                    onError={() => {
+                      if (!tryAutoSkip('That audio link could not be played')) {
+                        setError('This audio source could not be played in your browser.');
+                      }
+                    }}
+                    onEnded={() => {
+                      setPlaying(false);
+                      advanceRef.current();
+                    }}
+                  />
+                  <div className="grid h-16 place-items-center text-[11px] text-white/40">🎧 Audio visualizer</div>
+                </>
+              ) : state.kind === 'spotify' && spotifyPath ? (
+                <iframe
+                  src={`https://open.spotify.com/embed${spotifyPath}?utm_source=luminova-love&theme=0`}
+                  className="h-[180px] w-full rounded-2xl"
+                  allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
+                  loading="lazy"
+                  title="Spotify shared music"
+                />
+              ) : state.kind === 'soundcloud' ? (
+                <iframe
+                  ref={frameRef}
+                  src={soundcloudEmbedUrl(state.url)}
+                  className="h-[180px] w-full rounded-2xl"
+                  allow="autoplay"
+                  title="SoundCloud shared music"
+                />
+              ) : parsedTrack && (parsedTrack.youtubeVideoId || parsedTrack.youtubePlaylistId) ? (
+                <div className="aspect-video w-full overflow-hidden rounded-2xl">
+                  <YouTubePlayerView
+                    key={parsedTrack.youtubeVideoId ?? parsedTrack.youtubePlaylistId}
+                    videoId={parsedTrack.youtubeVideoId}
+                    playlistId={parsedTrack.youtubePlaylistId}
+                    onReady={handleYouTubeReady}
+                    onStateChange={handleYouTubeStateChange}
+                    onError={handleYouTubeError}
+                  />
+                </div>
+              ) : (
+                <div className="grid h-16 place-items-center text-[11px] text-white/40">Shared music</div>
+              )}
+            </div>
+
+            {audioBlocked && (
+              <button
+                type="button"
+                className="mt-2 flex w-full items-center justify-center gap-2 rounded-full px-4 py-2 text-xs font-bold text-white shadow-lg transition active:scale-[0.98]"
+                style={{ background: 'linear-gradient(135deg,#ff2d55,#e11d48)' }}
+                onClick={toggle}
+              >
+                ▶ Tap to start the song on this device
+              </button>
+            )}
+
+            <div className="mt-2 flex items-center gap-2">
+              <span className="font-mono text-[10px] text-white/55">{formatTime(localTime)}</span>
+              <input
+                type="range"
+                min={0}
+                max={Math.max(1, duration || 0)}
+                step={0.5}
+                value={Math.min(duration || 0, localTime)}
+                onChange={(event) => seek(Number(event.target.value) - localTime)}
+                className="h-1.5 flex-1 accent-[#ff2d55]"
+                aria-label="Seek in song"
+                disabled={!duration}
+              />
+              <span className="font-mono text-[10px] text-white/55">{formatTime(duration)}</span>
+            </div>
+          </div>
+        ) : (
+          <p className="mt-3 rounded-2xl border border-dashed border-white/15 bg-white/[0.04] px-3 py-2.5 text-xs text-white/55">
+            Nothing playing yet — search a song below and it starts for both of you at the same moment.
+          </p>
         )}
-      </div>
-
-      {lyricsPad}
-
-      <div className="flex justify-end">
-        <button
-          type="button"
-          onClick={() => void toggleKaraoke()}
-          aria-pressed={karaokeOpen}
-          className={`rounded-full px-4 py-2 text-xs font-bold transition active:scale-95 ${
-            karaokeOpen
-              ? 'bg-gradient-to-r from-fuchsia-500 to-rose-500 text-white shadow-[0_10px_28px_-10px_rgba(255,92,240,0.8)]'
-              : 'border border-fuchsia-300/40 bg-fuchsia-400/10 text-fuchsia-100 hover:bg-fuchsia-400/20'
-          }`}
-          title="Karaoke teleprompter from your shared lyrics + live mic meter"
-        >
-          🎤 {karaokeOpen ? 'Stop karaoke' : 'Karaoke mode'}
-        </button>
-      </div>
+      </section>
 
       {karaokeOpen && (
         <section
           aria-label="Karaoke teleprompter"
-          className="rounded-3xl border border-fuchsia-300/30 bg-gradient-to-br from-fuchsia-500/10 via-black/30 to-emerald-400/10 p-4 text-center"
+          className="rounded-3xl border border-[#60a5fa]/30 bg-gradient-to-br from-[#1d7aff]/15 via-[#061a3d]/60 to-[#ff2d55]/15 p-4 text-center"
         >
-          <p className="text-[10px] font-bold uppercase tracking-[0.25em] text-fuchsia-100/70">🎤 Karaoke · sing together</p>
+          <p className="text-[10px] font-bold uppercase tracking-[0.25em] text-[#93c5fd]">🎤 Karaoke · sing together</p>
           {karaokeLines.length > 0 ? (
             <>
-              <p className="mt-1 truncate text-sm text-white/35">{karaokeLines[karaokeIdx - 1] ?? '♪ ♪ ♪'}</p>
+              <p className="mt-1 truncate text-sm text-white/35">{karaokeLines[karaokeIdx - 1] ?? ' '}</p>
               <motion.p
                 key={karaokeIdx}
                 initial={{ opacity: 0, y: 8 }}
@@ -1567,11 +1837,11 @@ export function MusicPanel({
               >
                 {karaokeLines[karaokeIdx]}
               </motion.p>
-              <p className="truncate text-sm text-white/35">{karaokeLines[karaokeIdx + 1] ?? '♪ ♪ ♪'}</p>
+              <p className="truncate text-sm text-white/35">{karaokeLines[karaokeIdx + 1] ?? ' '}</p>
             </>
           ) : (
             <p className="mx-auto mt-2 max-w-md text-sm text-white/60">
-              Add lyrics in the ✍️ pad above — each line becomes a karaoke cue that follows the song for both of you.
+              Add lyrics in the pad below — each line becomes a karaoke cue that follows the song for both of you.
             </p>
           )}
           <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
@@ -1581,7 +1851,7 @@ export function MusicPanel({
               disabled={karaokeIdx <= 0}
               onClick={() => setKaraokeLineIdx(Math.max(0, karaokeIdx - 1))}
             >
-              ⏮ Line
+              ◀ Line
             </button>
             <span className="text-[11px] text-white/50">
               {karaokeLines.length ? `${karaokeIdx + 1}/${karaokeLines.length}` : 'no lines yet'}
@@ -1593,7 +1863,7 @@ export function MusicPanel({
               disabled={karaokeIdx >= karaokeLines.length - 1}
               onClick={() => setKaraokeLineIdx(Math.min(karaokeLines.length - 1, karaokeIdx + 1))}
             >
-              Line ⏭
+              Line ▶
             </button>
             {karaokeLineIdx !== null && (
               <button type="button" className="btn-ghost px-3 py-1.5 text-xs" onClick={() => setKaraokeLineIdx(null)}>
@@ -1603,7 +1873,7 @@ export function MusicPanel({
           </div>
           <div className="mx-auto mt-3 h-2.5 w-full max-w-sm overflow-hidden rounded-full bg-white/10" aria-label="Your voice level">
             <div
-              className="h-full bg-gradient-to-r from-emerald-300 via-amber-300 to-rose-400 transition-[width] duration-150"
+              className="h-full bg-gradient-to-r from-[#1d7aff] via-white to-[#ff2d55] transition-[width] duration-150"
               style={{ width: `${Math.round(karaokeLevel * 100)}%` }}
             />
           </div>
@@ -1611,209 +1881,175 @@ export function MusicPanel({
         </section>
       )}
 
-      <section className="rounded-3xl border border-white/15 bg-white/[0.04] p-4" aria-label="Love song catalogue">
+      {lyricsPad}
+
+      {/* Queue + saved playlists */}
+      {(queue.length > 0 || (onSavedPlaylistsChange && savedPlaylists.length > 0)) && (
+        <section className="dash-card p-4" aria-label="Shared queue">
+          <div className="flex flex-wrap items-end justify-between gap-2">
+            <div>
+              <p className="section-eyebrow">Up next</p>
+              <h3 className="section-heading mt-1 text-lg">Our queue</h3>
+            </div>
+            {queue.length > 0 && queueIndex >= 0 && onSavedPlaylistsChange && (
+              savingPlaylist ? (
+                <span className="inline-flex items-center gap-1">
+                  <input
+                    className="input h-8 w-36 rounded-full px-3 py-0.5 text-[11px]"
+                    value={playlistName}
+                    onChange={(event) => setPlaylistName(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') saveQueueAsPlaylist();
+                      if (event.key === 'Escape') setSavingPlaylist(false);
+                    }}
+                    placeholder="Playlist name…"
+                    maxLength={40}
+                    aria-label="Playlist name"
+                    autoFocus
+                  />
+                  <button
+                    type="button"
+                    className="rounded-full px-3 py-1 text-[11px] font-bold text-white"
+                    style={{ background: 'linear-gradient(135deg,#1d7aff,#1e40af)' }}
+                    onClick={saveQueueAsPlaylist}
+                  >
+                    Save
+                  </button>
+                  <button
+                    type="button"
+                    className="rounded-full border border-white/15 bg-white/5 px-2 py-1 text-[11px] text-white/60"
+                    onClick={() => setSavingPlaylist(false)}
+                    aria-label="Cancel saving playlist"
+                  >
+                    ✕
+                  </button>
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  className="pill-chip"
+                  onClick={() => setSavingPlaylist(true)}
+                  title="Save the current queue as a shared playlist you can tap to play anytime"
+                >
+                  ＋ Save queue as playlist
+                </button>
+              )
+            )}
+          </div>
+
+          {queue.length > 0 && (
+            <ol className="mt-3 space-y-1.5">
+              {queue.map((item, index) => {
+                const active = index === queueIndex;
+                return (
+                  <li key={`${item.id}-${index}`}>
+                    <button
+                      type="button"
+                      onClick={() => playQueueIndex(index)}
+                      className={`flex w-full items-center gap-2.5 rounded-2xl border px-2.5 py-2 text-left transition active:scale-[0.99] ${
+                        active
+                          ? 'border-[#ff2d55]/55 bg-[#ff2d55]/15'
+                          : 'border-white/10 bg-white/[0.04] hover:border-white/25 hover:bg-white/10'
+                      }`}
+                      title={`Play ${item.title} — ${item.artist}`}
+                    >
+                      <span
+                        className={`grid h-8 w-8 shrink-0 place-items-center rounded-xl text-xs font-bold ${
+                          active ? 'bg-[#ff2d55] text-white' : 'bg-white/10 text-white/60'
+                        }`}
+                        aria-hidden="true"
+                      >
+                        {active ? '▶' : index + 1}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-xs font-semibold text-white">{item.title}</span>
+                        <span className="block truncate text-[10px] text-white/50">
+                          {item.artist} · {item.youtubeId || item.kind === 'youtube' ? 'full song' : item.full ? 'full song' : '30s preview'}
+                        </span>
+                      </span>
+                      {active && <span className="shrink-0 text-[10px] font-bold uppercase tracking-wider text-[#ffd6de]">Now</span>}
+                    </button>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+
+          {onSavedPlaylistsChange && savedPlaylists.length > 0 && (
+            <div className="mt-3 flex flex-wrap items-center gap-1.5" aria-label="Saved playlists">
+              <span className="mr-0.5 text-[9px] font-bold uppercase tracking-wider text-white/40">🎶 Playlists</span>
+              {savedPlaylists.map((playlist) => (
+                <span
+                  key={playlist.id}
+                  className="inline-flex items-center gap-0.5 rounded-full border border-white/20 bg-white/10 py-0.5 pl-3 pr-1 text-[11px] font-semibold text-white"
+                >
+                  <button
+                    type="button"
+                    onClick={() => playSavedPlaylist(playlist)}
+                    title={`Play playlist ${playlist.name} (${playlist.items.length} songs) — both of you hear it`}
+                    className="transition hover:text-[#93c5fd]"
+                  >
+                    ▶ {playlist.name} · {playlist.items.length}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Delete playlist ${playlist.name}`}
+                    title="Delete this playlist"
+                    className="grid h-5 w-5 place-items-center rounded-full text-[10px] text-white/60 transition hover:bg-[#ff2d55] hover:text-white"
+                    onClick={() => deleteSavedPlaylist(playlist.id)}
+                  >
+                    ✕
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Shelves / mixes + song cards */}
+      <section className="dash-card p-4" aria-label="Love song catalogue">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div>
-            <p className="font-hand text-2xl leading-none text-white/60">our songs</p>
-            <h3 className="mt-1 font-heading text-lg font-semibold">Love catalogue {selectedTrack ? `· ${selectedTrack.title}` : ''}</h3>
-            <p className="mt-1 text-xs text-white/50">Previews are 30 seconds; the full song is fetched from YouTube automatically when it is not in the open archive.</p>
+            <p className="font-hand text-2xl leading-none text-[#ffd6de]">our songs</p>
+            <h3 className="section-heading mt-1 text-lg">
+              Mixes &amp; shelves {selectedTrack ? <span className="text-white/45">· {selectedTrack.title}</span> : null}
+            </h3>
           </div>
-          <div className="flex gap-2">
-            <input
-              className="input h-9 w-44 py-1.5 text-xs"
-              value={musicSearch}
-              onChange={(event) => setMusicSearch(event.target.value)}
-              onKeyDown={(event) => { if (event.key === 'Enter' && musicSearch.trim()) void loadShelf(musicSearch.trim(), 48); }}
-              placeholder="Search songs or an artist…"
-              aria-label="Search love songs"
-            />
-            <button type="button" className="btn-primary px-3 py-1.5 text-xs" onClick={() => musicSearch.trim() && void loadShelf(musicSearch.trim(), 48)}>Search</button>
-          </div>
-        </div>
-        <div className="mt-3 flex flex-wrap items-center gap-1.5">
-          <span className="mr-0.5 text-[9px] uppercase tracking-wider text-white/30">source</span>
-          {(
-            [
-              ['preview', '30s previews'],
-              ['full', 'Full songs'],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setMusicSource(id)}
-              className={`rounded-full px-3 py-1 text-[11px] font-semibold transition ${
-                musicSource === id ? 'bg-[#FF5CF0]/30 text-white' : 'bg-white/5 text-white/55 hover:bg-white/10'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-          <span className="text-[10px] text-white/35">
-            {musicSource === 'full'
-              ? 'complete songs streamed from YouTube'
-              : 'Deezer/iTunes samples · full songs are fetched from YouTube on play'}
+          <span className="text-[11px] text-white/45">
+            {shelfTracks.length ? `${shelfTracks.length} songs loaded` : 'pick a mood'}
           </span>
         </div>
-        {queue.length > 0 && queueIndex >= 0 && (
-          <div className="mt-3 flex flex-wrap items-center gap-2 rounded-2xl border border-white/10 bg-black/25 px-3 py-2">
-            <span className="rounded-full bg-[#34D399]/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-200">
-              Playing {queueIndex + 1}/{queue.length}
-            </span>
-            <span className="min-w-0 truncate text-xs font-semibold text-white/85">
-              {queue[queueIndex]?.title}
-              <span className="font-normal text-white/45"> · {queue[queueIndex]?.artist}</span>
-            </span>
-            {queueIndex >= 0 && (
-              <>
-              <button
-                type="button"
-                onClick={() => sync(playing, localTime, !autoplay)}
-                aria-pressed={autoplay}
-                title="Automatically play the next song in this list when one ends"
-                className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold transition ${
-                  autoplay
-                    ? 'border-emerald-300/40 bg-emerald-400/15 text-emerald-100'
-                    : 'border-white/15 bg-white/5 text-white/50 hover:text-white/80'
-                }`}
-              >
-                Autoplay {autoplay ? 'on' : 'off'}
-              </button>
-              <button
-                type="button"
-                onClick={cycleRepeat}
-                aria-pressed={repeat !== 'off'}
-                title="Repeat mode (shared): off → repeat all → repeat this song"
-                className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold transition ${
-                  repeat === 'one'
-                    ? 'border-fuchsia-300/50 bg-fuchsia-400/15 text-fuchsia-100'
-                    : repeat === 'all'
-                      ? 'border-emerald-300/40 bg-emerald-400/15 text-emerald-100'
-                      : 'border-white/15 bg-white/5 text-white/50 hover:text-white/80'
-                }`}
-              >
-                {repeatMeta.icon} {repeatMeta.label}
-              </button>
-              {onSavedPlaylistsChange &&
-                (savingPlaylist ? (
-                  <span className="inline-flex items-center gap-1">
-                    <input
-                      className="input h-7 w-36 px-2 py-0.5 text-[11px]"
-                      value={playlistName}
-                      onChange={(event) => setPlaylistName(event.target.value)}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter') saveQueueAsPlaylist();
-                        if (event.key === 'Escape') setSavingPlaylist(false);
-                      }}
-                      placeholder="Playlist name…"
-                      maxLength={40}
-                      aria-label="Playlist name"
-                      autoFocus
-                    />
-                    <button
-                      type="button"
-                      className="rounded-full bg-emerald-400/20 px-2 py-0.5 text-[10px] font-bold text-emerald-100 transition hover:bg-emerald-400/30"
-                      onClick={saveQueueAsPlaylist}
-                    >
-                      Save 💾
-                    </button>
-                    <button
-                      type="button"
-                      className="rounded-full border border-white/15 bg-white/5 px-2 py-0.5 text-[10px] text-white/60 transition hover:text-white"
-                      onClick={() => setSavingPlaylist(false)}
-                      aria-label="Cancel saving playlist"
-                    >
-                      ✕
-                    </button>
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    className="rounded-full border border-white/15 bg-white/5 px-2 py-0.5 text-[10px] font-semibold text-white/70 transition hover:border-white/30 hover:text-white"
-                    onClick={() => setSavingPlaylist(true)}
-                    title="Save the current queue as a shared playlist you can tap to play anytime"
-                  >
-                    💾 Save queue as playlist
-                  </button>
-                ))}
-              </>
-            )}
-            {queueIndex < queue.length - 1 && (
-              <>
-                <span className="ml-auto text-[10px] uppercase tracking-wider text-white/35">Up next</span>
-                {queue.slice(queueIndex + 1, queueIndex + 5).map((item, offset) => (
-                  <button
-                    key={`${item.id}-${offset}`}
-                    type="button"
-                    onClick={() => playQueueIndex(queueIndex + 1 + offset)}
-                    className="max-w-[190px] truncate rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] text-white/70 transition hover:border-white/25 hover:bg-white/10 hover:text-white"
-                    title={`Play ${item.title} — ${item.artist}`}
-                  >
-                    ▶ {item.title}
-                  </button>
-                ))}
-                {queue.length - queueIndex - 1 > 4 && (
-                  <span className="text-[10px] text-white/40">+{queue.length - queueIndex - 5} more</span>
-                )}
-              </>
-            )}
-          </div>
-        )}
-        {onSavedPlaylistsChange && savedPlaylists.length > 0 && (
-          <div className="mt-3 flex flex-wrap items-center gap-1.5" aria-label="Saved playlists">
-            <span className="mr-0.5 text-[9px] uppercase tracking-wider text-white/30">💾 playlists</span>
-            {savedPlaylists.map((playlist) => (
-              <span
-                key={playlist.id}
-                className="inline-flex items-center gap-0.5 rounded-full border border-emerald-300/30 bg-emerald-400/10 py-0.5 pl-2.5 pr-1 text-[11px] font-semibold text-emerald-100"
-              >
-                <button
-                  type="button"
-                  onClick={() => playSavedPlaylist(playlist)}
-                  title={`Play playlist ${playlist.name} (${playlist.items.length} songs) — both of you hear it`}
-                  className="transition hover:text-white"
-                >
-                  ▶ {playlist.name} · {playlist.items.length}
-                </button>
-                <button
-                  type="button"
-                  aria-label={`Delete playlist ${playlist.name}`}
-                  title="Delete this playlist"
-                  className="grid h-5 w-5 place-items-center rounded-full text-[10px] text-emerald-100/60 transition hover:bg-rose-500/40 hover:text-white"
-                  onClick={() => deleteSavedPlaylist(playlist.id)}
-                >
-                  ✕
-                </button>
-              </span>
-            ))}
-          </div>
-        )}
-        <div className="mt-3 flex flex-wrap gap-1.5">
+
+        <div className="scroll-thin mt-3 flex gap-2 overflow-x-auto pb-1">
           {MUSIC_SHELVES.map((item) => (
             <button
               key={item.id}
               type="button"
               onClick={() => setShelf(item.id)}
-              className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${shelf === item.id ? 'bg-white/20 text-white' : 'bg-white/5 text-white/60 hover:bg-white/10'}`}
+              className={`pill-chip shrink-0 ${shelf === item.id ? 'pill-chip-active' : ''}`}
             >
               {item.label}
             </button>
           ))}
         </div>
+
+        {(shelfNote || resolving) && (
+          <p className="mt-2 text-[11px] text-[#93c5fd]" role="status">
+            {resolving ? 'Finding the full song on YouTube…' : shelfNote}
+          </p>
+        )}
+
         {shelfLoading ? (
-          <p className="py-6 text-center text-sm text-white/50">Finding songs…</p>
+          <p className="py-8 text-center text-sm text-white/50">Finding songs…</p>
         ) : shelfTracks.length ? (
-          <>
-            {(shelfNote || resolving) && (
-              <p className="mt-3 text-[11px] text-emerald-200/80" role="status">
-                {resolving ? 'Finding the full song on YouTube…' : shelfNote}
-              </p>
-            )}
-            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
+          <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
             {shelfTracks.map((track) => (
               <div
                 key={track.id}
-                className={`group relative overflow-hidden rounded-xl border transition hover:border-white/30 hover:bg-white/10 ${selectedTrack?.id === String(track.id) ? 'border-[#FF5CF0]/60 bg-[#FF5CF0]/10' : 'border-white/10 bg-white/[0.04]'}`}
+                className={`music-shelf-card group ${
+                  selectedTrack?.id === String(track.id) ? '!border-[#60a5fa]' : ''
+                }`}
               >
                 <button
                   type="button"
@@ -1821,73 +2057,76 @@ export function MusicPanel({
                   className="block w-full text-left"
                   aria-label={`Play ${track.full ? 'full song' : 'preview'} ${track.title} by ${track.artist.name} together`}
                 >
-                <div className="aspect-square bg-[#180f26]">
-                  {track.album.cover_medium ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={track.album.cover_medium} alt="" loading="lazy" className="h-full w-full object-cover transition group-hover:scale-105" />
-                  ) : (
-                    <div className="grid h-full w-full place-items-center text-3xl">🎵</div>
-                  )}
-                </div>
-                <div className="p-2">
-                  <p className="line-clamp-2 text-[11px] font-semibold leading-snug text-white/90">{track.title}</p>
-                  <p className="mt-0.5 truncate text-[10px] text-white/45">{track.artist.name} · {track.youtubeId ? 'full song · YouTube' : track.full ? 'full song' : '30s preview'}</p>
-                </div>
+                  <div className="relative aspect-square w-full overflow-hidden bg-[#081d40]">
+                    {track.album.cover_medium ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={track.album.cover_medium}
+                        alt=""
+                        loading="lazy"
+                        className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                      />
+                    ) : (
+                      <div className="grid h-full w-full place-items-center text-3xl" aria-hidden="true">🎵</div>
+                    )}
+                    <span className="absolute left-2 top-2 rounded-full border border-white/20 bg-black/60 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-white backdrop-blur">
+                      {track.youtubeId ? 'Full · YT' : track.full ? 'Full song' : '30s preview'}
+                    </span>
+                    <span className="absolute bottom-2 right-2 grid h-9 w-9 place-items-center rounded-full bg-[#ff2d55] pl-0.5 text-sm text-white shadow-lg transition group-hover:scale-110">
+                      ▶
+                    </span>
+                  </div>
+                  <div className="p-2.5">
+                    <p className="line-clamp-2 text-xs font-semibold leading-snug text-white">{track.title}</p>
+                    <p className="mt-0.5 truncate text-[10px] text-white/55">{track.artist.name}</p>
+                  </div>
                 </button>
                 {onSavedPlaylistsChange && (
                   <button
                     type="button"
                     onClick={() => addTrackToPlaylist(track)}
                     aria-label={`Add ${track.title} to a playlist`}
-                    title="Add to playlist (creates 💖 Our playlist if none exists) — shared with your partner"
-                    className="absolute right-1.5 top-1.5 grid h-7 w-7 place-items-center rounded-full bg-black/70 text-sm text-white/85 shadow-lg backdrop-blur transition hover:bg-[#FF5CF0] hover:text-white active:scale-90"
+                    title="Add to playlist (shared with your partner)"
+                    className="absolute right-2 top-2 grid h-7 w-7 place-items-center rounded-full border border-white/20 bg-black/60 text-sm font-bold text-white backdrop-blur transition hover:bg-[#1d7aff] active:scale-90"
                   >
-                    ➕
+                    ＋
                   </button>
                 )}
               </div>
             ))}
-            </div>
-          </>
+          </div>
         ) : (
-          <p className="py-6 text-center text-sm text-white/50">No previews loaded yet. Try another shelf or search.</p>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/10 bg-white/[0.04] px-3 py-2.5">
+            <p className="text-xs text-white/55">
+              No tracks loaded for this shelf yet. Try another shelf or search.
+            </p>
+            <button
+              type="button"
+              onClick={() => void loadShelf(shelfQuery, 48)}
+              className="btn-ghost px-3 py-1.5 text-xs"
+            >
+              Load shelf
+            </button>
+          </div>
         )}
       </section>
 
-      <div>
-        <div className="mb-3 flex flex-wrap gap-2 text-xs">
-          <a
-            className="rounded-full border border-white/15 px-3 py-1.5 text-white/75 hover:bg-white/10"
-            href={`https://music.youtube.com/search?q=${encodeURIComponent('"Melt Like Butter and Let You Go" John Michael Howell')}`}
-            target="_blank"
-            rel="noreferrer"
-          >
-            Find the theme song on YouTube Music
-          </a>
-          <a
-            className="rounded-full border border-white/15 px-3 py-1.5 text-white/75 hover:bg-white/10"
-            href="https://soundcloud.com/search/sounds?q=John%20Michael%20Howell%20love%20songs"
-            target="_blank"
-            rel="noreferrer"
-          >
-            Explore SoundCloud
-          </a>
-          {state?.kind === 'youtube' && (
-            <a className="rounded-full border border-white/15 px-3 py-1.5 text-white/75 hover:bg-white/10" href={state.url} target="_blank" rel="noreferrer">
-              Open in YouTube Music
-            </a>
-          )}
-        </div>
-        <div className="flex flex-wrap gap-2">
+      {/* Paste a link */}
+      <section className="dash-card p-4" aria-label="Paste a song link">
+        <p className="section-eyebrow">Have a link?</p>
+        <h3 className="section-heading mt-1 text-base">Paste a song or playlist link</h3>
+        <div className="mt-2.5 flex flex-wrap gap-2">
           <input
-            className="input flex-1"
+            className="input min-w-0 flex-1 !rounded-full"
             value={url}
             onChange={(event) => setUrl(event.target.value)}
             onKeyDown={(event) => event.key === 'Enter' && load()}
             placeholder="YouTube Music, Spotify, SoundCloud, or direct audio URL"
             aria-label="Music track URL"
           />
-          <button className="btn-primary" onClick={load}>Play together</button>
+          <button className="btn-primary !rounded-full px-5" onClick={load}>
+            Play together
+          </button>
         </div>
         {url.trim() && (
           <p className="mt-2 text-xs text-white/50">
@@ -1908,15 +2147,50 @@ export function MusicPanel({
                     : parsed.kind === 'soundcloud'
                       ? 'SoundCloud track'
                       : 'Direct audio file';
-              return `▶ ${label} · plays together in the shared player`;
+              return `✓ ${label} — plays together in the shared player`;
             })()}
           </p>
         )}
+        <div className="mt-3 flex flex-wrap gap-2 text-[11px]">
+          <a
+            className="rounded-full border border-white/15 bg-white/5 px-3 py-1.5 text-white/75 transition hover:bg-white/10"
+            href={`https://music.youtube.com/search?q=${encodeURIComponent('"Melt Like Butter and Let You Go" John Michael Howell')}`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Find the theme song on YouTube Music ↗
+          </a>
+          <a
+            className="rounded-full border border-white/15 bg-white/5 px-3 py-1.5 text-white/75 transition hover:bg-white/10"
+            href="https://soundcloud.com/search/sounds?q=John%20Michael%20Howell%20love%20songs"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Explore SoundCloud ↗
+          </a>
+          {state?.kind === 'youtube' && externalUrl && (
+            <a
+              className="rounded-full border border-white/15 bg-white/5 px-3 py-1.5 text-white/75 transition hover:bg-white/10"
+              href={externalUrl}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Open in YouTube Music ↗
+            </a>
+          )}
+        </div>
         {error && (
-          <div className="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-rose-300/25 bg-rose-400/10 px-3 py-2 text-xs text-rose-100" role="alert">
+          <div
+            className="mt-3 flex flex-wrap items-center gap-2 rounded-2xl border border-[#ff2d55]/35 bg-[#ff2d55]/15 px-3 py-2 text-xs text-white"
+            role="alert"
+          >
             <span className="min-w-0 flex-1">{error}</span>
-            {queueIndex >= 0 && (queueIndex + 1 < queue.length || (repeat === 'all' && queue.length > 0)) && (
-              <button type="button" className="btn-ghost flex-none px-3 py-1 text-[11px]" onClick={() => playQueueIndex(queueIndex + 1)}>
+            {hasNext && (
+              <button
+                type="button"
+                className="rounded-full border border-white/25 bg-white/10 px-3 py-1 text-[11px] font-semibold"
+                onClick={() => playQueueIndex(queueIndex + 1)}
+              >
                 Skip to next ⏭
               </button>
             )}
@@ -1925,12 +2199,12 @@ export function MusicPanel({
         {visualizerError && (
           <p className="mt-2 text-xs text-white/45" role="status">{visualizerError}</p>
         )}
-        <p className="mt-2 text-xs text-white/40">
+        <p className="mt-3 text-[11px] leading-relaxed text-white/40">
           Full songs play in-app from YouTube / YouTube Music (video or playlist links), SoundCloud,
-          Spotify embeds and direct audio files. Signing in to Spotify or YouTube (account linking)
-          needs OAuth app keys on the server; until then, paste the track or playlist link here.
+          Spotify embeds and direct audio files. Signing in to Spotify or YouTube needs OAuth app keys
+          on the server; until then, paste the track or playlist link here.
         </p>
-      </div>
+      </section>
     </div>
   );
 }

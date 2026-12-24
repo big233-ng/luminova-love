@@ -85,12 +85,12 @@ export function VisualizerWavePanel({ wave, onUpdate }: VisualizerWavePanelProps
         {bars.map((height, index) => (
           <div
             key={index}
-            className="flex-1 rounded-t bg-gradient-to-t from-[#FF4D67] to-[#7FFFD4] transition-all duration-75"
+            className="flex-1 rounded-t bg-gradient-to-t from-[#ff2d55] to-[#7dd3fc] transition-all duration-75"
             style={{ height: `${Math.max(8, height)}%`, opacity: active ? 0.9 : 0.25 }}
           />
         ))}
       </div>
-      {error && <p className="text-[11px] text-[#FF8FAB]">{error}</p>}
+      {error && <p className="text-[11px] text-[#ff9db0]">{error}</p>}
       {!active && !error && (
         <p className="text-[11px] text-white/45">
           Uses real microphone spectrum via Web Audio AnalyserNode ({String(wave?.state?.visualizer ?? 'idle')}).

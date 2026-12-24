@@ -107,7 +107,7 @@ export function InviteCard({
             <rect width={size} height={size} fill="#ffffff" />
             {matrix.map((row, y) =>
               row.map((dark, x) =>
-                dark ? <rect key={`${x}-${y}`} x={x + quiet} y={y + quiet} width={1} height={1} fill="#120b1e" /> : null,
+                dark ? <rect key={`${x}-${y}`} x={x + quiet} y={y + quiet} width={1} height={1} fill="#071c3f" /> : null,
               ),
             )}
           </svg>

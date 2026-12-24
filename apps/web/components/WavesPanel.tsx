@@ -138,13 +138,13 @@ function CameraExperience({
             <button
               type="button"
               onClick={onArTap}
-              className="pointer-events-auto flex h-24 w-24 flex-col items-center justify-center rounded-full border-2 border-white/80 bg-gradient-to-br from-love/80 to-purple/80 text-xs font-semibold shadow-[0_0_40px_rgba(255,92,240,.55)]"
+              className="pointer-events-auto flex h-24 w-24 flex-col items-center justify-center rounded-full border-2 border-white/80 bg-gradient-to-br from-love/80 to-purple/80 text-xs font-semibold shadow-[0_0_40px_rgba(29, 122, 255,.55)]"
             >
               <span className="text-xl">💗</span>
               <span>AR {arScore ?? 0}</span>
             </button>
           ) : (
-            <div className="h-24 w-24 rounded-full border-2 border-white/70 bg-gradient-to-br from-love/80 to-purple/80 shadow-[0_0_40px_rgba(255,92,240,.55)]" />
+            <div className="h-24 w-24 rounded-full border-2 border-white/70 bg-gradient-to-br from-love/80 to-purple/80 shadow-[0_0_40px_rgba(29, 122, 255,.55)]" />
           )}
         </div>
       )}
@@ -161,7 +161,7 @@ function CameraExperience({
         </div>
       )}
       {error && (
-        <p className="absolute inset-x-3 bottom-3 rounded-xl bg-black/70 p-2 text-xs text-[#FF8FAB]">
+        <p className="absolute inset-x-3 bottom-3 rounded-xl bg-black/70 p-2 text-xs text-[#ff9db0]">
           {error}
         </p>
       )}
@@ -223,7 +223,7 @@ function SensorExperience({ onSample }: { onSample: (sample: BiometricSample) =>
       <button className="btn-ghost text-sm" onClick={start}>
         {active ? 'Sensor active' : 'Use real motion sensor'}
       </button>
-      {error && <p className="mt-2 text-xs text-[#FF8FAB]">{error}</p>}
+      {error && <p className="mt-2 text-xs text-[#ff9db0]">{error}</p>}
       <p className="mt-2 text-[10px] text-white/45">
         Heartbeat samples require HealthKit or Google Fit; this sensor only sends real motion data.
       </p>
@@ -346,7 +346,7 @@ export function WavesPanel({
             whileHover={{ scale: 1.01 }}
             whileTap={{ scale: 0.99 }}
             onClick={() => focusWave(journey.waveId, journey.action)}
-            className="rounded-2xl border border-white/10 bg-gradient-to-br from-white/[0.08] to-white/[0.03] p-4 text-left transition hover:border-[#FF5CF0]/40"
+            className="rounded-2xl border border-white/10 bg-gradient-to-br from-white/[0.08] to-white/[0.03] p-4 text-left transition hover:border-[#1d7aff]/40"
           >
             <span className="text-2xl" aria-hidden="true">{journey.icon}</span>
             <span className="mt-2 block font-heading text-base font-semibold">{journey.title}</span>
@@ -711,7 +711,7 @@ export function WavesPanel({
                     {busy ? 'Asking…' : 'Ask companion'}
                   </button>
                   {aiResult && <p className="mt-2 text-xs leading-relaxed text-white/70">{aiResult}</p>}
-                  {aiError && <p className="mt-2 text-xs text-[#FF8FAB]">{aiError}</p>}
+                  {aiError && <p className="mt-2 text-xs text-[#ff9db0]">{aiError}</p>}
                 </div>
               )}
 
@@ -731,7 +731,7 @@ export function WavesPanel({
                     {checkoutBusy ? 'Opening checkout…' : 'Open Stripe Checkout'}
                   </button>
                   {checkoutError && (
-                    <p className="mt-2 text-xs text-[#FF8FAB]" role="alert">{checkoutError}</p>
+                    <p className="mt-2 text-xs text-[#ff9db0]" role="alert">{checkoutError}</p>
                   )}
                 </div>
               )}

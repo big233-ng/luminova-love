@@ -7,8 +7,8 @@ export default function manifest(): MetadataRoute.Manifest {
     description: 'A shared room for long-distance couples: watch, chat, play and feel present together.',
     start_url: '/',
     display: 'standalone',
-    background_color: '#140B1E',
-    theme_color: '#FF4D67',
+    background_color: '#061a3d',
+    theme_color: '#1d7aff',
     orientation: 'portrait-primary',
     categories: ['social', 'entertainment', 'lifestyle'],
     icons: [

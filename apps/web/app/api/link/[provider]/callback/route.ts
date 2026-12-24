@@ -28,7 +28,7 @@ function callbackPage(origin: string, provider: 'google' | 'spotify'): NextRespo
     <title>Luminova Love - ${label} link callback</title>
     <style>
       :root { color-scheme: dark; }
-      body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #120b1e; color: #f7eef6; font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+      body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #071c3f; color: #f7eef6; font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
       main { max-width: 34rem; margin: 1rem; text-align: center; }
       h1 { font-size: 1.4rem; margin: 0 0 .75rem; }
       p { line-height: 1.6; color: #cbbfd4; margin: .5rem 0; }

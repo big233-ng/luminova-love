@@ -932,7 +932,7 @@ export function MovieStage({
       try {
         player.loadModule?.('captions');
         player.setOption?.('captions', 'fontSize', subSize === 'small' ? 0.5 : subSize === 'large' ? 2 : 1);
-        player.setOption?.('captions', 'backgroundColor', subBg === 'transparent' ? 'rgba(0,0,0,0)' : subBg === 'white' ? 'rgba(255,255,255,0.9)' : subBg === 'pink' ? 'rgba(255,77,103,0.85)' : 'rgba(0,0,0,0.75)');
+        player.setOption?.('captions', 'backgroundColor', subBg === 'transparent' ? 'rgba(0,0,0,0)' : subBg === 'white' ? 'rgba(255,255,255,0.9)' : subBg === 'pink' ? 'rgba(255, 45, 85,0.85)' : 'rgba(0,0,0,0.75)');
         player.setOption?.('captions', 'opacity', captionsOn ? 1 : 0);
       } catch { /* captions module unavailable for this embed */ }
     }
@@ -1208,8 +1208,8 @@ export function MovieStage({
   const progress = duration > 0 ? Math.min(100, (localTime / duration) * 100) : 0;
   const bufferedProgress = duration > 0 ? Math.min(100, (bufferedEnd / duration) * 100) : 0;
   const cueFontPx = subSize === 'small' ? 14 : subSize === 'large' ? 24 : 18;
-  const cueBg = subBg === 'pink' ? 'rgba(255,77,103,0.85)' : subBg === 'white' ? 'rgba(255,255,255,0.92)' : subBg === 'transparent' ? 'transparent' : 'rgba(0,0,0,0.78)';
-  const cueColor = subBg === 'white' ? '#2A1622' : '#FFFFFF';
+  const cueBg = subBg === 'pink' ? 'rgba(255, 45, 85,0.85)' : subBg === 'white' ? 'rgba(255,255,255,0.92)' : subBg === 'transparent' ? 'transparent' : 'rgba(0,0,0,0.78)';
+  const cueColor = subBg === 'white' ? '#0a2148' : '#ffffff';
   const cueLine = subPosition === 'top' ? '8%' : subPosition === 'center' ? '48%' : '88%';
   const cueStyle = `video::cue{background:${cueBg};color:${cueColor};font-size:${cueFontPx}px;line-height:1.35;line:${cueLine};padding:0.12em 0.35em;border-radius:0.35em;}`;
   const nowPlayingTitle = state?.title ?? (selected ? selected.title : null);
@@ -1243,7 +1243,7 @@ export function MovieStage({
         aria-label={`Play ${item.title}`}
       >
         <div
-          className={`relative w-full overflow-hidden bg-[#180f26] ${
+          className={`relative w-full overflow-hidden bg-[#081d40] ${
             item.kind === 'anime' ? 'aspect-[2/3]' : 'aspect-[4/3]'
           }`}
         >
@@ -1261,12 +1261,12 @@ export function MovieStage({
             </div>
           )}
           <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-t from-black/80 via-black/25 to-transparent opacity-0 transition group-hover:opacity-100">
-            <span className="rounded-full bg-white px-3 py-1.5 text-[11px] font-bold text-[#3A1F33] shadow">
+            <span className="rounded-full bg-white px-3 py-1.5 text-[11px] font-bold text-[#0f2c5c] shadow">
               {resolvingId === item.id ? 'opening…' : item.trailerOnly ? '▶ Trailer' : item.playUrl || item.archiveId ? '▶ Watch' : 'Official page'}
             </span>
           </div>
           {item.rating !== null && (
-            <span className="absolute right-1.5 top-1.5 rounded-md bg-black/75 px-1.5 py-0.5 text-[10px] font-semibold text-[#FFD93D]">
+            <span className="absolute right-1.5 top-1.5 rounded-md bg-black/75 px-1.5 py-0.5 text-[10px] font-semibold text-[#ffb020]">
               ★ {item.rating}
             </span>
           )}
@@ -1303,11 +1303,11 @@ export function MovieStage({
           <span
             className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-medium ${
               supportsSync
-                ? 'border-[#7FFFD4]/40 bg-[#7FFFD4]/10 text-[#9CFFE4]'
+                ? 'border-[#7dd3fc]/40 bg-[#7dd3fc]/10 text-[#9CFFE4]'
                 : 'border-white/15 bg-white/5 text-white/50'
             }`}
           >
-            <span className={`h-1.5 w-1.5 rounded-full ${supportsSync ? 'bg-[#7FFFD4]' : 'bg-white/40'}`} />
+            <span className={`h-1.5 w-1.5 rounded-full ${supportsSync ? 'bg-[#7dd3fc]' : 'bg-white/40'}`} />
             {supportsSync ? 'perfectly in sync' : 'open together'}
           </span>
         </div>
@@ -1396,7 +1396,7 @@ export function MovieStage({
         ) : state && isYouTube && !ytFailed ? (
           <div key={youtubeId ?? 'yt'} ref={ytHostRef} className="h-full w-full" />
         ) : state && isYouTube && ytFailed && ytBlocked ? (
-          <div className="flex h-full flex-col items-center justify-center gap-3 overflow-y-auto bg-[radial-gradient(circle_at_50%_20%,rgba(255,92,240,0.18),transparent_65%)] p-6 text-center">
+          <div className="flex h-full flex-col items-center justify-center gap-3 overflow-y-auto bg-[radial-gradient(circle_at_50%_20%,rgba(29, 122, 255,0.18),transparent_65%)] p-6 text-center">
             <span className="text-5xl" aria-hidden="true">🎬</span>
             <div>
               <p className="text-sm font-semibold text-white/90">This video cannot be embedded by its owner</p>
@@ -1471,7 +1471,7 @@ export function MovieStage({
             </button>
           </div>
         ) : (
-          <div className="flex h-full flex-col items-center justify-center gap-2 bg-[radial-gradient(circle_at_50%_20%,rgba(255,92,240,0.18),transparent_65%)] text-center">
+          <div className="flex h-full flex-col items-center justify-center gap-2 bg-[radial-gradient(circle_at_50%_20%,rgba(29, 122, 255,0.18),transparent_65%)] text-center">
             <motion.span
               className="text-6xl"
               animate={{ y: [0, -6, 0], rotate: [-3, 3, -3] }}
@@ -1494,7 +1494,7 @@ export function MovieStage({
             </div>
             <label className="mb-2 flex items-center justify-between text-xs text-white/75">
               <span>Subtitles / captions</span>
-              <input type="checkbox" checked={captionsOn} onChange={(event) => setCaptionsOn(event.target.checked)} className="h-4 w-4 accent-[#ff5cf0]" />
+              <input type="checkbox" checked={captionsOn} onChange={(event) => setCaptionsOn(event.target.checked)} className="h-4 w-4 accent-[#1d7aff]" />
             </label>
             <div className="mb-2 flex gap-1.5">
               <input
@@ -1581,7 +1581,7 @@ export function MovieStage({
                   <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-white/25 transition group-hover:h-2">
                     <div className="absolute inset-y-0 left-0 bg-white/30" style={{ width: `${bufferedProgress}%` }} />
                     <div
-                      className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-[#ff4d67] to-[#ff5cf0]"
+                      className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-[#ff2d55] to-[#1d7aff]"
                       style={{ width: `${progress}%` }}
                     />
                   </div>
@@ -1589,7 +1589,7 @@ export function MovieStage({
               ) : (
                 <div className="mb-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/20">
                   <motion.div
-                    className="h-full w-1/3 rounded-full bg-gradient-to-r from-[#ff4d67] to-[#ff5cf0] opacity-70"
+                    className="h-full w-1/3 rounded-full bg-gradient-to-r from-[#ff2d55] to-[#1d7aff] opacity-70"
                     animate={{ x: ['-100%', '300%'] }}
                     transition={{ duration: 3.4, repeat: Infinity, ease: 'linear' }}
                   />
@@ -1627,13 +1627,13 @@ export function MovieStage({
                     ))}
                   </select>
                   <ControlButton label={loop ? 'Loop on — tap to turn off' : 'Loop off — tap to loop'} onClick={() => setLoop((value) => !value)}>
-                    <span className={`text-sm ${loop ? 'text-[#FF8FAB]' : ''}`}>🔁</span>
+                    <span className={`text-sm ${loop ? 'text-[#ff9db0]' : ''}`}>🔁</span>
                   </ControlButton>
                   <ControlButton label={repeatAll ? 'Repeat all on — queue loops from the first title' : 'Repeat all off — tap to loop the whole queue'} onClick={() => setRepeatAll((value) => !value)}>
-                    <span className={`text-[10px] font-bold ${repeatAll ? 'text-[#FF8FAB]' : 'text-white/70'}`}>🔁 ALL</span>
+                    <span className={`text-[10px] font-bold ${repeatAll ? 'text-[#ff9db0]' : 'text-white/70'}`}>🔁 ALL</span>
                   </ControlButton>
                   <ControlButton label={captionsOn ? 'Hide subtitles' : 'Show subtitles'} onClick={() => setCaptionsOn((value) => !value)}>
-                    <span className={`text-xs font-bold ${captionsOn ? 'text-[#FF8FAB]' : 'text-white/70'}`}>CC</span>
+                    <span className={`text-xs font-bold ${captionsOn ? 'text-[#ff9db0]' : 'text-white/70'}`}>CC</span>
                   </ControlButton>
                   <ControlButton
                     label="Send this title to the chat"
@@ -1679,7 +1679,7 @@ export function MovieStage({
                           setVolume(Number(event.target.value));
                           setMuted(Number(event.target.value) === 0);
                         }}
-                        className="hidden h-1 w-20 cursor-pointer accent-[#ff5cf0] sm:block"
+                        className="hidden h-1 w-20 cursor-pointer accent-[#1d7aff] sm:block"
                       />
                     </>
                   )}
@@ -1693,8 +1693,8 @@ export function MovieStage({
         )}
 
         {error && state && (
-          <div className="absolute inset-x-3 top-3 z-40 flex items-center justify-between gap-2 rounded-xl border border-[#FF8FAB]/40 bg-black/85 px-3 py-2 backdrop-blur" role="alert">
-            <p className="text-xs text-[#FFB3C2]">{error}</p>
+          <div className="absolute inset-x-3 top-3 z-40 flex items-center justify-between gap-2 rounded-xl border border-[#ff9db0]/40 bg-black/85 px-3 py-2 backdrop-blur" role="alert">
+            <p className="text-xs text-[#ffc2ce]">{error}</p>
             <div className="flex flex-none items-center gap-1.5">
               <button type="button" className="btn-ghost px-2.5 py-1 text-xs" onClick={() => { setError(''); setVideoReloadKey((k) => k + 1); }}>
                 ↺ Retry
@@ -1872,7 +1872,7 @@ export function MovieStage({
             </div>
 
             {catalogError && (
-              <p className="mb-2 text-xs text-[#FF8FAB]" role="alert">
+              <p className="mb-2 text-xs text-[#ff9db0]" role="alert">
                 {catalogError}
               </p>
             )}
@@ -2054,7 +2054,7 @@ export function MovieStage({
                 if (file) pickUpload(file);
               }}
               className={`rounded-2xl border-2 border-dashed p-5 text-center transition ${
-                uploadDragging ? 'border-[#FF5CF0]/70 bg-[#FF5CF0]/10' : 'border-white/20 bg-black/20'
+                uploadDragging ? 'border-[#1d7aff]/70 bg-[#1d7aff]/10' : 'border-white/20 bg-black/20'
               }`}
             >
               <p className="text-3xl">📁</p>
@@ -2108,7 +2108,7 @@ export function MovieStage({
                   <div>
                     <div className="h-2 overflow-hidden rounded-full bg-white/10">
                       <div
-                        className="h-full rounded-full bg-gradient-to-r from-[#FF4D67] to-[#FF5CF0] transition-all"
+                        className="h-full rounded-full bg-gradient-to-r from-[#ff2d55] to-[#1d7aff] transition-all"
                         style={{ width: `${uploadProgress}%` }}
                       />
                     </div>
@@ -2128,7 +2128,7 @@ export function MovieStage({
             )}
 
             {uploadError && (
-              <p className="rounded-xl bg-[#FF8FAB]/10 px-3 py-2 text-xs text-[#FFB3C2]" role="alert">
+              <p className="rounded-xl bg-[#ff9db0]/10 px-3 py-2 text-xs text-[#ffc2ce]" role="alert">
                 {uploadError}
               </p>
             )}
@@ -2142,7 +2142,7 @@ export function MovieStage({
         )}
 
         {error && (
-          <p className="mt-2 text-xs text-[#FF8FAB]" role="alert">
+          <p className="mt-2 text-xs text-[#ff9db0]" role="alert">
             {error}
           </p>
         )}

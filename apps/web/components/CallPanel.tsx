@@ -666,11 +666,11 @@ export function CallPanel({
           ? 'fixed bottom-24 left-4 top-4 z-50 flex w-[min(920px,68vw)] flex-col overflow-hidden rounded-3xl border border-white/20 bg-black/90 shadow-2xl backdrop-blur-xl transition-all duration-300'
           : `fixed bottom-4 right-4 z-50 ${sharing || partnerSharing ? 'w-[560px]' : 'w-[340px]'} max-w-[calc(100vw-2rem)] overflow-hidden rounded-3xl border border-white/20 bg-black/90 shadow-2xl backdrop-blur-xl transition-all duration-300`}>
           {(sharing || partnerSharing) && (
-            <p className="bg-[#FF5CF0]/25 px-3 py-1.5 text-center text-[11px] font-semibold text-pink-100">
+            <p className="bg-[#1d7aff]/25 px-3 py-1.5 text-center text-[11px] font-semibold text-pink-100">
               {sharing ? '📺 You are hosting — your partner is watching your screen' : `📺 Watching ${partnerName ?? 'your partner'}'s screen — guest view`}
             </p>
           )}
-          <div className={`relative bg-[#180f26] ${expanded ? 'min-h-0 flex-1' : 'aspect-video'}`}>
+          <div className={`relative bg-[#081d40] ${expanded ? 'min-h-0 flex-1' : 'aspect-video'}`}>
             <video
               ref={remoteVideoRef}
               autoPlay
@@ -723,7 +723,7 @@ export function CallPanel({
             <div
               className={
                 callMusicOpen
-                  ? 'relative max-h-[min(60vh,520px)] overflow-y-auto border-t border-white/10 bg-[#120b1e] px-2.5 pb-2.5 pt-2'
+                  ? 'relative max-h-[min(60vh,520px)] overflow-y-auto border-t border-white/10 bg-[#071c3f] px-2.5 pb-2.5 pt-2'
                   : 'pointer-events-none fixed left-[-9999px] top-0 h-0 w-0 overflow-hidden opacity-0'
               }
               aria-hidden={!callMusicOpen}
@@ -761,7 +761,7 @@ export function CallPanel({
           )}
 
           {showFilters && status === 'connected' && (
-            <div className="border-t border-white/10 bg-[#120b1e] px-2.5 pb-2 pt-2">
+            <div className="border-t border-white/10 bg-[#071c3f] px-2.5 pb-2 pt-2">
               <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5">
                 <div className="flex items-center gap-1 rounded-full border border-white/10 bg-black/25 p-0.5">
                   <span className="pl-1.5 text-[10px] font-medium text-white/45">Filter for</span>
@@ -773,7 +773,7 @@ export function CallPanel({
                       aria-pressed={filterTarget === target}
                       className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold transition ${
                         filterTarget === target
-                          ? 'bg-gradient-to-r from-[#FF4D67] to-[#FF5CF0] text-white'
+                          ? 'bg-gradient-to-r from-[#ff2d55] to-[#1d7aff] text-white'
                           : 'text-white/55 hover:text-white'
                       }`}
                     >
@@ -811,7 +811,7 @@ export function CallPanel({
                       aria-pressed={selected}
                       className={`flex w-[64px] shrink-0 flex-col items-center gap-0.5 rounded-xl border px-1 py-1.5 text-center transition ${
                         selected
-                          ? 'border-[#FF5CF0] bg-[#FF5CF0]/15 shadow-[0_8px_20px_-10px_rgba(255,92,240,0.8)]'
+                          ? 'border-[#1d7aff] bg-[#1d7aff]/15 shadow-[0_8px_20px_-10px_rgba(29, 122, 255,0.8)]'
                           : 'border-white/10 bg-white/[0.04] hover:border-white/25 hover:bg-white/[0.08]'
                       }`}
                     >
@@ -839,7 +839,7 @@ export function CallPanel({
           )}
 
           {error && (
-            <div className="flex flex-wrap items-center justify-between gap-2 px-3 pt-2 text-xs text-[#FF8FAB]" role="alert">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3 pt-2 text-xs text-[#ff9db0]" role="alert">
               <span className="min-w-0 flex-1">{error}</span>
               <button
                 type="button"
@@ -855,7 +855,7 @@ export function CallPanel({
             {status === 'incoming' ? (
               <>
                 <button type="button" onClick={() => void answerCall()} className="btn-primary px-4 py-2 text-sm">Answer</button>
-                <button type="button" onClick={hangUp} className="rounded-full bg-[#FF4D67] px-4 py-2 text-sm font-semibold text-white transition hover:brightness-110">Decline</button>
+                <button type="button" onClick={hangUp} className="rounded-full bg-[#ff2d55] px-4 py-2 text-sm font-semibold text-white transition hover:brightness-110">Decline</button>
               </>
             ) : (
               <>
@@ -865,14 +865,14 @@ export function CallPanel({
                 <button type="button" onClick={toggleCamera} aria-pressed={camOff} className="grid h-10 w-10 place-items-center rounded-full bg-white/10 text-lg transition hover:bg-white/20" title={camOff ? 'Turn camera on' : 'Turn camera off'}>
                   {camOff ? '📷' : '🎥'}
                 </button>
-                <button type="button" onClick={() => setShowFilters((v) => !v)} aria-pressed={showFilters} className={`flex h-10 items-center gap-1.5 rounded-full px-3 text-sm font-medium transition ${showFilters ? 'bg-gradient-to-r from-[#FF4D67] to-[#FF5CF0] text-white' : 'bg-white/10 hover:bg-white/20'}`} title="Cute couple filters for the call — pick one for yourself or your partner">
+                <button type="button" onClick={() => setShowFilters((v) => !v)} aria-pressed={showFilters} className={`flex h-10 items-center gap-1.5 rounded-full px-3 text-sm font-medium transition ${showFilters ? 'bg-gradient-to-r from-[#ff2d55] to-[#1d7aff] text-white' : 'bg-white/10 hover:bg-white/20'}`} title="Cute couple filters for the call — pick one for yourself or your partner">
                   ✨ {showFilters ? 'Hide filters' : 'Filters'}
                 </button>
                 <button
                   type="button"
                   onClick={toggleCallRecord}
                   aria-pressed={recordingCall}
-                  className={`flex h-10 items-center gap-1.5 rounded-full px-3 text-sm font-medium transition ${recordingCall ? 'bg-[#FF4D67] text-white' : 'bg-white/10 hover:bg-white/20'}`}
+                  className={`flex h-10 items-center gap-1.5 rounded-full px-3 text-sm font-medium transition ${recordingCall ? 'bg-[#ff2d55] text-white' : 'bg-white/10 hover:bg-white/20'}`}
                   title={recordingCall ? 'Stop recording — the audio is saved to your chat' : 'Record this call (both voices) and save it to chat'}
                 >
                   <motion.span animate={recordingCall ? { scale: [1, 1.35, 1] } : undefined} transition={{ duration: 1.1, repeat: Infinity }} aria-hidden="true">
@@ -890,7 +890,7 @@ export function CallPanel({
                     aria-pressed={callMusicOpen}
                     className={`flex h-10 items-center gap-1.5 rounded-full px-3 text-sm font-medium transition ${
                       callMusicOpen
-                        ? 'bg-gradient-to-r from-[#FF4D67] to-[#FF5CF0] text-white'
+                        ? 'bg-gradient-to-r from-[#ff2d55] to-[#1d7aff] text-white'
                         : 'bg-white/10 hover:bg-white/20'
                     }`}
                     title="Play music together in the call — both of you hear the same song while filters stay usable"
@@ -898,7 +898,7 @@ export function CallPanel({
                     {music?.playing ? '♫' : '🎵'} {callMusicOpen ? 'Hide music' : 'Music'}
                   </button>
                 )}
-                <button type="button" onClick={() => void toggleShare()} aria-pressed={sharing} className={`flex h-10 items-center gap-1.5 rounded-full px-3 text-sm font-medium transition ${sharing ? 'bg-[#FF5CF0]/40 text-pink-50' : 'bg-white/10 hover:bg-white/20'}`} title={sharing ? 'Stop sharing screen' : 'Share your screen so your partner can watch along (share just the movie window/tab for privacy)'}>
+                <button type="button" onClick={() => void toggleShare()} aria-pressed={sharing} className={`flex h-10 items-center gap-1.5 rounded-full px-3 text-sm font-medium transition ${sharing ? 'bg-[#1d7aff]/40 text-pink-50' : 'bg-white/10 hover:bg-white/20'}`} title={sharing ? 'Stop sharing screen' : 'Share your screen so your partner can watch along (share just the movie window/tab for privacy)'}>
                   {sharing ? '🖥️ Stop sharing' : '📺 Share screen'}
                 </button>
                 {(sharing || partnerSharing) && (
@@ -916,7 +916,7 @@ export function CallPanel({
                     </button>
                   </>
                 )}
-                <button type="button" onClick={hangUp} className="grid h-10 w-10 place-items-center rounded-full bg-[#FF4D67] text-lg text-white transition hover:brightness-110" title="End call">
+                <button type="button" onClick={hangUp} className="grid h-10 w-10 place-items-center rounded-full bg-[#ff2d55] text-lg text-white transition hover:brightness-110" title="End call">
                   📞
                 </button>
               </>
@@ -925,7 +925,7 @@ export function CallPanel({
         </div>
       )}
       {error && !inCall && (
-        <span className="inline-flex max-w-[360px] flex-wrap items-center gap-2 text-xs text-[#FF8FAB]" role="alert">
+        <span className="inline-flex max-w-[360px] flex-wrap items-center gap-2 text-xs text-[#ff9db0]" role="alert">
           <span className="min-w-0 flex-1">{error}</span>
           <button
             type="button"

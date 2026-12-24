@@ -53,7 +53,7 @@ export function SfxWavePanel({ wave, userName, onUpdate, onAction }: SfxWavePane
             onClick={() => trigger(item)}
             className={`rounded-xl border px-2.5 py-2 text-left text-xs transition ${
               lastSfx === item.id
-                ? 'border-[#FF5CF0]/50 bg-[#FF5CF0]/15 text-white'
+                ? 'border-[#1d7aff]/50 bg-[#1d7aff]/15 text-white'
                 : 'border-white/10 bg-white/[0.04] text-white/75 hover:bg-white/10'
             }`}
           >

@@ -24,7 +24,7 @@ const FILTERS: { id: Filter; label: string }[] = [
 ];
 
 const SOURCE_TINT: Record<string, string> = {
-  youtube: 'from-[#FF4D67]/25 to-[#FF4D67]/5 border-[#FF8FAB]/30',
+  youtube: 'from-[#ff2d55]/25 to-[#ff2d55]/5 border-[#ff9db0]/30',
   'youtube-music': 'from-[#FF3B5C]/25 to-[#FF7A45]/10 border-[#FF9A7A]/30',
   spotify: 'from-emerald-400/25 to-emerald-500/5 border-emerald-300/30',
   moviebox: 'from-amber-400/25 to-orange-500/5 border-amber-300/30',
@@ -64,7 +64,7 @@ function SpotifyLogo() {
   return (
     <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" aria-hidden="true">
       <circle cx="12" cy="12" r="12" fill="#1DB954" />
-      <path fill="#fff" d="M17.5 16.4c-.2.3-.6.4-.9.2-2.5-1.5-5.6-1.9-9.3-1-.4.1-.7-.1-.8-.5-.1-.4.1-.7.5-.8 4-.9 7.5-.5 10.3 1.2.3.2.4.6.2.9zm1.3-3c-.2.4-.7.5-1.1.3-2.9-1.8-7.2-2.3-10.6-1.3-.4.1-.8-.1-1-.5-.1-.4.1-.8.5-1 3.9-1.2 8.6-.6 12 1.5.4.2.5.6.2 1zm.1-3.1c-3.4-2-9.1-2.2-12.4-1.2-.5.1-1-.1-1.1-.6-.1-.5.1-1 .6-1.1 3.8-1.1 10.1-.9 14.1 1.5.4.3.6.9.3 1.3-.3.4-.9.5-1.3.2z" />
+      <path fill="#ffffff" d="M17.5 16.4c-.2.3-.6.4-.9.2-2.5-1.5-5.6-1.9-9.3-1-.4.1-.7-.1-.8-.5-.1-.4.1-.7.5-.8 4-.9 7.5-.5 10.3 1.2.3.2.4.6.2.9zm1.3-3c-.2.4-.7.5-1.1.3-2.9-1.8-7.2-2.3-10.6-1.3-.4.1-.8-.1-1-.5-.1-.4.1-.8.5-1 3.9-1.2 8.6-.6 12 1.5.4.2.5.6.2 1zm.1-3.1c-3.4-2-9.1-2.2-12.4-1.2-.5.1-1-.1-1.1-.6-.1-.5.1-1 .6-1.1 3.8-1.1 10.1-.9 14.1 1.5.4.3.6.9.3 1.3-.3.4-.9.5-1.3.2z" />
     </svg>
   );
 }
@@ -372,7 +372,7 @@ export function MediaShelf({
     >
       <div
         className="pointer-events-none absolute -right-16 -top-20 h-48 w-48 rounded-full opacity-40 blur-3xl"
-        style={{ background: defaultKind === 'music' ? '#34d399' : '#FF5CF0' }}
+        style={{ background: defaultKind === 'music' ? '#38bdf8' : '#1d7aff' }}
         aria-hidden="true"
       />
       <div className="relative flex flex-wrap items-center justify-between gap-2">
@@ -385,7 +385,7 @@ export function MediaShelf({
           className="flex min-w-0 items-center gap-2.5 text-left"
           aria-expanded={open}
         >
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#FF4D67]/40 to-[#FF5CF0]/25 text-lg shadow-lg shadow-[#FF4D67]/20">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#ff2d55]/40 to-[#1d7aff]/25 text-lg shadow-lg shadow-[#ff2d55]/20">
             {defaultKind === 'music' ? '🎧' : '🍿'}
           </span>
           <span className="min-w-0">
@@ -496,7 +496,7 @@ export function MediaShelf({
                   ))}
                 </div>
                 {error && (
-                  <p className="mt-2 text-xs text-[#FF8FAB]" role="alert">
+                  <p className="mt-2 text-xs text-[#ff9db0]" role="alert">
                     {error}
                   </p>
                 )}
@@ -521,7 +521,7 @@ export function MediaShelf({
                               type="button"
                               onClick={() => void importLinked(id)}
                               disabled={linkBusy !== ''}
-                              className="inline-flex items-center gap-1.5 rounded-full bg-white/90 px-2.5 py-1 text-[11px] font-bold text-[#1a0b24] transition hover:bg-white disabled:opacity-50"
+                              className="inline-flex items-center gap-1.5 rounded-full bg-white/90 px-2.5 py-1 text-[11px] font-bold text-[#081f45] transition hover:bg-white disabled:opacity-50"
                             >
                               {id === 'google' ? <GoogleLogo /> : <SpotifyLogo />}
                               {linkBusy === id ? 'Importing…' : `Import my ${id === 'google' ? 'YouTube' : 'Spotify'} data`}
@@ -588,7 +588,7 @@ export function MediaShelf({
                       onClick={() => setFilter(item.id)}
                       className={`shrink-0 rounded-full px-3 py-1.5 text-[11px] font-semibold transition ${
                         filter === item.id
-                          ? 'bg-gradient-to-r from-[#FF4D67] to-[#FF5CF0] text-white shadow-md shadow-[#FF4D67]/25'
+                          ? 'bg-gradient-to-r from-[#ff2d55] to-[#1d7aff] text-white shadow-md shadow-[#ff2d55]/25'
                           : 'border border-white/10 bg-white/5 text-white/55 hover:bg-white/10 hover:text-white'
                       }`}
                     >
@@ -640,7 +640,7 @@ export function MediaShelf({
                               entry.status === 'finished'
                                 ? 'bg-emerald-400/15 text-emerald-200'
                                 : entry.status === 'watching'
-                                  ? 'bg-[#FF5CF0]/20 text-pink-100'
+                                  ? 'bg-[#1d7aff]/20 text-pink-100'
                                   : 'bg-white/10 text-white/65'
                             }`}
                           >
@@ -651,7 +651,7 @@ export function MediaShelf({
                         {entry.progress > 0 && entry.status !== 'finished' && (
                           <div className="mt-2 h-1 overflow-hidden rounded-full bg-black/30">
                             <div
-                              className="h-full rounded-full bg-gradient-to-r from-[#FF4D67] to-[#FF5CF0]"
+                              className="h-full rounded-full bg-gradient-to-r from-[#ff2d55] to-[#1d7aff]"
                               style={{ width: `${Math.max(4, Math.round(entry.progress * 100))}%` }}
                             />
                           </div>
@@ -661,7 +661,7 @@ export function MediaShelf({
                           <button
                             type="button"
                             onClick={() => play(entry)}
-                            className="rounded-full bg-white/90 px-3 py-1.5 text-[11px] font-bold text-[#1a0b24] transition hover:bg-white active:scale-95"
+                            className="rounded-full bg-white/90 px-3 py-1.5 text-[11px] font-bold text-[#081f45] transition hover:bg-white active:scale-95"
                           >
                             {entry.status === 'finished' ? '↺ Watch again' : entry.kind === 'music' ? '▶ Play together' : '▶ Watch together'}
                           </button>
@@ -698,7 +698,7 @@ export function MediaShelf({
                               <button
                                 type="button"
                                 onClick={() => void remove(entry.id)}
-                                className="rounded-full bg-[#FF4D67] px-2.5 py-1.5 text-[11px] font-semibold text-white"
+                                className="rounded-full bg-[#ff2d55] px-2.5 py-1.5 text-[11px] font-semibold text-white"
                               >
                                 Remove
                               </button>

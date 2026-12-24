@@ -116,7 +116,7 @@ export function CraftingPanel({ wave, userName, onUpdate, onAction }: CraftingPa
                 onClick={() => craft(recipe)}
                 className={`flex items-center justify-between rounded-xl border p-2 text-left text-xs ${
                   ready
-                    ? 'border-[#FF5CF0]/40 bg-[#FF5CF0]/10 hover:bg-[#FF5CF0]/20'
+                    ? 'border-[#1d7aff]/40 bg-[#1d7aff]/10 hover:bg-[#1d7aff]/20'
                     : 'border-white/10 bg-white/[0.03] opacity-55'
                 }`}
               >

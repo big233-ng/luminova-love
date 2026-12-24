@@ -473,7 +473,7 @@ export function SnapPanel({
         { glyph, x: 82, y: 78, size: 0.11, rotate: 8, opacity: 0.85 },
       ],
       caption: creatorCaption.trim() || name,
-      captionColor: '#FFE1EA',
+      captionColor: '#e3f0ff',
       vignette: true,
       beauty: creatorBeauty,
     };
@@ -1020,7 +1020,7 @@ export function SnapPanel({
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="eyebrow flex items-center gap-2">
-            <span className="h-px w-6 bg-gradient-to-r from-[#FF4D67] to-transparent" aria-hidden="true" />
+            <span className="h-px w-6 bg-gradient-to-r from-[#ff2d55] to-transparent" aria-hidden="true" />
             couple snaps
           </p>
           <h2 className="mt-2 font-heading text-2xl font-bold sm:text-3xl">
@@ -1045,7 +1045,7 @@ export function SnapPanel({
           onClick={() => statusRef.current?.click()}
           className="flex shrink-0 flex-col items-center gap-1 text-[10px] font-semibold text-white/70 transition hover:text-white"
         >
-          <span className="grid h-14 w-14 place-items-center rounded-full border-2 border-dashed border-[#FF5CF0]/60 bg-[#FF5CF0]/10 text-xl">＋</span>
+          <span className="grid h-14 w-14 place-items-center rounded-full border-2 border-dashed border-[#1d7aff]/60 bg-[#1d7aff]/10 text-xl">＋</span>
           My status
         </button>
         {statusStories.length === 0 && (
@@ -1061,7 +1061,7 @@ export function SnapPanel({
             className="group flex shrink-0 flex-col items-center gap-1 text-[10px] font-semibold text-white/70 transition hover:text-white"
             title={`${story.senderId === myId ? 'Your' : `${partnerName ?? 'Partner'}'s`} status`}
           >
-            <span className="h-14 w-14 overflow-hidden rounded-full bg-black/50 ring-2 ring-[#FF5CF0] ring-offset-2 ring-offset-[#1a0f2b] transition group-hover:scale-105">
+            <span className="h-14 w-14 overflow-hidden rounded-full bg-black/50 ring-2 ring-[#1d7aff] ring-offset-2 ring-offset-[#0a2148] transition group-hover:scale-105">
               <SecureMedia
                 src={story.text}
                 kind={story.kind === 'video' ? 'video' : 'image'}
@@ -1083,7 +1083,7 @@ export function SnapPanel({
         <motion.div
           initial={{ opacity: 0, y: -8 }}
           animate={{ opacity: 1, y: 0 }}
-          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#FF5CF0]/40 bg-gradient-to-r from-[#FF4D67]/20 to-[#FF5CF0]/15 p-3"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#1d7aff]/40 bg-gradient-to-r from-[#ff2d55]/20 to-[#1d7aff]/15 p-3"
         >
           <p className="text-sm font-medium">
             📸 <strong>{partnerName ?? 'Your partner'}</strong> wants to snap together live!
@@ -1100,7 +1100,7 @@ export function SnapPanel({
       )}
 
       {!cameraOn && !preview ? (
-        <div className="relative overflow-hidden rounded-3xl border border-white/12 bg-gradient-to-br from-[#2a1238] via-[#1a0f2b] to-[#120a20] p-6 text-center sm:p-10">
+        <div className="relative overflow-hidden rounded-3xl border border-white/12 bg-gradient-to-br from-[#2a1238] via-[#0a2148] to-[#120a20] p-6 text-center sm:p-10">
           <div className="pointer-events-none absolute -left-10 -top-10 text-[9rem] opacity-20" aria-hidden="true">📸</div>
           <div className="pointer-events-none absolute -bottom-8 -right-6 text-[8rem] opacity-20" aria-hidden="true">💖</div>
           <div className="relative mx-auto max-w-md space-y-3">
@@ -1198,7 +1198,7 @@ export function SnapPanel({
                 </div>
               </div>
               {/* Partner's live feed */}
-              <div className="relative overflow-hidden rounded-3xl border border-[#FF5CF0]/35 bg-black shadow-[0_0_40px_-12px_rgba(255,92,240,0.5)]">
+              <div className="relative overflow-hidden rounded-3xl border border-[#1d7aff]/35 bg-black shadow-[0_0_40px_-12px_rgba(29, 122, 255,0.5)]">
                 <div className="relative aspect-[3/4] w-full">
                   <video
                     ref={remoteVideoRef}
@@ -1265,7 +1265,7 @@ export function SnapPanel({
                         {activeFilter.emoji} {activeFilter.label}
                       </span>
                       {recording ? (
-                        <span className="flex items-center gap-1.5 rounded-full bg-[#FF4D67] px-2.5 py-1 text-[11px] font-bold text-white">
+                        <span className="flex items-center gap-1.5 rounded-full bg-[#ff2d55] px-2.5 py-1 text-[11px] font-bold text-white">
                           <span className="h-2 w-2 animate-pulse rounded-full bg-white" />
                           REC {String(Math.floor(recordSeconds / 60)).padStart(2, '0')}:{String(recordSeconds % 60).padStart(2, '0')}
                         </span>
@@ -1297,8 +1297,8 @@ export function SnapPanel({
                         disabled={cameraBusy}
                         className={`relative grid h-18 w-18 place-items-center rounded-full border-4 text-2xl shadow-2xl transition ${
                           recording
-                            ? 'border-white bg-[#FF4D67]'
-                            : 'border-white/85 bg-gradient-to-br from-[#FF4D67] to-[#FF5CF0] hover:brightness-110'
+                            ? 'border-white bg-[#ff2d55]'
+                            : 'border-white/85 bg-gradient-to-br from-[#ff2d55] to-[#1d7aff] hover:brightness-110'
                         }`}
                         style={{ width: 72, height: 72 }}
                         aria-label={mode === 'photo' ? 'Take photo snap' : recording ? 'Stop recording' : 'Start recording video snap'}
@@ -1376,7 +1376,7 @@ export function SnapPanel({
                     onClick={() => setCategory(cat.id)}
                     className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
                       category === cat.id
-                        ? 'bg-gradient-to-r from-[#FF4D67] to-[#FF5CF0] text-white shadow-lg shadow-[#FF4D67]/25'
+                        ? 'bg-gradient-to-r from-[#ff2d55] to-[#1d7aff] text-white shadow-lg shadow-[#ff2d55]/25'
                         : 'border border-white/10 bg-white/5 text-white/60 hover:bg-white/10 hover:text-white'
                     }`}
                   >
@@ -1395,7 +1395,7 @@ export function SnapPanel({
                       aria-pressed={filterTarget === target}
                       className={`rounded-full px-3 py-1 text-[11px] font-bold transition ${
                         filterTarget === target
-                          ? 'bg-gradient-to-r from-[#FF4D67] to-[#FF5CF0] text-white'
+                          ? 'bg-gradient-to-r from-[#ff2d55] to-[#1d7aff] text-white'
                           : 'text-white/60 hover:text-white'
                       }`}
                     >
@@ -1452,24 +1452,24 @@ export function SnapPanel({
                       aria-label={`Apply ${filter.label} filter`}
                       className={`relative flex w-full flex-col gap-1 rounded-2xl border p-1.5 text-left transition ${
                         selected
-                          ? 'border-[#FF5CF0] bg-[#FF5CF0]/15 shadow-[0_10px_30px_-12px_rgba(255,92,240,0.8)]'
+                          ? 'border-[#1d7aff] bg-[#1d7aff]/15 shadow-[0_10px_30px_-12px_rgba(29, 122, 255,0.8)]'
                           : 'border-white/10 bg-white/[0.04] hover:border-white/25 hover:bg-white/[0.08]'
                       }`}
                     >
                       {/* Live look preview: a synthetic portrait run through the
                           filter's real grade + overlay so you see the look before applying it. */}
-                      <span className="relative block aspect-[3/4] w-full overflow-hidden rounded-xl bg-[#1a0f2b]">
+                      <span className="relative block aspect-[3/4] w-full overflow-hidden rounded-xl bg-[#0a2148]">
                         <span
                           className="absolute inset-0 block"
                           style={{
                             background:
-                              'radial-gradient(circle at 50% 36%, rgba(255,214,196,0.98) 0 16%, rgba(255,214,196,0) 17%), radial-gradient(ellipse at 50% 100%, rgba(255,110,170,0.9) 0 38%, rgba(255,110,170,0) 39%), linear-gradient(160deg, #3d2360 0%, #241335 55%, #140b22 100%)',
+                              'radial-gradient(circle at 50% 36%, rgba(255,214,196,0.98) 0 16%, rgba(255,214,196,0) 17%), radial-gradient(ellipse at 50% 100%, rgba(255,110,170,0.9) 0 38%, rgba(255,110,170,0) 39%), linear-gradient(160deg, #3d2360 0%, #241335 55%, #0a2148 100%)',
                             filter: filterVideoStyle(filter.id),
                           }}
                         />
                         <SnapFilterOverlay filterId={filter.id} compact />
                         {selected && (
-                          <span className="absolute bottom-1 left-1 rounded-full bg-[#FF5CF0] px-1.5 py-0.5 text-[9px] font-bold text-white">
+                          <span className="absolute bottom-1 left-1 rounded-full bg-[#1d7aff] px-1.5 py-0.5 text-[9px] font-bold text-white">
                             ON
                           </span>
                         )}
@@ -1479,7 +1479,7 @@ export function SnapPanel({
                         <span className="min-w-0 flex-1 truncate text-[11px] font-semibold text-white/85">{filter.label}</span>
                       </span>
                       {isCustom && (
-                        <span className="absolute -left-1 -top-1 rounded-full bg-[#FF8FAB] px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wide text-[#2a1020]">
+                        <span className="absolute -left-1 -top-1 rounded-full bg-[#ff9db0] px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wide text-[#2a1020]">
                           mine
                         </span>
                       )}
@@ -1598,7 +1598,7 @@ export function SnapPanel({
           <div className="relative w-full max-w-sm overflow-hidden rounded-3xl border border-white/15 bg-black shadow-2xl">
             <div className="flex items-center gap-1 px-3 pt-3" aria-hidden="true">
               {statusStories.map((story, index) => (
-                <span key={story.id} className={`h-1 flex-1 rounded-full ${index <= viewingStatus ? 'bg-[#FF5CF0]' : 'bg-white/20'}`} />
+                <span key={story.id} className={`h-1 flex-1 rounded-full ${index <= viewingStatus ? 'bg-[#1d7aff]' : 'bg-white/20'}`} />
               ))}
             </div>
             <p className="px-3 pt-2 text-xs text-white/60">
@@ -1647,7 +1647,7 @@ export function SnapPanel({
       {/* Custom filter creator */}
       {showCreator && (
         <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/75 p-3 backdrop-blur-sm sm:items-center" role="dialog" aria-modal="true" aria-label="Create a snap filter">
-          <div className="scroll-thin max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-3xl border border-white/15 bg-[#1a0f2b] p-4 shadow-2xl">
+          <div className="scroll-thin max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-3xl border border-white/15 bg-[#0a2148] p-4 shadow-2xl">
             <div className="mb-3 flex items-start justify-between gap-2">
               <div>
                 <h3 className="font-heading text-base font-semibold">✨ Create your filter</h3>
@@ -1690,7 +1690,7 @@ export function SnapPanel({
                         )
                       }
                       className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
-                        active ? 'bg-gradient-to-r from-[#FF4D67] to-[#FF5CF0] text-white' : 'border border-white/10 bg-white/5 text-white/60 hover:bg-white/10'
+                        active ? 'bg-gradient-to-r from-[#ff2d55] to-[#1d7aff] text-white' : 'border border-white/10 bg-white/5 text-white/60 hover:bg-white/10'
                       }`}
                     >
                       {feature}

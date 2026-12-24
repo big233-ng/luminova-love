@@ -31,11 +31,11 @@ const WEB_QUICK_LINKS = [
 ];
 
 const TABS: { id: BrowseTab; label: string; hint: string; emoji: string; tint: string }[] = [
-  { id: 'videos', label: 'Videos', hint: 'YouTube · watch in sync', emoji: '▶️', tint: '#FF4D67' },
-  { id: 'music', label: 'Music', hint: 'Full songs · listen together', emoji: '🎵', tint: '#34D399' },
-  { id: 'movies', label: 'Movies', hint: 'Catalogue films & dramas', emoji: '🎬', tint: '#8A2BE2' },
-  { id: 'news', label: 'News', hint: 'Headlines · read together', emoji: '📰', tint: '#FBBF24' },
-  { id: 'web', label: 'Web', hint: 'Surf any site inside the app', emoji: '🌐', tint: '#22D3EE' },
+  { id: 'videos', label: 'Videos', hint: 'YouTube · watch in sync', emoji: '▶️', tint: '#ff2d55' },
+  { id: 'music', label: 'Music', hint: 'Full songs · listen together', emoji: '🎵', tint: '#38bdf8' },
+  { id: 'movies', label: 'Movies', hint: 'Catalogue films & dramas', emoji: '🎬', tint: '#1e40af' },
+  { id: 'news', label: 'News', hint: 'Headlines · read together', emoji: '📰', tint: '#ffb020' },
+  { id: 'web', label: 'Web', hint: 'Surf any site inside the app', emoji: '🌐', tint: '#38bdf8' },
 ];
 
 const SUGGESTIONS: Record<BrowseTab, string[]> = {
@@ -239,9 +239,9 @@ export function BrowsePanel({
   return (
     <div className="space-y-3">
       {/* Hero search */}
-      <section className="relative overflow-hidden rounded-[28px] border border-white/10 bg-gradient-to-br from-[#FF4D67]/15 via-[#1c1029]/70 to-[#FF5CF0]/10 p-4 sm:p-5">
+      <section className="relative overflow-hidden rounded-[28px] border border-white/10 bg-gradient-to-br from-[#ff2d55]/15 via-[#1c1029]/70 to-[#1d7aff]/10 p-4 sm:p-5">
         <div
-          className="pointer-events-none absolute -right-12 -top-16 h-44 w-44 rounded-full bg-[#FF5CF0]/25 blur-3xl"
+          className="pointer-events-none absolute -right-12 -top-16 h-44 w-44 rounded-full bg-[#1d7aff]/25 blur-3xl"
           aria-hidden="true"
         />
         <div className="relative flex flex-wrap items-start justify-between gap-3">
@@ -264,7 +264,7 @@ export function BrowsePanel({
             aria-expanded={importOpen}
             className={`flex-none rounded-full border px-3.5 py-2 text-xs font-semibold transition ${
               importOpen
-                ? 'border-[#FF8FAB]/60 bg-[#FF4D67]/25 text-white'
+                ? 'border-[#ff9db0]/60 bg-[#ff2d55]/25 text-white'
                 : 'border-white/15 bg-white/[0.06] text-white/75 hover:bg-white/10 hover:text-white'
             }`}
           >
@@ -321,7 +321,7 @@ export function BrowsePanel({
               href={webUrl}
               target="_blank"
               rel="noreferrer"
-              className="rounded-full border border-[#FF5CF0]/40 bg-[#FF5CF0]/10 px-2.5 py-1 text-[11px] font-semibold text-pink-100 transition hover:bg-[#FF5CF0]/20"
+              className="rounded-full border border-[#1d7aff]/40 bg-[#1d7aff]/10 px-2.5 py-1 text-[11px] font-semibold text-pink-100 transition hover:bg-[#1d7aff]/20"
             >
               Open in new tab ↗
             </a>
@@ -428,10 +428,10 @@ export function BrowsePanel({
               title={item.hint}
               className={`flex min-w-[130px] shrink-0 items-center gap-2 rounded-2xl border px-3 py-2 text-left transition sm:min-w-0 ${
                 selected
-                  ? 'border-white/25 text-white shadow-[0_14px_34px_-18px_rgba(255,77,103,0.9)]'
+                  ? 'border-white/25 text-white shadow-[0_14px_34px_-18px_rgba(255, 45, 85,0.9)]'
                   : 'border-white/10 bg-white/[0.04] text-white/60 hover:border-white/20 hover:bg-white/[0.07] hover:text-white'
               }`}
-              style={selected ? { background: `linear-gradient(135deg, ${item.tint}cc, #FF5CF0 150%)` } : undefined}
+              style={selected ? { background: `linear-gradient(135deg, ${item.tint}cc, #1d7aff 150%)` } : undefined}
             >
               <span className="text-lg leading-none" aria-hidden="true">{item.emoji}</span>
               <span className="min-w-0">
@@ -503,7 +503,7 @@ export function BrowsePanel({
               {videos.map((video) => (
                 <article
                   key={video.videoId}
-                  className="group flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-white/[0.04] transition duration-200 hover:-translate-y-0.5 hover:border-[#FF8FAB]/40 hover:bg-white/[0.07] hover:shadow-[0_22px_50px_-24px_rgba(255,77,103,0.65)]"
+                  className="group flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-white/[0.04] transition duration-200 hover:-translate-y-0.5 hover:border-[#ff9db0]/40 hover:bg-white/[0.07] hover:shadow-[0_22px_50px_-24px_rgba(255, 45, 85,0.65)]"
                 >
                   <div className="relative aspect-video overflow-hidden bg-black">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -656,7 +656,7 @@ export function BrowsePanel({
               {movies.map((item) => (
                 <article
                   key={`${item.source}-${item.id}`}
-                  className="group flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-white/[0.04] transition duration-200 hover:-translate-y-0.5 hover:border-[#C084FC]/40 hover:shadow-[0_22px_50px_-24px_rgba(138,43,226,0.7)]"
+                  className="group flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-white/[0.04] transition duration-200 hover:-translate-y-0.5 hover:border-[#C084FC]/40 hover:shadow-[0_22px_50px_-24px_rgba(30, 64, 175,0.7)]"
                 >
                   <div className="relative aspect-[2/3] overflow-hidden bg-black/40">
                     {item.poster ? (

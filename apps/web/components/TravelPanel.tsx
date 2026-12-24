@@ -153,7 +153,7 @@ export function TravelPanel({ wave, userId, userName, onUpdate, onAction }: Trav
             >
               {gpsBusy ? 'Reading browser location…' : '🛰️ Share real browser GPS'}
             </button>
-            {gpsError && <p className="text-xs text-[#FF8FAB]">{gpsError}</p>}
+            {gpsError && <p className="text-xs text-[#ff9db0]">{gpsError}</p>}
           </motion.div>
         ) : (
           <motion.div key="status" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}

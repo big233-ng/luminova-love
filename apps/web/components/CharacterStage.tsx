@@ -94,7 +94,7 @@ function CuddleHearts({ seed }: { seed: number }) {
       {hearts.map((heart) => (
         <motion.span
           key={heart.id}
-          className="absolute text-[#FF8FAB]"
+          className="absolute text-[#ff9db0]"
           style={{ fontSize: heart.size }}
           initial={{ opacity: 0, y: 10, x: heart.drift }}
           animate={{ opacity: [0, 0.95, 0], y: -110, x: heart.drift + (heart.drift > 0 ? 18 : -18) }}
@@ -187,7 +187,7 @@ export function CharacterStage({
         aria-hidden="true"
         className="pointer-events-none absolute inset-0"
         style={{
-          background: `radial-gradient(60% 80% at 50% 0%, rgba(255,77,103,0.18), transparent 70%)`,
+          background: `radial-gradient(60% 80% at 50% 0%, rgba(255, 45, 85,0.18), transparent 70%)`,
         }}
       />
 
@@ -270,7 +270,7 @@ export function CharacterStage({
           <button
             type="button"
             onClick={onCuddle}
-            className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-gradient-to-r from-[#ff4d67]/80 to-[#ff5cf0]/70 px-4 py-2 text-sm font-semibold text-white shadow-lg shadow-[#ff4d67]/20 transition hover:scale-[1.03] hover:shadow-[#ff5cf0]/30 active:scale-95"
+            className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-gradient-to-r from-[#ff2d55]/80 to-[#1d7aff]/70 px-4 py-2 text-sm font-semibold text-white shadow-lg shadow-[#ff2d55]/20 transition hover:scale-[1.03] hover:shadow-[#1d7aff]/30 active:scale-95"
           >
             <span aria-hidden="true">🤗</span> Cuddle {partnerOnline ? partner.name : 'your partner'}
           </button>
@@ -292,7 +292,7 @@ export function CharacterStage({
             onClick={() => setShow3d((v) => !v)}
             aria-pressed={show3d}
             aria-label={show3d ? 'Switch avatars to 2D' : 'Switch avatars to 3D'}
-            className={`relative z-10 rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider transition ${show3d ? 'bg-[#FF5CF0]/30 text-pink-100' : 'bg-white/10 text-white/60 hover:bg-white/20'}`}
+            className={`relative z-10 rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider transition ${show3d ? 'bg-[#1d7aff]/30 text-pink-100' : 'bg-white/10 text-white/60 hover:bg-white/20'}`}
             title={show3d ? 'Switch to the 2D avatars' : 'Switch to the 3D avatars'}
           >
             {show3d ? 'Switch to 2D' : 'Switch to 3D'}
@@ -301,7 +301,7 @@ export function CharacterStage({
             type="button"
             onClick={() => { setLiveFace((v) => !v); setLiveFaceError(''); if (!show3d) setShow3d(true); }}
             aria-pressed={liveFace}
-            className={`rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider transition ${liveFace ? 'bg-[#FF5CF0]/30 text-pink-100' : 'bg-white/10 text-white/60 hover:bg-white/20'}`}
+            className={`rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider transition ${liveFace ? 'bg-[#1d7aff]/30 text-pink-100' : 'bg-white/10 text-white/60 hover:bg-white/20'}`}
             title="Drive your own 3D avatar from your webcam face (MediaPipe, on-device)"
           >
             🪞 Live face
@@ -320,7 +320,7 @@ export function CharacterStage({
               {emote.emoji}
             </motion.button>
           ))}
-          {liveFaceError && <p className="mt-1 w-full text-center text-[11px] text-[#FF8FAB]" role="alert">{liveFaceError}</p>}
+          {liveFaceError && <p className="mt-1 w-full text-center text-[11px] text-[#ff9db0]" role="alert">{liveFaceError}</p>}
         </div>
       )}
     </div>

@@ -666,17 +666,17 @@ export function GamesPanel({ game, myId, partnerId, selected, onSelect, onAction
   }
   const card = 'relative overflow-hidden rounded-3xl border border-white/[0.12] bg-gradient-to-br from-white/[0.08] via-white/[0.03] to-transparent p-3 shadow-[0_24px_60px_-30px_rgba(0,0,0,0.9)] sm:p-5';
   const moodMeta: Record<GameDef['mood'], { tint: string; emoji: string }> = {
-    cozy: { tint: '#FF8FAB', emoji: '🕯️' },
-    flirty: { tint: '#FF4D67', emoji: '💋' },
-    deep: { tint: '#8A2BE2', emoji: '🌙' },
-    playful: { tint: '#4DA6FF', emoji: '🎲' },
+    cozy: { tint: '#ff9db0', emoji: '🕯️' },
+    flirty: { tint: '#ff2d55', emoji: '💋' },
+    deep: { tint: '#1e40af', emoji: '🌙' },
+    playful: { tint: '#3b82f6', emoji: '🎲' },
   };
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="eyebrow flex items-center gap-2">
-            <span className="h-px w-6 bg-gradient-to-r from-[#FF4D67] to-transparent" aria-hidden="true" />
+            <span className="h-px w-6 bg-gradient-to-r from-[#ff2d55] to-transparent" aria-hidden="true" />
             couple games
           </p>
           <h2 className="mt-2 font-heading text-2xl font-bold sm:text-3xl">
@@ -703,7 +703,7 @@ export function GamesPanel({ game, myId, partnerId, selected, onSelect, onAction
               aria-selected={activeMood}
               className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
                 activeMood
-                  ? 'bg-gradient-to-r from-[#FF4D67] to-[#FF5CF0] text-white shadow-lg shadow-[#FF4D67]/25'
+                  ? 'bg-gradient-to-r from-[#ff2d55] to-[#1d7aff] text-white shadow-lg shadow-[#ff2d55]/25'
                   : 'border border-white/10 bg-white/5 text-white/60 hover:bg-white/10 hover:text-white'
               }`}
             >
@@ -736,7 +736,7 @@ export function GamesPanel({ game, myId, partnerId, selected, onSelect, onAction
               }}
               className={`group relative overflow-hidden rounded-2xl border p-3 text-left transition ${
                 active
-                  ? 'border-[#FF5CF0]/60 bg-[#FF5CF0]/10 shadow-[0_18px_40px_-24px_rgba(255,92,240,0.8)]'
+                  ? 'border-[#1d7aff]/60 bg-[#1d7aff]/10 shadow-[0_18px_40px_-24px_rgba(29, 122, 255,0.8)]'
                   : 'border-white/10 bg-white/[0.04] hover:border-white/20 hover:bg-white/[0.07]'
               }`}
             >
@@ -765,10 +765,10 @@ export function GamesPanel({ game, myId, partnerId, selected, onSelect, onAction
       </div>
 
       <div id="game-play-area" className={`scroll-mt-28 ${card}`}>
-        <div className="pointer-events-none absolute -right-16 -top-20 h-48 w-48 rounded-full bg-[#FF5CF0]/15 blur-3xl" aria-hidden="true" />
+        <div className="pointer-events-none absolute -right-16 -top-20 h-48 w-48 rounded-full bg-[#1d7aff]/15 blur-3xl" aria-hidden="true" />
         <div className="relative flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2.5">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-[#FF4D67]/35 to-[#FF5CF0]/20 text-lg shadow-lg shadow-[#FF4D67]/20" aria-hidden="true">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-[#ff2d55]/35 to-[#1d7aff]/20 text-lg shadow-lg shadow-[#ff2d55]/20" aria-hidden="true">
               {def.emoji}
             </span>
             <div className="min-w-0">
@@ -849,7 +849,7 @@ export function GamesPanel({ game, myId, partnerId, selected, onSelect, onAction
               </motion.span>
             ))}
             <motion.span
-              className="text-5xl drop-shadow-[0_0_18px_rgba(255,92,240,0.6)]"
+              className="text-5xl drop-shadow-[0_0_18px_rgba(29, 122, 255,0.6)]"
               initial={{ scale: 0.4 }}
               animate={{ scale: [0.4, 1.3, 1] }}
               transition={{ duration: 0.55 }}
@@ -870,13 +870,13 @@ function SmallBtn({ children, onClick, tone = 'ghost' }: { children: React.React
   return <button type="button" onClick={onClick} className={tone === 'primary' ? 'btn-primary px-3 py-2 text-xs' : 'btn-ghost px-3 py-2 text-xs'}>{children}</button>;
 }
 function Prompt({ label, text }: { label: string; text: string }) {
-  return <motion.div key={text} initial={{ opacity: 0, y: 10, scale: 0.985 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ duration: 0.26, ease: [0.16, 1, 0.3, 1] }} className="rounded-xl bg-gradient-to-br from-[#FF4D67]/15 to-[#7C3AED]/15 p-4 text-sm"><p className="text-[11px] uppercase tracking-wider text-white/45">{label}</p><p className="mt-2 text-white/90">{text}</p></motion.div>;
+  return <motion.div key={text} initial={{ opacity: 0, y: 10, scale: 0.985 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ duration: 0.26, ease: [0.16, 1, 0.3, 1] }} className="rounded-xl bg-gradient-to-br from-[#ff2d55]/15 to-[#1d4ed8]/15 p-4 text-sm"><p className="text-[11px] uppercase tracking-wider text-white/45">{label}</p><p className="mt-2 text-white/90">{text}</p></motion.div>;
 }
 function DeckBar({ seen, total }: { seen: number; total: number }) {
   const pct = total > 0 ? Math.min(100, Math.round((seen / total) * 100)) : 0;
   return (
     <div className="h-1 overflow-hidden rounded-full bg-white/10" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={seen} aria-label="Cards seen">
-      <div className="h-full rounded-full bg-gradient-to-r from-[#FF4D67] to-[#FF5CF0] transition-all duration-300" style={{ width: `${pct}%` }} />
+      <div className="h-full rounded-full bg-gradient-to-r from-[#ff2d55] to-[#1d7aff] transition-all duration-300" style={{ width: `${pct}%` }} />
     </div>
   );
 }
@@ -1119,7 +1119,7 @@ function TruthDare({ state, myId, partnerId, patch, onAction }: any) {
       <p className="mt-1 text-xs text-white/45">Add personal questions and dares — they join the {addTier} deck for both of you and never repeat.</p>
       <div className="mt-2 flex flex-wrap gap-1.5">
         {(['truth', 'dare'] as const).map((k) => (
-          <button key={k} type="button" onClick={() => setAddKind(k)} className={`rounded-full px-3 py-1 text-[11px] font-semibold capitalize transition ${addKind === k ? 'bg-[#FF5CF0]/30 text-white' : 'bg-white/5 text-white/55 hover:bg-white/10'}`}>{k}</button>
+          <button key={k} type="button" onClick={() => setAddKind(k)} className={`rounded-full px-3 py-1 text-[11px] font-semibold capitalize transition ${addKind === k ? 'bg-[#1d7aff]/30 text-white' : 'bg-white/5 text-white/55 hover:bg-white/10'}`}>{k}</button>
         ))}
         <span className="mx-1 self-center text-white/20">·</span>
         {DARE_TIERS.map((t) => (
@@ -1380,7 +1380,7 @@ function WouldYouRather({ state, myId, partnerId, patch, onAction }: any) {
           type="button"
           onClick={() => { patch({ votes: { ...votes, [myId]: i } }); onAction('TAP'); }}
           className={`relative rounded-2xl border p-4 text-left text-sm transition active:scale-[0.98] ${
-            myVote === i ? 'border-[#FF5CF0]/60 bg-[#FF5CF0]/15 text-white' : 'border-white/10 bg-white/5 text-white/85 hover:bg-white/10'
+            myVote === i ? 'border-[#1d7aff]/60 bg-[#1d7aff]/15 text-white' : 'border-white/10 bg-white/5 text-white/85 hover:bg-white/10'
           }`}
         >
           <span className="mb-1 block text-[11px] uppercase tracking-wider text-white/40">Option {i === 0 ? 'A' : 'B'}</span>
@@ -1529,7 +1529,7 @@ function GeoGuess({ state, myId, partnerId, patch, bump, onAction }: any) {
     <Prompt label="Where are we? (GeoGuessr-style)" text={round.clue} />
     <div className="flex items-center justify-between"><p className="text-xs text-white/50">Round {(idx % GEO_ROUNDS.length) + 1}/{GEO_ROUNDS.length} · winner picks your next real-life date spot.</p><SmallBtn onClick={() => patch({ idx: idx + 1, guesses: {} })}>Next place</SmallBtn></div>
     <div className="grid gap-2 sm:grid-cols-2">
-      {round.options.map((option, i) => <button key={option} type="button" disabled={myGuess !== undefined} onClick={() => { patch({ guesses: { ...guesses, [myId]: i } }); onAction('TAP'); }} className={`rounded-xl border p-3 text-left text-sm transition ${myGuess===i ? 'border-[#FF5CF0]/60 bg-[#FF5CF0]/10' : 'border-white/10 bg-white/5 hover:bg-white/10'} ${revealed && i===round.answer ? 'border-emerald-300/60' : ''}`}>{option}{theirGuess===i && <span className="ml-2 text-xs text-pink-200">· them</span>}</button>)}
+      {round.options.map((option, i) => <button key={option} type="button" disabled={myGuess !== undefined} onClick={() => { patch({ guesses: { ...guesses, [myId]: i } }); onAction('TAP'); }} className={`rounded-xl border p-3 text-left text-sm transition ${myGuess===i ? 'border-[#1d7aff]/60 bg-[#1d7aff]/10' : 'border-white/10 bg-white/5 hover:bg-white/10'} ${revealed && i===round.answer ? 'border-emerald-300/60' : ''}`}>{option}{theirGuess===i && <span className="ml-2 text-xs text-pink-200">· them</span>}</button>)}
     </div>
     {revealed && <div className="space-y-2"><p className="text-sm text-white/80">{round.fact}</p><SmallBtn tone="primary" onClick={() => bump(myGuess===round.answer?1:0, theirGuess===round.answer?1:0)}>Score round</SmallBtn></div>}
   </div>;
@@ -1563,7 +1563,7 @@ function PillowFort({ state, myId, patch, onAction }: any) {
     <div className="space-y-2">
       {PILLOW_ITEMS.map((item) => {
         const mine = checks[item]?.includes(myId);
-        return <button key={item} type="button" onClick={() => { const next = { ...checks, [item]: mine ? (checks[item] ?? []).filter((id) => id !== myId) : [...(checks[item] ?? []), myId] }; patch({ checks: next }); onAction(mine ? 'TAP' : 'HEART_EMOJI'); }} className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left text-sm transition ${mine ? 'border-[#FF5CF0]/50 bg-[#FF5CF0]/10' : 'border-white/10 bg-white/5 hover:bg-white/10'}`}><span>{item}</span><span className="text-xs text-white/50">{mine ? '✓ you' : 'tap when ready'}{(checks[item]?.length ?? 0) > 1 ? ' both ♡' : ''}</span></button>;
+        return <button key={item} type="button" onClick={() => { const next = { ...checks, [item]: mine ? (checks[item] ?? []).filter((id) => id !== myId) : [...(checks[item] ?? []), myId] }; patch({ checks: next }); onAction(mine ? 'TAP' : 'HEART_EMOJI'); }} className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left text-sm transition ${mine ? 'border-[#1d7aff]/50 bg-[#1d7aff]/10' : 'border-white/10 bg-white/5 hover:bg-white/10'}`}><span>{item}</span><span className="text-xs text-white/50">{mine ? '✓ you' : 'tap when ready'}{(checks[item]?.length ?? 0) > 1 ? ' both ♡' : ''}</span></button>;
       })}
     </div>
   </div>;
@@ -1584,7 +1584,7 @@ function EscapeClues({ state, myId, partnerId, patch, bump, onAction }: any) {
       {partnerId && <SmallBtn tone={clueRole === partnerId ? 'primary' : 'ghost'} onClick={() => patch({ clueRole: partnerId })}>They’ll hold the clues</SmallBtn>}
       <SmallBtn onClick={() => patch({ seed: seed + 1, entered: [], solved: false })}>New lock</SmallBtn>
     </div>
-    {amClueHolder && <div className="rounded-xl border border-[#FF5CF0]/40 bg-[#FF5CF0]/10 p-4 text-center"><p className="text-[11px] text-white/50">Clue holder only — tell your partner this order out loud:</p><p className="mt-2 text-3xl tracking-[0.3em] text-pink-100">{sequence.join(' ')}</p></div>}
+    {amClueHolder && <div className="rounded-xl border border-[#1d7aff]/40 bg-[#1d7aff]/10 p-4 text-center"><p className="text-[11px] text-white/50">Clue holder only — tell your partner this order out loud:</p><p className="mt-2 text-3xl tracking-[0.3em] text-pink-100">{sequence.join(' ')}</p></div>}
     {amSolver && <div className="space-y-2">
       <p className="text-xs text-white/50">Solver pad · entered: <span className="text-base text-white/85">{entered.join(' ') || '—'}</span></p>
       <div className="flex flex-wrap gap-2">{ESCAPE_SYMBOLS.map((symbol) => <button key={symbol} type="button" disabled={solved} onClick={() => { const next = [...entered, symbol].slice(-4); const ok = next.length === 4 && next.every((value, i) => value === sequence[i]); patch({ entered: next, solved: ok }); onAction(ok ? 'CUDDLE' : 'TAP'); }} className="grid h-11 w-11 place-items-center rounded-full border border-white/15 bg-white/10 text-xl transition hover:bg-white/20 disabled:opacity-40">{symbol}</button>)}</div>
@@ -1605,7 +1605,7 @@ function TriviaShowdown({ state, myId, partnerId, patch, bump, onAction }: any) 
     <Prompt label={`Trivia showdown · question ${(idx % TRIVIA.length) + 1}/${TRIVIA.length}`} text={question.q} />
     <p className="text-xs text-white/50">Customise it on your call: replace any prompt with your own inside joke. Loser buys the winner’s next coffee/snack delivery.</p>
     <div className="grid gap-2 sm:grid-cols-2">
-      {question.options.map((option, i) => <button key={option} type="button" disabled={myAnswer !== undefined} onClick={() => { patch({ answers: { ...answers, [myId]: i } }); onAction('TAP'); }} className={`rounded-xl border p-3 text-left text-sm transition ${myAnswer===i ? 'border-[#FF5CF0]/60 bg-[#FF5CF0]/10' : 'border-white/10 bg-white/5 hover:bg-white/10'} ${revealed && i===question.a ? 'border-emerald-300/60' : ''}`}>{option}{theirAnswer===i && <span className="ml-2 text-xs text-pink-200">· them</span>}</button>)}
+      {question.options.map((option, i) => <button key={option} type="button" disabled={myAnswer !== undefined} onClick={() => { patch({ answers: { ...answers, [myId]: i } }); onAction('TAP'); }} className={`rounded-xl border p-3 text-left text-sm transition ${myAnswer===i ? 'border-[#1d7aff]/60 bg-[#1d7aff]/10' : 'border-white/10 bg-white/5 hover:bg-white/10'} ${revealed && i===question.a ? 'border-emerald-300/60' : ''}`}>{option}{theirAnswer===i && <span className="ml-2 text-xs text-pink-200">· them</span>}</button>)}
     </div>
     <div className="flex flex-wrap items-center gap-2">
       <SmallBtn onClick={() => patch({ idx: idx + 1, answers: {} })}>Next question</SmallBtn>
@@ -1641,9 +1641,9 @@ function WordChain({ state, myId, text, setText, patch, onAction }: any) {
   };
   return <div className="space-y-3">
     <Prompt label="Word chain" text={needed ? `Your word must start with ${needed} (from “${last}”). Sweet, silly or flirty — anything goes.` : 'Start the chain with any word. Each next word starts with the last letter of the previous one.'} />
-    <div className="flex flex-wrap gap-1.5">{words.map((entry, i) => <span key={i} className={`rounded-full px-2.5 py-1 text-xs ${entry.by===myId?'bg-[#FF5CF0]/20 text-pink-100':'bg-white/10 text-white/75'}`}>{entry.word}</span>)}{words.length===0 && <span className="text-sm text-white/40">No words yet.</span>}</div>
+    <div className="flex flex-wrap gap-1.5">{words.map((entry, i) => <span key={i} className={`rounded-full px-2.5 py-1 text-xs ${entry.by===myId?'bg-[#1d7aff]/20 text-pink-100':'bg-white/10 text-white/75'}`}>{entry.word}</span>)}{words.length===0 && <span className="text-sm text-white/40">No words yet.</span>}</div>
     <div className="flex gap-2"><input className="input flex-1 py-2 text-sm" value={text} onChange={(e) => setText(e.target.value)} placeholder={needed ? `Starts with ${needed}…` : 'Type the first word…'} onKeyDown={(e) => { if (e.key === 'Enter') submit(); }} /><SmallBtn tone="primary" onClick={submit}>Add word</SmallBtn></div>
-    {error && <p className="text-xs text-[#FF8FAB]" role="alert">{error}</p>}
+    {error && <p className="text-xs text-[#ff9db0]" role="alert">{error}</p>}
   </div>;
 }
 
@@ -1742,7 +1742,7 @@ function MemoryMatch({ state, myId, partnerId, patch, bump, onAction }: any) {
     {deck.length > 0 ? <div className="grid grid-cols-4 gap-2">
       {deck.map((symbol, i) => {
         const open = flipped.includes(i) || matched.includes(i);
-        return <motion.button key={i} type="button" whileTap={{ scale: 0.94 }} onClick={() => flip(i)} disabled={!open && !myTurn} className={`aspect-square rounded-2xl border text-3xl transition ${matched.includes(i) ? 'border-emerald-300/50 bg-emerald-300/10' : open ? 'border-[#FF5CF0]/50 bg-[#FF5CF0]/15' : 'border-white/10 bg-white/5 hover:bg-white/10'}`} aria-label={open ? MEMORY_SYMBOLS[symbol] : `Card ${i + 1}`}>{open ? MEMORY_SYMBOLS[symbol] : '♡'}</motion.button>;
+        return <motion.button key={i} type="button" whileTap={{ scale: 0.94 }} onClick={() => flip(i)} disabled={!open && !myTurn} className={`aspect-square rounded-2xl border text-3xl transition ${matched.includes(i) ? 'border-emerald-300/50 bg-emerald-300/10' : open ? 'border-[#1d7aff]/50 bg-[#1d7aff]/15' : 'border-white/10 bg-white/5 hover:bg-white/10'}`} aria-label={open ? MEMORY_SYMBOLS[symbol] : `Card ${i + 1}`}>{open ? MEMORY_SYMBOLS[symbol] : '♡'}</motion.button>;
       })}
     </div> : <p className="text-sm text-white/45">Press “New game” to shuffle 8 emoji pairs. Matching keeps your turn.</p>}
   </div>;
@@ -1872,7 +1872,7 @@ function TypingRace({ state, myId, partnerId, patch, bump, onAction }: any) {
   return <div className="space-y-3">
     <Prompt label="Typing Race" text="Type the love note exactly. First finished scores 2, second scores 1 once both are done." />
     <div className="rounded-xl bg-white/10 p-4 text-center text-lg font-medium text-pink-100">“{phrase}”</div>
-    <div className="h-2.5 overflow-hidden rounded-full bg-white/10"><motion.div className="h-full bg-gradient-to-r from-[#FF4D67] to-[#FF5CF0]" animate={{ width: `${progress}%` }} /></div>
+    <div className="h-2.5 overflow-hidden rounded-full bg-white/10"><motion.div className="h-full bg-gradient-to-r from-[#ff2d55] to-[#1d7aff]" animate={{ width: `${progress}%` }} /></div>
     <p className="text-xs text-white/50">{progress}% correct{myFinish ? ' · you finished ✓' : ''}{theirFinish ? ' · they finished ✓' : ''}</p>
     <div className="flex gap-2">
       <input className="input flex-1 py-2 text-sm" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Type it here…" disabled={Boolean(myFinish)} aria-label="Type the phrase" />
@@ -1902,7 +1902,7 @@ function RapidFire({ state, myId, partnerId, patch, bump, onAction }: any) {
   return <div className="space-y-3">
     <Prompt label={`Rapid-fire · question ${(idx % TRIVIA.length) + 1}/${TRIVIA.length}`} text={firstCorrectBy === myId ? 'You were fastest and correct — point to you!' : firstCorrectBy ? 'They beat you to it — next one is yours.' : question.q} />
     <div className="grid gap-2 sm:grid-cols-2">
-      {question.options.map((option, i) => <button key={option} type="button" disabled={Boolean(myAnswer)} onClick={() => answer(i)} className={`rounded-xl border p-3 text-left text-sm transition ${myAnswer?.choice === i ? 'border-[#FF5CF0]/60 bg-[#FF5CF0]/10' : 'border-white/10 bg-white/5 hover:bg-white/10'} ${revealed && i === question.a ? 'border-emerald-300/60' : ''}`}>{option}{theirAnswer?.choice === i && <span className="ml-2 text-xs text-pink-200">· them</span>}</button>)}
+      {question.options.map((option, i) => <button key={option} type="button" disabled={Boolean(myAnswer)} onClick={() => answer(i)} className={`rounded-xl border p-3 text-left text-sm transition ${myAnswer?.choice === i ? 'border-[#1d7aff]/60 bg-[#1d7aff]/10' : 'border-white/10 bg-white/5 hover:bg-white/10'} ${revealed && i === question.a ? 'border-emerald-300/60' : ''}`}>{option}{theirAnswer?.choice === i && <span className="ml-2 text-xs text-pink-200">· them</span>}</button>)}
     </div>
     <SmallBtn onClick={() => patch({ idx: idx + 1, answers: {}, firstCorrectBy: null })}>Next question</SmallBtn>
   </div>;
@@ -2025,7 +2025,7 @@ function CustomCreate({ state, myId, partnerId, patch, bump, onAction }: any) {
         <p className="text-[11px] uppercase tracking-[0.2em] text-white/40">Idea cards · no repeats</p>
         <span className="text-[11px] text-white/40">{seenNow.length}/{new Set(cardPool).size} seen</span>
       </div>
-      <div className="mt-2 rounded-xl bg-gradient-to-br from-[#FF4D67]/20 to-[#7C3AED]/20 p-3.5 text-sm text-white/90">
+      <div className="mt-2 rounded-xl bg-gradient-to-br from-[#ff2d55]/20 to-[#1d4ed8]/20 p-3.5 text-sm text-white/90">
         🃏 {card}
       </div>
       <div className="mt-2 flex flex-wrap gap-2">
@@ -2050,7 +2050,7 @@ function CustomCreate({ state, myId, partnerId, patch, bump, onAction }: any) {
             type="button"
             onClick={() => setEmoji(item)}
             aria-label={`Pick ${item}`}
-            className={`grid h-9 w-9 place-items-center rounded-xl text-lg transition ${emoji === item ? 'bg-[#FF5CF0]/30 ring-1 ring-[#FF5CF0]/60' : 'bg-white/5 hover:bg-white/10'}`}
+            className={`grid h-9 w-9 place-items-center rounded-xl text-lg transition ${emoji === item ? 'bg-[#1d7aff]/30 ring-1 ring-[#1d7aff]/60' : 'bg-white/5 hover:bg-white/10'}`}
           >
             {item}
           </button>
@@ -2133,7 +2133,7 @@ function CustomCreate({ state, myId, partnerId, patch, bump, onAction }: any) {
                     <button type="button" onClick={() => startEdit(game)} className="text-white/40 underline-offset-2 hover:text-white/75 hover:underline">edit game</button>
                   )}
                   {game.by === myId && (
-                    <button type="button" onClick={() => patch({ customGames: games.filter((g) => g.id !== game.id) })} className="text-white/35 underline-offset-2 hover:text-[#FF8FAB] hover:underline">delete my game</button>
+                    <button type="button" onClick={() => patch({ customGames: games.filter((g) => g.id !== game.id) })} className="text-white/35 underline-offset-2 hover:text-[#ff9db0] hover:underline">delete my game</button>
                   )}
                 </div>
               </div>
@@ -2433,7 +2433,7 @@ function StickFigure({
         <polyline points={`${j(pose.hip)} ${j(pose.kneeR)} ${j(pose.footR)}`} />
       </g>
       {/* expressive eyes so the fight reads on video calls */}
-      <g stroke="none" fill={ko ? '#FFD93D' : '#FFFFFF'}>
+      <g stroke="none" fill={ko ? '#ffb020' : '#ffffff'}>
         {ko ? (
           <>
             <text x={pose.head[0] - 6} y={pose.head[1] + 4} fontSize={10} textAnchor="middle">×</text>
@@ -2448,11 +2448,11 @@ function StickFigure({
       </g>
       {guard > 0.05 && (
         <g transform={`translate(${pose.handL[0] + 26} ${pose.handL[1] - 4})`} opacity={guard}>
-          <path d="M -22 -30 Q 0 -48 22 -30 L 18 20 Q 0 36 -18 20 Z" fill="rgba(255,217,61,0.16)" stroke="#FFD93D" strokeWidth={2.2} />
+          <path d="M -22 -30 Q 0 -48 22 -30 L 18 20 Q 0 36 -18 20 Z" fill="rgba(255,217,61,0.16)" stroke="#ffb020" strokeWidth={2.2} />
           <path d="M -10 -20 L 10 14 M 10 -20 L -10 14" stroke="rgba(255,217,61,0.55)" strokeWidth={1.5} />
         </g>
       )}
-      {ko && <text x={-52} y={-34} fontSize={18} stroke="none" fill="#FFD93D" transform={flip ? 'scale(-1 1)' : undefined}>✦ ✦</text>}
+      {ko && <text x={-52} y={-34} fontSize={18} stroke="none" fill="#ffb020" transform={flip ? 'scale(-1 1)' : undefined}>✦ ✦</text>}
     </g>
   );
 }
@@ -2718,21 +2718,21 @@ function StickmanDuel({ state, myId, partnerId, patch, bump, onAction }: any) {
   return <div className="space-y-3">
     <Prompt label="Stickman Duel" text={winner ? (winner === myId ? 'K.O.! You win the duel (and a cuddle).' : 'K.O.! They win - demand a rematch.') : active ? 'Fight in motion...' : myTurn ? 'Your move, stick legend' : 'Their move...'} />
     <div className="relative overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-b from-white/[0.07] via-[#241531]/50 to-transparent p-3">
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-[#FF4D67]/10 to-transparent" aria-hidden="true" />
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-[#ff2d55]/10 to-transparent" aria-hidden="true" />
       <div className="relative mb-1 flex items-center justify-between gap-2 text-xs text-white/60">
         <span>You - {myHp} HP</span>
         <span className="min-w-0 flex-1 truncate text-center text-[11px] text-white/70" aria-live="polite">{last}</span>
         <span>Them - {theirHp} HP</span>
       </div>
       <div className="relative mb-2 flex gap-2">
-        <div className="h-3 flex-1 overflow-hidden rounded-full bg-white/10"><motion.div className="h-full rounded-full bg-gradient-to-r from-[#FF4D67] to-[#FF9AD5]" animate={{ width: `${myHp}%` }} transition={{ duration: 0.35 }} /></div>
-        <div className="h-3 flex-1 overflow-hidden rounded-full bg-white/10"><motion.div className="ml-auto h-full rounded-full bg-gradient-to-l from-[#4DA6FF] to-[#7FFFD4]" animate={{ width: `${theirHp}%` }} transition={{ duration: 0.35 }} /></div>
+        <div className="h-3 flex-1 overflow-hidden rounded-full bg-white/10"><motion.div className="h-full rounded-full bg-gradient-to-r from-[#ff2d55] to-[#6db8ff]" animate={{ width: `${myHp}%` }} transition={{ duration: 0.35 }} /></div>
+        <div className="h-3 flex-1 overflow-hidden rounded-full bg-white/10"><motion.div className="ml-auto h-full rounded-full bg-gradient-to-l from-[#3b82f6] to-[#7dd3fc]" animate={{ width: `${theirHp}%` }} transition={{ duration: 0.35 }} /></div>
       </div>
       <svg viewBox="0 0 640 190" className="relative w-full select-none" role="img" aria-label="Animated stickman duel arena">
         <defs>
           <radialGradient id="duel-spot" cx="50%" cy="80%" r="65%">
-            <stop offset="0%" stopColor="rgba(255,92,240,0.20)" />
-            <stop offset="100%" stopColor="rgba(255,92,240,0)" />
+            <stop offset="0%" stopColor="rgba(29, 122, 255,0.20)" />
+            <stop offset="100%" stopColor="rgba(29, 122, 255,0)" />
           </radialGradient>
           <linearGradient id="duel-ground" x1="0" x2="1">
             <stop offset="0%" stopColor="rgba(255,143,171,0.25)" />
@@ -2793,7 +2793,7 @@ function StickmanDuel({ state, myId, partnerId, patch, bump, onAction }: any) {
 
           {/* left fighter (you) */}
           <g transform={`translate(${(170 + left.dx).toFixed(2)} 152)`}>
-            <StickFigure pose={left.pose} color="#FF8FAB" ko={winner ? winner !== myId : left.koFall} glow={left.glow} guard={left.guard} />
+            <StickFigure pose={left.pose} color="#ff9db0" ko={winner ? winner !== myId : left.koFall} glow={left.glow} guard={left.guard} />
             {left.flash > 0.02 && (
               <circle cx={0} cy={-58} r={42} fill="rgba(255,120,140,0.22)" opacity={left.flash} />
             )}
@@ -2810,8 +2810,8 @@ function StickmanDuel({ state, myId, partnerId, patch, bump, onAction }: any) {
           {/* block impact spark */}
           {showBlockSpark && (
             <g transform={`translate(${hitX} 96)`} opacity={segment(t, 0.46, 0.52) * (1 - segment(t, 0.64, 0.76))}>
-              <path d="M -18 0 L -6 -4 L -2 -16 L 2 -16 L 6 -4 L 18 0 L 6 4 L 2 16 L -2 16 L -6 4 Z" fill="#FFD93D" opacity={0.85} />
-              <text x={0} y={-28} fontSize={12} fontWeight={800} fill="#FFE9A8" textAnchor="middle">BLOCK</text>
+              <path d="M -18 0 L -6 -4 L -2 -16 L 2 -16 L 6 -4 L 18 0 L 6 4 L 2 16 L -2 16 L -6 4 Z" fill="#ffb020" opacity={0.85} />
+              <text x={0} y={-28} fontSize={12} fontWeight={800} fill="#dbeafe" textAnchor="middle">BLOCK</text>
             </g>
           )}
 
@@ -2823,9 +2823,9 @@ function StickmanDuel({ state, myId, partnerId, patch, bump, onAction }: any) {
                   const a = (Math.PI * 2 * i) / 8 + 0.3;
                   const r1 = 12;
                   const r2 = 30 + i * 0.8;
-                  return <line key={i} x1={Math.cos(a) * r1} y1={Math.sin(a) * r1} x2={Math.cos(a) * r2} y2={Math.sin(a) * r2} stroke={i % 2 ? '#FFD93D' : '#FF8FAB'} strokeWidth={3.2} strokeLinecap="round" />;
+                  return <line key={i} x1={Math.cos(a) * r1} y1={Math.sin(a) * r1} x2={Math.cos(a) * r2} y2={Math.sin(a) * r2} stroke={i % 2 ? '#ffb020' : '#ff9db0'} strokeWidth={3.2} strokeLinecap="round" />;
                 })}
-                <circle cx={0} cy={0} r={9} fill="#FFF3C4" opacity={0.9} />
+                <circle cx={0} cy={0} r={9} fill="#ffffffC4" opacity={0.9} />
               </g>
               {action?.dmg ? (
                 <text
@@ -2860,14 +2860,14 @@ function StickmanDuel({ state, myId, partnerId, patch, bump, onAction }: any) {
                     cy={-22 - p * 96}
                     r={2.5 + p * 4}
                     fill="none"
-                    stroke="#7FFFD4"
+                    stroke="#7dd3fc"
                     strokeWidth={2}
                     opacity={Math.sin(p * Math.PI) * 0.85}
                   />
                 );
               })}
               <ellipse cx={0} cy={-6} rx={38 + Math.sin(clock / 200) * 4} ry={8} fill="rgba(127,255,212,0.16)" />
-              <text x={0} y={-116 - Math.sin(clock / 240) * 3} fontSize={17} textAnchor="middle" fill="#7FFFD4" fontWeight={800}>+14</text>
+              <text x={0} y={-116 - Math.sin(clock / 240) * 3} fontSize={17} textAnchor="middle" fill="#7dd3fc" fontWeight={800}>+14</text>
             </g>
           )}
 
@@ -2882,7 +2882,7 @@ function StickmanDuel({ state, myId, partnerId, patch, bump, onAction }: any) {
             <g transform="translate(320 46)">
               <motion.g initial={{ scale: 0.4, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 260, damping: 14 }}>
                 <rect x={-58} y={-24} width={116} height={36} rx={18} fill="rgba(255,217,61,0.15)" stroke="rgba(255,217,61,0.55)" />
-                <text x={0} y={1} textAnchor="middle" fontSize={22} fontWeight={900} fill="#FFD93D">K.O.!</text>
+                <text x={0} y={1} textAnchor="middle" fontSize={22} fontWeight={900} fill="#ffb020">K.O.!</text>
               </motion.g>
             </g>
           )}
@@ -2925,7 +2925,7 @@ function LoveCoupons({ state, myId, patch, onAction }: any) {
     <SmallBtn tone="primary" onClick={create}>Gift this coupon 🎟️</SmallBtn>
     <div className="grid gap-2 sm:grid-cols-2">
       {coupons.slice().reverse().map((coupon) => (
-        <div key={coupon.id} className={`rounded-2xl border border-dashed p-3 ${coupon.redeemedBy ? 'border-white/15 bg-white/[0.03] opacity-60' : 'border-[#FF5CF0]/40 bg-[#FF5CF0]/10'}`}>
+        <div key={coupon.id} className={`rounded-2xl border border-dashed p-3 ${coupon.redeemedBy ? 'border-white/15 bg-white/[0.03] opacity-60' : 'border-[#1d7aff]/40 bg-[#1d7aff]/10'}`}>
           <p className="text-[10px] uppercase tracking-wider text-white/45">{coupon.from === myId ? 'For them, from you' : 'For you, from them'}</p>
           <p className="mt-1 font-semibold text-pink-50">🎟️ {coupon.title}</p>
           {coupon.detail && <p className="mt-0.5 text-xs text-white/60">{coupon.detail}</p>}
@@ -2983,8 +2983,8 @@ function ChessDuel({ state, myId, partnerId, patch, bump, onAction }: any) {
         const isTarget = legal.includes(i);
         const isSel = selected === i;
         return (
-          <button key={i} type="button" onClick={() => clickCell(i)} aria-label={`Square ${'abcdefgh'[x]}${8 - y}`} className={`grid aspect-square place-items-center rounded-md text-2xl leading-none transition sm:text-3xl ${isSel ? 'bg-[#FF5CF0]/40' : isTarget ? 'bg-emerald-300/25 hover:bg-emerald-300/40' : (x + y) % 2 ? 'bg-white/[0.07]' : 'bg-white/[0.02]'}`}>
-            {code ? <span className={code[0] === 'b' ? 'text-[#1c1426] drop-shadow-[0_0_2px_rgba(255,255,255,0.65)]' : 'text-[#FFF6FA]'}>{CHESS_GLYPHS[code]}</span> : isTarget ? <span className="text-emerald-200/70">·</span> : ''}
+          <button key={i} type="button" onClick={() => clickCell(i)} aria-label={`Square ${'abcdefgh'[x]}${8 - y}`} className={`grid aspect-square place-items-center rounded-md text-2xl leading-none transition sm:text-3xl ${isSel ? 'bg-[#1d7aff]/40' : isTarget ? 'bg-emerald-300/25 hover:bg-emerald-300/40' : (x + y) % 2 ? 'bg-white/[0.07]' : 'bg-white/[0.02]'}`}>
+            {code ? <span className={code[0] === 'b' ? 'text-[#1c1426] drop-shadow-[0_0_2px_rgba(255,255,255,0.65)]' : 'text-[#ffffff]'}>{CHESS_GLYPHS[code]}</span> : isTarget ? <span className="text-emerald-200/70">·</span> : ''}
           </button>
         );
       })}
@@ -2999,7 +2999,7 @@ function Duo2048({ state, patch, bump, onAction }: any) {
   const started = (state.started as boolean) ?? false;
   const over = started && !has2048Moves(board);
   const won = board.some((v) => v >= 2048);
-  const tileClass = (v: number) => v === 0 ? 'bg-white/[0.04] text-transparent' : v <= 4 ? 'bg-[#FFE3EA] text-[#8E2F4A]' : v <= 32 ? 'bg-[#FFB3C2] text-[#8E2F4A]' : v <= 128 ? 'bg-[#FF8FAB] text-white' : v <= 512 ? 'bg-[#FF5CF0] text-white' : 'bg-[#7C3AED] text-white shadow-[0_0_18px_rgba(255,92,240,0.55)]';
+  const tileClass = (v: number) => v === 0 ? 'bg-white/[0.04] text-transparent' : v <= 4 ? 'bg-[#FFE3EA] text-[#a51d3a]' : v <= 32 ? 'bg-[#ffc2ce] text-[#a51d3a]' : v <= 128 ? 'bg-[#ff9db0] text-white' : v <= 512 ? 'bg-[#1d7aff] text-white' : 'bg-[#1d4ed8] text-white shadow-[0_0_18px_rgba(29, 122, 255,0.55)]';
   const move = (dir: SlideDirection) => {
     if (!started || over) return;
     const result = slide2048(board, dir);
@@ -3058,7 +3058,7 @@ function MinesweeperDuo({ state, myId, partnerId, patch, bump, onAction }: any) 
     if (seed === null || blownBy || won || revealed.includes(idx)) return;
     patch({ flags: flags.includes(idx) ? flags.filter((f) => f !== idx) : [...flags, idx] });
   };
-  const numColor = (n: number) => ['text-white/30', 'text-[#7FD4FF]', 'text-emerald-300', 'text-[#FF8FAB]', 'text-violet-300', 'text-amber-300', 'text-pink-300', 'text-white', 'text-white'][n] ?? 'text-white';
+  const numColor = (n: number) => ['text-white/30', 'text-[#7FD4FF]', 'text-emerald-300', 'text-[#ff9db0]', 'text-violet-300', 'text-amber-300', 'text-pink-300', 'text-white', 'text-white'][n] ?? 'text-white';
   return <div className="space-y-3">
     <Prompt label="Minesweeper Duo" text={seed === null ? 'Press New game — 10 mines hide under this 8×8 heart. Numbers count neighbouring mines.' : blownBy ? (blownBy === myId ? 'BOOM — you found a mine! Point to them.' : 'They hit a mine — point to you!') : won ? 'Field cleared together — sharp minds, both of you 💗' : `Revealed ${revealed.length}/${size * size - mineCount} safe cells — take turns, tap a cell to reveal, 🚩 to flag`} />
     <SmallBtn tone="primary" onClick={() => patch({ seed: Math.floor(Math.random() * 1000000), revealed: [], flags: [], blownBy: null, scored: false })}>New game</SmallBtn>
@@ -3076,7 +3076,7 @@ function MinesweeperDuo({ state, myId, partnerId, patch, bump, onAction }: any) 
               onClick={() => reveal(idx)}
               onContextMenu={(e) => { e.preventDefault(); toggleFlag(idx); }}
               aria-label={`Cell ${idx + 1}`}
-              className={`grid aspect-square place-items-center rounded-lg border text-sm font-bold transition ${isRevealed ? (isMine ? 'border-[#FF4D67]/60 bg-[#FF4D67]/25' : 'border-white/10 bg-white/[0.06]') : 'border-white/15 bg-white/10 hover:bg-white/20'}`}
+              className={`grid aspect-square place-items-center rounded-lg border text-sm font-bold transition ${isRevealed ? (isMine ? 'border-[#ff2d55]/60 bg-[#ff2d55]/25' : 'border-white/10 bg-white/[0.06]') : 'border-white/15 bg-white/10 hover:bg-white/20'}`}
             >
               {isRevealed ? (isMine ? '💣' : count > 0 ? <span className={numColor(count)}>{count}</span> : '') : flags.includes(idx) ? '🚩' : '·'}
             </button>
@@ -3238,12 +3238,12 @@ function CheckersDuel({ state, myId, partnerId, patch, bump, onAction }: any) {
             onClick={() => clickSquare(i)}
             disabled={!starter}
             aria-label={`Square ${String.fromCharCode(97 + x)}${8 - y}`}
-            className={`relative grid aspect-square place-items-center transition ${dark ? 'bg-[#3b1f4a]' : 'bg-[#f3e4ec]/85'} ${selected ? 'ring-2 ring-inset ring-[#FFD93D]' : ''} ${isDest ? 'cursor-pointer' : ''}`}
+            className={`relative grid aspect-square place-items-center transition ${dark ? 'bg-[#3b1f4a]' : 'bg-[#f3e4ec]/85'} ${selected ? 'ring-2 ring-inset ring-[#ffb020]' : ''} ${isDest ? 'cursor-pointer' : ''}`}
           >
-            {isDest && !cell && <span className="absolute h-3.5 w-3.5 rounded-full bg-[#FFD93D]/85 shadow-[0_0_10px_rgba(255,217,61,0.8)]" />}
-            {isDest && cell && <span className="absolute inset-1 rounded-full ring-2 ring-[#FFD93D]" />}
+            {isDest && !cell && <span className="absolute h-3.5 w-3.5 rounded-full bg-[#ffb020]/85 shadow-[0_0_10px_rgba(255,217,61,0.8)]" />}
+            {isDest && cell && <span className="absolute inset-1 rounded-full ring-2 ring-[#ffb020]" />}
             {cell && (
-              <span className={`grid h-[72%] w-[72%] place-items-center rounded-full text-[11px] font-black shadow-md ${sideOf(cell) === 'r' ? 'bg-gradient-to-br from-[#ff6b81] to-[#a8123a] text-white/90' : 'bg-gradient-to-br from-[#fff7fb] to-[#d9c3d1] text-[#6b3550]'}`}>
+              <span className={`grid h-[72%] w-[72%] place-items-center rounded-full text-[11px] font-black shadow-md ${sideOf(cell) === 'r' ? 'bg-gradient-to-br from-[#ff6b81] to-[#a8123a] text-white/90' : 'bg-gradient-to-br from-[#fffffffb] to-[#d9c3d1] text-[#6b3550]'}`}>
                 {cell === cell.toUpperCase() ? '♛' : ''}
               </span>
             )}
@@ -3321,7 +3321,7 @@ function DotsBoxes({ state, myId, partnerId, patch, bump, onAction }: any) {
         cells.push(
           <button key={`h${hi}`} type="button" disabled={!starter || on} onClick={() => play('h', hi)} aria-label={`Horizontal line row ${hy + 1} col ${hx + 1}`}
             className="group grid h-full w-full place-items-center disabled:cursor-default">
-            <span className={`h-1.5 w-full rounded-full transition ${on ? 'bg-gradient-to-r from-[#FF4D67] to-[#FF5CF0] shadow-[0_0_8px_rgba(255,92,240,0.6)]' : 'bg-white/[0.12] group-hover:bg-white/35'}`} />
+            <span className={`h-1.5 w-full rounded-full transition ${on ? 'bg-gradient-to-r from-[#ff2d55] to-[#1d7aff] shadow-[0_0_8px_rgba(29, 122, 255,0.6)]' : 'bg-white/[0.12] group-hover:bg-white/35'}`} />
           </button>,
         );
       } else if (gy % 2 === 1 && gx % 2 === 0) {
@@ -3331,7 +3331,7 @@ function DotsBoxes({ state, myId, partnerId, patch, bump, onAction }: any) {
         cells.push(
           <button key={`v${vi}`} type="button" disabled={!starter || on} onClick={() => play('v', vi)} aria-label={`Vertical line row ${vy + 1} col ${vx + 1}`}
             className="group grid h-full w-full place-items-center disabled:cursor-default">
-            <span className={`h-full w-1.5 rounded-full transition ${on ? 'bg-gradient-to-b from-[#FF4D67] to-[#FF5CF0] shadow-[0_0_8px_rgba(255,92,240,0.6)]' : 'bg-white/[0.12] group-hover:bg-white/35'}`} />
+            <span className={`h-full w-1.5 rounded-full transition ${on ? 'bg-gradient-to-b from-[#ff2d55] to-[#1d7aff] shadow-[0_0_8px_rgba(29, 122, 255,0.6)]' : 'bg-white/[0.12] group-hover:bg-white/35'}`} />
           </button>,
         );
       } else {
@@ -3340,7 +3340,7 @@ function DotsBoxes({ state, myId, partnerId, patch, bump, onAction }: any) {
         const who = owner[bi];
         const mine = who === myId;
         cells.push(
-          <div key={`b${bi}`} className={`grid place-items-center rounded-md text-lg transition ${who ? (mine ? 'bg-[#FF4D67]/35 text-pink-50' : 'bg-[#4DA6FF]/30 text-sky-50') : 'bg-white/[0.03]'}`}>
+          <div key={`b${bi}`} className={`grid place-items-center rounded-md text-lg transition ${who ? (mine ? 'bg-[#ff2d55]/35 text-pink-50' : 'bg-[#3b82f6]/30 text-sky-50') : 'bg-white/[0.03]'}`}>
             {who ? (mine ? '💗' : '💙') : ''}
           </div>,
         );
@@ -3444,12 +3444,12 @@ function Mancala({ state, myId, partnerId, patch, bump, onAction }: any) {
         disabled={!clickable}
         onClick={() => sow(idx)}
         aria-label={`${mine ? 'Your' : 'Their'} pit ${idx}`}
-        className={`flex min-h-[58px] flex-col items-center justify-center gap-0.5 rounded-full border px-1 py-1.5 transition ${clickable ? 'border-[#FF8FAB]/50 bg-[#FF4D67]/10 hover:bg-[#FF4D67]/20' : 'border-white/10 bg-white/[0.04]'} ${mine ? '' : 'opacity-90'}`}
+        className={`flex min-h-[58px] flex-col items-center justify-center gap-0.5 rounded-full border px-1 py-1.5 transition ${clickable ? 'border-[#ff9db0]/50 bg-[#ff2d55]/10 hover:bg-[#ff2d55]/20' : 'border-white/10 bg-white/[0.04]'} ${mine ? '' : 'opacity-90'}`}
       >
         <span className="text-base font-extrabold leading-none text-white/90">{stones}</span>
         <span className="flex max-w-full flex-wrap justify-center gap-[2px]" aria-hidden="true">
           {Array.from({ length: Math.min(stones, 8) }, (_, i) => (
-            <span key={i} className={`h-1.5 w-1.5 rounded-full ${mine ? 'bg-[#FF8FAB]' : 'bg-[#9FC7FF]'}`} />
+            <span key={i} className={`h-1.5 w-1.5 rounded-full ${mine ? 'bg-[#ff9db0]' : 'bg-[#9FC7FF]'}`} />
           ))}
         </span>
       </button>
@@ -3464,7 +3464,7 @@ function Mancala({ state, myId, partnerId, patch, bump, onAction }: any) {
     </div>
     <div className="mx-auto max-w-[520px] rounded-2xl border border-white/10 bg-black/25 p-2.5">
       <div className="flex items-stretch gap-2">
-        <div className="grid w-12 flex-none place-items-center rounded-full border border-[#9FC7FF]/30 bg-[#4DA6FF]/10">
+        <div className="grid w-12 flex-none place-items-center rounded-full border border-[#9FC7FF]/30 bg-[#3b82f6]/10">
           <div className="text-center"><p className="text-lg font-extrabold text-sky-100">{board[13] ?? 0}</p><p className="text-[9px] uppercase tracking-wider text-sky-200/60">{amSouth ? 'them' : 'you'}</p></div>
         </div>
         <div className="flex-1 space-y-2">
@@ -3472,7 +3472,7 @@ function Mancala({ state, myId, partnerId, patch, bump, onAction }: any) {
           <div className="h-1" />
           <div className="grid grid-cols-6 gap-1.5">{[0, 1, 2, 3, 4, 5].map((idx) => renderPit(idx, myPits.includes(idx)))}</div>
         </div>
-        <div className="grid w-12 flex-none place-items-center rounded-full border border-[#FF8FAB]/35 bg-[#FF4D67]/10">
+        <div className="grid w-12 flex-none place-items-center rounded-full border border-[#ff9db0]/35 bg-[#ff2d55]/10">
           <div className="text-center"><p className="text-lg font-extrabold text-pink-100">{board[6] ?? 0}</p><p className="text-[9px] uppercase tracking-wider text-pink-200/60">{amSouth ? 'you' : 'them'}</p></div>
         </div>
       </div>
@@ -3487,9 +3487,9 @@ function TapGame({ selected, state, myId, partnerId, onGameAction, onAction }: {
   const theirTaps = partnerId ? data.taps?.[partnerId] ?? 0 : 0;
   const target = data.target ?? 20;
   return <div className="space-y-4">
-    {selected === 'glow-sync' && <div><div className="h-4 overflow-hidden rounded-full bg-white/10"><motion.div className="h-full bg-gradient-to-r from-[#FF4D67] to-[#FF9AD5]" animate={{ width: `${data.glow ?? 0}%` }} /></div><p className="mt-2 text-sm text-white/60">Shared glow: {data.glow ?? 0}%</p></div>}
-    {selected === 'heart-link' && <div className="flex items-end gap-2 h-28">{[myTaps, theirTaps].map((v, i) => <div key={i} className="flex-1 flex flex-col items-center gap-1"><motion.div className="w-full rounded-t-xl bg-gradient-to-t from-[#FF4D67] to-[#FF9AD5]" animate={{ height: Math.max(8, v * 8) }} /><span className="text-[11px] text-white/50">{i===0?'You':'Them'} · {v}</span></div>)}</div>}
-    {selected === 'tap-race' && <div className="space-y-2"><div className="flex justify-between text-xs text-white/60"><span>You {myTaps}/{target}</span><span>Them {theirTaps}/{target}</span></div><div className="h-3 rounded-full bg-white/10 overflow-hidden"><motion.div className="h-full bg-[#FF4D67]" animate={{ width: `${Math.min(100,(myTaps/target)*100)}%` }} /></div>{data.winner && <p className="text-sm text-pink-100">{data.winner === myId ? 'You won! Tiny squeak victory.' : 'They won! Demand a rematch.'}</p>}</div>}
+    {selected === 'glow-sync' && <div><div className="h-4 overflow-hidden rounded-full bg-white/10"><motion.div className="h-full bg-gradient-to-r from-[#ff2d55] to-[#6db8ff]" animate={{ width: `${data.glow ?? 0}%` }} /></div><p className="mt-2 text-sm text-white/60">Shared glow: {data.glow ?? 0}%</p></div>}
+    {selected === 'heart-link' && <div className="flex items-end gap-2 h-28">{[myTaps, theirTaps].map((v, i) => <div key={i} className="flex-1 flex flex-col items-center gap-1"><motion.div className="w-full rounded-t-xl bg-gradient-to-t from-[#ff2d55] to-[#6db8ff]" animate={{ height: Math.max(8, v * 8) }} /><span className="text-[11px] text-white/50">{i===0?'You':'Them'} · {v}</span></div>)}</div>}
+    {selected === 'tap-race' && <div className="space-y-2"><div className="flex justify-between text-xs text-white/60"><span>You {myTaps}/{target}</span><span>Them {theirTaps}/{target}</span></div><div className="h-3 rounded-full bg-white/10 overflow-hidden"><motion.div className="h-full bg-[#ff2d55]" animate={{ width: `${Math.min(100,(myTaps/target)*100)}%` }} /></div>{data.winner && <p className="text-sm text-pink-100">{data.winner === myId ? 'You won! Tiny squeak victory.' : 'They won! Demand a rematch.'}</p>}</div>}
     <div className="flex gap-2"><SmallBtn tone="primary" onClick={() => { onGameAction(selected, 'tap'); onAction(selected === 'heart-link' ? 'HEART_EMOJI' : 'TAP'); }}>{selected === 'heart-link' ? 'Send a heart' : 'Tap!'}</SmallBtn><SmallBtn onClick={() => onGameAction(selected, 'reset')}>Reset</SmallBtn></div>
   </div>;
 }

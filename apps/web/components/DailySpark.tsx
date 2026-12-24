@@ -135,7 +135,7 @@ export function DailySpark({
   return (
     <section
       aria-label="Daily spark"
-      className="relative w-full max-w-md overflow-hidden rounded-3xl border border-amber-200/25 bg-gradient-to-br from-amber-300/[0.09] via-[#FF4D67]/[0.08] to-transparent p-5 text-left"
+      className="relative w-full max-w-md overflow-hidden rounded-3xl border border-amber-200/25 bg-gradient-to-br from-amber-300/[0.09] via-[#ff2d55]/[0.08] to-transparent p-5 text-left"
     >
       <span className="pointer-events-none absolute -right-4 -top-6 text-8xl opacity-[0.06]" aria-hidden="true">✨</span>
       <div className="flex items-start justify-between gap-3">

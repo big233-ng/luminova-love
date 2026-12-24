@@ -419,7 +419,7 @@ export function StudioPanel({
       for (let i = 0; i < bars; i += 1) {
         const value = data[i * step] / 255;
         const barHeight = Math.max(2, value * height);
-        ctx.fillStyle = value > 0.8 ? '#fb7185' : value > 0.5 ? '#fbbf24' : '#34d399';
+        ctx.fillStyle = value > 0.8 ? '#fb7185' : value > 0.5 ? '#ffb020' : '#38bdf8';
         ctx.fillRect((i * width) / bars + 1, height - barHeight, width / bars - 2, barHeight);
       }
       rafRef.current = requestAnimationFrame(draw);
@@ -841,12 +841,12 @@ export function StudioPanel({
       <audio ref={vocalAudioRef} src={vocalUrl ?? undefined} preload="auto" className="hidden" />
 
       {/* DAW console */}
-      <div className="overflow-hidden rounded-[28px] border border-white/10 bg-[#0b0714]/85 shadow-[0_30px_90px_-45px_rgba(0,0,0,0.95)]">
+      <div className="overflow-hidden rounded-[28px] border border-white/10 bg-[#061a38]/85 shadow-[0_30px_90px_-45px_rgba(0,0,0,0.95)]">
         {/* Window chrome */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-gradient-to-r from-white/[0.07] via-white/[0.02] to-transparent px-4 py-2.5">
           <div className="flex items-center gap-2.5">
             <span className="flex gap-1.5" aria-hidden="true">
-              <span className="h-2.5 w-2.5 rounded-full bg-[#FF4D67]" />
+              <span className="h-2.5 w-2.5 rounded-full bg-[#ff2d55]" />
               <span className="h-2.5 w-2.5 rounded-full bg-amber-300" />
               <span className="h-2.5 w-2.5 rounded-full bg-emerald-400" />
             </span>
@@ -962,7 +962,7 @@ export function StudioPanel({
                       </span>
                       <button
                         type="button"
-                        className="flex-none rounded-full bg-white/90 px-2.5 py-1 text-[10px] font-bold text-[#1a0b24] transition hover:bg-white active:scale-95"
+                        className="flex-none rounded-full bg-white/90 px-2.5 py-1 text-[10px] font-bold text-[#081f45] transition hover:bg-white active:scale-95"
                         onClick={() =>
                           void loadBackingFromUrl(hit.url, `${hit.title}${hit.artist ? ` — ${hit.artist}` : ''}`)
                         }
@@ -977,7 +977,7 @@ export function StudioPanel({
 
             {/* 2. Sing-together stage */}
             <section
-              className="rounded-2xl border border-pink-300/20 bg-gradient-to-br from-[#FF4D67]/10 via-[#FF5CF0]/[0.06] to-transparent p-3.5"
+              className="rounded-2xl border border-pink-300/20 bg-gradient-to-br from-[#ff2d55]/10 via-[#1d7aff]/[0.06] to-transparent p-3.5"
               aria-label="Sing together stage"
             >
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
@@ -1028,7 +1028,7 @@ export function StudioPanel({
                       }}
                       className={`py-1 text-sm font-semibold leading-snug transition sm:text-base ${
                         playing && index === prompterIndex
-                          ? 'scale-[1.04] text-white drop-shadow-[0_0_14px_rgba(255,92,240,0.85)]'
+                          ? 'scale-[1.04] text-white drop-shadow-[0_0_14px_rgba(29, 122, 255,0.85)]'
                           : 'text-white/40'
                       }`}
                     >
@@ -1057,7 +1057,7 @@ export function StudioPanel({
                 {recording ? (
                   <button
                     type="button"
-                    className="rounded-full bg-[#FF4D67] px-3.5 py-1.5 text-xs font-semibold text-white"
+                    className="rounded-full bg-[#ff2d55] px-3.5 py-1.5 text-xs font-semibold text-white"
                     onClick={stopRecording}
                   >
                     ⏹ Stop vocal · {recordSeconds}s
@@ -1136,14 +1136,14 @@ export function StudioPanel({
               className="relative overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-b from-pink-400/[0.08] to-white/[0.02] p-3.5"
               aria-label="Vocal channel"
             >
-              <span className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#FF4D67] via-[#FF5CF0] to-transparent" aria-hidden="true" />
+              <span className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#ff2d55] via-[#1d7aff] to-transparent" aria-hidden="true" />
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <h3 className="font-mono text-[11px] uppercase tracking-[0.2em] text-pink-100/80">CH 2 · Your voice</h3>
                 <div className="flex items-center gap-1.5">
                   {recording ? (
                     <button
                       type="button"
-                      className="rounded-full bg-[#FF4D67] px-3 py-1 text-[11px] font-semibold text-white transition hover:brightness-110"
+                      className="rounded-full bg-[#ff2d55] px-3 py-1 text-[11px] font-semibold text-white transition hover:brightness-110"
                       onClick={stopRecording}
                     >
                       ⏹ Stop · {recordSeconds}s
@@ -1225,7 +1225,7 @@ export function StudioPanel({
 
           {/* Master transport */}
           <section
-            className="flex flex-wrap items-center gap-2 rounded-2xl border border-white/10 bg-gradient-to-r from-emerald-400/10 via-[#0b0714]/40 to-pink-400/10 p-3.5"
+            className="flex flex-wrap items-center gap-2 rounded-2xl border border-white/10 bg-gradient-to-r from-emerald-400/10 via-[#061a38]/40 to-pink-400/10 p-3.5"
             aria-label="Playback and export"
           >
             {playing ? (
@@ -1302,7 +1302,7 @@ export function StudioPanel({
                   onClick={toggleBeatsRecord}
                   className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
                     recordingBeats
-                      ? 'bg-[#FF4D67] text-white'
+                      ? 'bg-[#ff2d55] text-white'
                       : 'border border-white/10 bg-white/5 text-white/60 hover:bg-white/10 hover:text-white'
                   }`}
                   title="Record the sequencer pattern as your vocal-track audio"

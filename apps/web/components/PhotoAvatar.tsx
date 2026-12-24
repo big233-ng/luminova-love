@@ -233,7 +233,7 @@ function Swatches({
               aria-pressed={selected}
               title={color}
               className={`h-5 w-5 shrink-0 rounded-full border transition ${
-                selected ? 'scale-110 border-white ring-2 ring-[#FF5CF0]' : 'border-white/25 hover:scale-105'
+                selected ? 'scale-110 border-white ring-2 ring-[#1d7aff]' : 'border-white/25 hover:scale-105'
               }`}
               style={{ background: color }}
             />
@@ -332,8 +332,8 @@ export function PhotoAvatar({
         const detected = Boolean(box);
 
         let skinTone = nearest(character.skinTone, SKIN_TONES);
-        let hairColor = nearest(character.hairColor ?? '#5B3148', HAIR_COLORS);
-        let eyeColor = nearest(character.eyeColor ?? '#3E2A33', EYE_COLORS);
+        let hairColor = nearest(character.hairColor ?? '#123468', HAIR_COLORS);
+        let eyeColor = nearest(character.eyeColor ?? '#102c59', EYE_COLORS);
         let faceShape: FaceShape = (character.faceShape as FaceShape | undefined) ?? 'oval';
         let hairGuess: string | null = null;
         let outfitSample: string | null = null;
@@ -704,7 +704,7 @@ export function PhotoAvatar({
   const browLabel = BROW_STYLES.find((b) => b.id === (previewCharacter.browStyle ?? 'soft'))?.label;
 
   return (
-    <div className="mt-4 rounded-3xl border border-[#FF5CF0]/30 bg-[#FF5CF0]/5 p-4">
+    <div className="mt-4 rounded-3xl border border-[#1d7aff]/30 bg-[#1d7aff]/5 p-4">
       <div className="flex items-start justify-between gap-2">
         <div>
           <p className="font-heading text-base font-semibold">Snap a photo → 2D avatar 📸</p>
@@ -718,7 +718,7 @@ export function PhotoAvatar({
       </div>
 
       {error && (
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#FF8FAB]/10 px-3 py-2 text-xs text-[#FFB3C2]" role="alert">
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#ff9db0]/10 px-3 py-2 text-xs text-[#ffc2ce]" role="alert">
           <span className="min-w-0 flex-1">{error}</span>
           <span className="flex flex-none flex-wrap gap-1.5">
             <button type="button" onClick={() => void start()} className="btn-ghost px-2.5 py-1 text-[11px]">Retry camera</button>
@@ -811,8 +811,8 @@ export function PhotoAvatar({
             </p>
             <div className="flex flex-wrap items-center gap-2 text-xs text-white/65">
               <span className="inline-flex items-center gap-1.5"><span className="h-4 w-4 rounded-full ring-1 ring-white/30" style={{ background: previewCharacter.skinTone }} />Skin</span>
-              <span className="inline-flex items-center gap-1.5"><span className="h-4 w-4 rounded-full ring-1 ring-white/30" style={{ background: previewCharacter.hairColor ?? '#5B3148' }} />Hair</span>
-              <span className="inline-flex items-center gap-1.5"><span className="h-4 w-4 rounded-full ring-1 ring-white/30" style={{ background: previewCharacter.eyeColor ?? '#3E2A33' }} />Eyes</span>
+              <span className="inline-flex items-center gap-1.5"><span className="h-4 w-4 rounded-full ring-1 ring-white/30" style={{ background: previewCharacter.hairColor ?? '#123468' }} />Hair</span>
+              <span className="inline-flex items-center gap-1.5"><span className="h-4 w-4 rounded-full ring-1 ring-white/30" style={{ background: previewCharacter.eyeColor ?? '#102c59' }} />Eyes</span>
               {previewCharacter.lipColor && (
                 <span className="inline-flex items-center gap-1.5"><span className="h-4 w-4 rounded-full ring-1 ring-white/30" style={{ background: previewCharacter.lipColor }} />Lips</span>
               )}

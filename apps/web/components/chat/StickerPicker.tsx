@@ -32,7 +32,7 @@ export function StickerPicker({ onPick }: { onPick: (sticker: string) => void })
             type="button"
             onClick={() => onPick(encodeSticker(pack.id, sticker.id))}
             title={sticker.label}
-            className="group flex aspect-square flex-col items-center justify-center gap-1 rounded-2xl border border-white/10 bg-gradient-to-br from-white/[0.12] to-white/[0.03] text-3xl transition hover:scale-[1.04] hover:border-[#FF5CF0]/40 hover:from-[#FF4D67]/20 active:scale-95"
+            className="group flex aspect-square flex-col items-center justify-center gap-1 rounded-2xl border border-white/10 bg-gradient-to-br from-white/[0.12] to-white/[0.03] text-3xl transition hover:scale-[1.04] hover:border-[#1d7aff]/40 hover:from-[#ff2d55]/20 active:scale-95"
             aria-label={`Send sticker ${sticker.label}`}
           >
             <span className="transition group-hover:scale-110">{sticker.emoji}</span>

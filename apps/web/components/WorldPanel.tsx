@@ -37,7 +37,7 @@ const SEASON_META: Record<SeasonId, { emoji: string; blurb: string; sky: string;
     emoji: '🍂',
     blurb: 'Cozy amber light',
     sky: 'linear-gradient(180deg,#fb923c 0%,#fcd34d 45%,#fecdd3 100%)',
-    hillFar: 'linear-gradient(180deg,#fbbf24,#b45309)',
+    hillFar: 'linear-gradient(180deg,#ffb020,#b45309)',
     hillNear: 'linear-gradient(180deg,#f59e0b,#7c2d12)',
     ground: 'linear-gradient(180deg,#d97706,#451a03)',
   },
@@ -203,7 +203,7 @@ function OurSkies() {
         <SkyCard label="Your sky" emoji="📍" city={cities.a} sky={skies.a} onSave={(city) => save('a', city)} />
         <SkyCard label="Their sky" emoji="💌" city={cities.b} sky={skies.b} onSave={(city) => save('b', city)} />
       </div>
-      {error && <p className="mt-2 text-xs text-[#FF8FAB]" role="alert">{error}</p>}
+      {error && <p className="mt-2 text-xs text-[#ff9db0]" role="alert">{error}</p>}
       {skies.a && skies.b && (
         <p className="relative mt-3 flex items-center gap-2 rounded-2xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs text-white/60">
           <span aria-hidden="true">🌙</span> Same moon tonight, wherever you both are — {Math.abs(skies.a.temp - skies.b.temp)}° apart.
@@ -327,7 +327,7 @@ export function WorldPanel({
       deco: ['🌿 herbs', '🍓 fruit bowl', '🕯️ candle', '🧲 magnets', '🍞 bread'],
     },
     hall: {
-      label: 'Hall', emoji: '🛋️', blurb: 'cozy nights on the sofa', wall: 'linear-gradient(180deg,#3b0764 0%,#7c3aed 55%,#fbcfe8 140%)',
+      label: 'Hall', emoji: '🛋️', blurb: 'cozy nights on the sofa', wall: 'linear-gradient(180deg,#3b0764 0%,#1d4ed8 55%,#fbcfe8 140%)',
       items: [
         { emoji: '🛋️', label: 'sofa', pos: 'left-[12%] bottom-[18%]' },
         { emoji: '📺', label: 'TV', pos: 'right-[12%] bottom-[26%]' },
@@ -366,8 +366,8 @@ export function WorldPanel({
   const roomData = ROOMS[view];
   const flowerEmojis = ['🌸', '🌷', '🌻', '🌺', '🌼', '🍄'];
   const roomTabs = [
-    { id: 'exterior', label: 'Outside', emoji: '🏡', tint: '#FFD93D' },
-    { id: 'kitchen', label: 'Kitchen', emoji: '🍳', tint: '#FBBF24' },
+    { id: 'exterior', label: 'Outside', emoji: '🏡', tint: '#ffb020' },
+    { id: 'kitchen', label: 'Kitchen', emoji: '🍳', tint: '#ffb020' },
     { id: 'hall', label: 'Hall', emoji: '🛋️', tint: '#A78BFA' },
     { id: 'bedroom', label: 'Bedroom', emoji: '🛏️', tint: '#818CF8' },
     { id: 'dining', label: 'Dining', emoji: '🍽️', tint: '#FB7185' },
@@ -381,7 +381,7 @@ export function WorldPanel({
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="eyebrow flex items-center gap-2">
-            <span className="h-px w-6 bg-gradient-to-r from-[#FFD93D] to-transparent" aria-hidden="true" />
+            <span className="h-px w-6 bg-gradient-to-r from-[#ffb020] to-transparent" aria-hidden="true" />
             our little world
           </p>
           <h2 className="mt-2 font-heading text-2xl font-bold sm:text-3xl">
@@ -427,7 +427,7 @@ export function WorldPanel({
                   ? 'border-white/25 text-white shadow-[0_16px_36px_-18px_rgba(255,217,61,0.8)]'
                   : 'border-white/10 bg-white/[0.04] text-white/60 hover:border-white/20 hover:bg-white/[0.08] hover:text-white'
               }`}
-              style={selected ? { background: `linear-gradient(135deg, ${tabItem.tint}dd, #FF5CF0 150%)` } : undefined}
+              style={selected ? { background: `linear-gradient(135deg, ${tabItem.tint}dd, #1d7aff 150%)` } : undefined}
             >
               <span aria-hidden="true">{tabItem.emoji}</span>
               {tabItem.label}
@@ -517,7 +517,7 @@ export function WorldPanel({
                 💨
               </motion.span>
               <span className="absolute right-[22%] -top-5 h-6 w-3 rounded-t-sm bg-[#7c2d12]" />
-              <div className="relative border border-white/25 bg-gradient-to-b from-[#fff7ed]/97 to-[#f5e1c3]/97 px-3 pb-2 pt-2.5 shadow-[0_22px_46px_-14px_rgba(0,0,0,0.65)]">
+              <div className="relative border border-white/25 bg-gradient-to-b from-[#ffffffed]/97 to-[#f5e1c3]/97 px-3 pb-2 pt-2.5 shadow-[0_22px_46px_-14px_rgba(0,0,0,0.65)]">
                 <div className="flex items-end justify-between gap-2">
                   <motion.span
                     className="rounded-sm bg-amber-200 px-1.5 py-0.5 text-sm shadow-inner ring-2 ring-amber-400/40"
@@ -743,7 +743,7 @@ export function WorldPanel({
                   onClick={() => toggleRoomDeco(view, emoji)}
                   className={`rounded-full border px-3 py-1.5 text-xs font-medium transition ${
                     active
-                      ? 'border-pink-300/50 bg-pink-400/20 text-white shadow-[0_8px_20px_-10px_rgba(255,92,240,0.9)]'
+                      ? 'border-pink-300/50 bg-pink-400/20 text-white shadow-[0_8px_20px_-10px_rgba(29, 122, 255,0.9)]'
                       : 'border-white/10 bg-white/[0.05] text-white/65 hover:border-white/25 hover:bg-white/10 hover:text-white'
                   }`}
                 >
@@ -758,7 +758,7 @@ export function WorldPanel({
       {/* Control deck */}
       <div className="grid gap-3 sm:grid-cols-2">
         {/* Next meetup — hero card */}
-        <div className="relative overflow-hidden rounded-3xl border border-pink-300/25 bg-gradient-to-br from-[#FF4D67]/15 via-[#FF5CF0]/[0.07] to-transparent p-4 sm:col-span-2">
+        <div className="relative overflow-hidden rounded-3xl border border-pink-300/25 bg-gradient-to-br from-[#ff2d55]/15 via-[#1d7aff]/[0.07] to-transparent p-4 sm:col-span-2">
           <span className="pointer-events-none absolute -right-3 -top-5 text-7xl opacity-15" aria-hidden="true">💘</span>
           <p className="mb-1 flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.22em] text-pink-100/65">
             <span aria-hidden="true">🗓️</span> Next time we meet

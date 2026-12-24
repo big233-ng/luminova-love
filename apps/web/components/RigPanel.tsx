@@ -52,12 +52,12 @@ export function RigPanel({ onPose }: { onPose: (pose: Record<string, unknown>) =
 
     const mat = (color: string, roughness = 0.6) =>
       new THREE.MeshStandardMaterial({ color, roughness, metalness: 0.02 });
-    const outfitMat = mat('#5A2A4A', 0.78);
+    const outfitMat = mat('#123468', 0.78);
     const skinMat = new THREE.MeshPhysicalMaterial({
       color: '#FFD9BE', roughness: 0.62, metalness: 0, sheen: 0.5,
       sheenColor: new THREE.Color('#FFD9C0'),
     });
-    const hairMat = mat('#5B3148', 0.82);
+    const hairMat = mat('#123468', 0.82);
     const darkMat = mat('#331E2B', 0.45);
 
     // soft ground shadow
@@ -89,7 +89,7 @@ export function RigPanel({ onPose }: { onPose: (pose: Record<string, unknown>) =
       const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.068, 0.42, 14), pantsMat);
       leg.position.set(side * 0.13, 0.42, 0);
       body.add(leg);
-      const shoe = new THREE.Mesh(new THREE.SphereGeometry(0.09, 16, 12), mat('#2A1622', 0.42));
+      const shoe = new THREE.Mesh(new THREE.SphereGeometry(0.09, 16, 12), mat('#0a2148', 0.42));
       shoe.scale.set(1, 0.5, 1.7);
       shoe.position.set(side * 0.13, 0.07, 0.05);
       body.add(shoe);
@@ -152,7 +152,7 @@ export function RigPanel({ onPose }: { onPose: (pose: Record<string, unknown>) =
     const eyes: THREE.Mesh[] = [];
     for (const side of [-1, 1] as const) {
       const eye = new THREE.Group() as unknown as THREE.Mesh;
-      const white = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.26, 20, 14), mat('#FFF9FC', 0.14));
+      const white = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.26, 20, 14), mat('#ffffffFC', 0.14));
       white.scale.set(1, 1.15, 0.5);
       const iris = new THREE.Mesh(new THREE.SphereGeometry(headR * 0.16, 18, 12), eyeMat);
       iris.scale.set(1, 1, 0.5);
@@ -196,7 +196,7 @@ export function RigPanel({ onPose }: { onPose: (pose: Record<string, unknown>) =
     smile.rotation.x = -0.15;
     headGroup.add(smile);
 
-    outfitMat.emissive = new THREE.Color('#FF4D67');
+    outfitMat.emissive = new THREE.Color('#ff2d55');
 
     // drag-to-orbit so the rig can be inspected from any side
     let targetYaw = 0;
@@ -291,7 +291,7 @@ export function RigPanel({ onPose }: { onPose: (pose: Record<string, unknown>) =
             max="45"
             value={head}
             onChange={(event) => setHead(Number(event.target.value))}
-            className="mt-1 w-full accent-[#FF4D67]"
+            className="mt-1 w-full accent-[#ff2d55]"
             aria-label="Head tilt"
           />
         </label>
@@ -303,7 +303,7 @@ export function RigPanel({ onPose }: { onPose: (pose: Record<string, unknown>) =
             max="80"
             value={arm}
             onChange={(event) => setArm(Number(event.target.value))}
-            className="mt-1 w-full accent-[#FF4D67]"
+            className="mt-1 w-full accent-[#ff2d55]"
             aria-label="Arm raise"
           />
         </label>
@@ -316,7 +316,7 @@ export function RigPanel({ onPose }: { onPose: (pose: Record<string, unknown>) =
             step="0.05"
             value={glow}
             onChange={(event) => setGlow(Number(event.target.value))}
-            className="mt-1 w-full accent-[#FF4D67]"
+            className="mt-1 w-full accent-[#ff2d55]"
             aria-label="Glow intensity"
           />
         </label>

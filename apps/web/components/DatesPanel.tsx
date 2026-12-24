@@ -375,12 +375,9 @@ export function DatesPanel({
   return (
     <div className="space-y-4">
       <div>
-        <p className="eyebrow flex items-center gap-2">
-          <span className="h-px w-6 bg-gradient-to-r from-[#FF4D67] to-transparent" aria-hidden="true" />
-          dates &amp; surprises
-        </p>
-        <h2 className="mt-2 font-heading text-2xl font-bold sm:text-3xl">
-          Plan something <span className="gradient-text">they will never forget.</span>
+        <p className="font-hand text-2xl leading-none text-[#ffd6de]">make it a night to remember</p>
+        <h2 className="mt-1.5 font-heading text-2xl font-bold sm:text-3xl">
+          Dates &amp; <span className="gradient-text">Surprise</span>
         </h2>
         <p className="mt-1 max-w-xl text-sm text-white/55">
           Virtual movie nights or real dinners across the distance — plan them together, keep surprises secret until
@@ -391,7 +388,7 @@ export function DatesPanel({
             💘 {upcomingCount} upcoming {upcomingCount === 1 ? 'date' : 'dates'}
           </span>
           {nextPlan && (
-            <span className="rounded-full border border-[#FF5CF0]/30 bg-[#FF5CF0]/10 px-2.5 py-1 text-[11px] font-medium text-white/80">
+            <span className="rounded-full border border-[#1d7aff]/30 bg-[#1d7aff]/10 px-2.5 py-1 text-[11px] font-medium text-white/80">
               ⏳ next {countdownLabel(nextPlan.when, now)}
             </span>
           )}
@@ -406,13 +403,57 @@ export function DatesPanel({
         </div>
       </div>
 
+      {/* Sketch CTA cards: Plan a Date / Plan a Surprise */}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <button
+          type="button"
+          onClick={() => {
+            setSurprise(false);
+            document.getElementById('dates-plan-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }}
+          className="group relative overflow-hidden rounded-3xl border border-[#1d7aff]/40 bg-gradient-to-br from-[#1d7aff]/30 via-[#1e40af]/20 to-[#061a3d] p-4 text-left transition active:scale-[0.98]"
+        >
+          <span className="pointer-events-none absolute -right-4 -top-6 text-7xl opacity-20 transition group-hover:scale-110" aria-hidden="true">💘</span>
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.18em] text-white/75">
+            Together
+          </span>
+          <span className="mt-3 block font-heading text-xl font-bold text-white">Plan a Date</span>
+          <span className="mt-1 block text-xs leading-relaxed text-white/65">
+            Pick a night, a place and a dreamy idea — it appears on both of your calendars.
+          </span>
+          <span className="mt-3 inline-flex items-center gap-1 rounded-full bg-white px-3 py-1.5 text-[11px] font-bold text-[#0a2350]">
+            Start planning <span aria-hidden="true">→</span>
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setSurprise(true);
+            document.getElementById('dates-plan-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }}
+          className="group relative overflow-hidden rounded-3xl border border-[#ff2d55]/40 bg-gradient-to-br from-[#ff2d55]/35 via-[#e11d48]/20 to-[#061a3d] p-4 text-left transition active:scale-[0.98]"
+        >
+          <span className="pointer-events-none absolute -right-4 -top-6 text-7xl opacity-20 transition group-hover:scale-110" aria-hidden="true">🎁</span>
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.18em] text-white/75">
+            Keep it secret
+          </span>
+          <span className="mt-3 block font-heading text-xl font-bold text-white">Plan a Surprise</span>
+          <span className="mt-1 block text-xs leading-relaxed text-white/65">
+            Hide the details until the moment arrives — they only see “a surprise is coming”.
+          </span>
+          <span className="mt-3 inline-flex items-center gap-1 rounded-full bg-white px-3 py-1.5 text-[11px] font-bold text-[#8a1028]">
+            Create surprise <span aria-hidden="true">→</span>
+          </span>
+        </button>
+      </div>
+
       <AnimatePresence>
         {reminderHit && (
           <motion.div
             initial={{ opacity: 0, y: -10 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0 }}
-            className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#FF5CF0]/50 bg-gradient-to-r from-[#FF4D67]/30 to-[#FF5CF0]/20 px-4 py-3"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#1d7aff]/50 bg-gradient-to-r from-[#ff2d55]/30 to-[#1d7aff]/20 px-4 py-3"
             role="alert"
           >
             <p className="text-sm text-white">
@@ -431,7 +472,7 @@ export function DatesPanel({
         <motion.div
           initial={{ opacity: 0, scale: 0.98 }}
           animate={{ opacity: 1, scale: 1 }}
-          className="relative overflow-hidden rounded-3xl border border-[#FF5CF0]/35 bg-gradient-to-br from-[#FF4D67]/25 via-[#FF5CF0]/15 to-[#8A2BE2]/20 p-5"
+          className="relative overflow-hidden rounded-3xl border border-[#1d7aff]/35 bg-gradient-to-br from-[#ff2d55]/25 via-[#1d7aff]/15 to-[#1e40af]/20 p-5"
         >
           <motion.span
             className="pointer-events-none absolute -right-2 -top-4 text-7xl opacity-25"
@@ -466,7 +507,11 @@ export function DatesPanel({
       )}
 
       {/* Plan a date */}
-      <section className="rounded-3xl border border-white/10 bg-white/[0.04] p-4" aria-label="Plan a date">
+      <section
+        id="dates-plan-form"
+        className="scroll-mt-24 rounded-3xl border border-white/10 bg-white/[0.04] p-4"
+        aria-label="Plan a date"
+      >
         <h3 className="mb-2.5 text-sm font-semibold">💘 Plan a date</h3>
         <div className="mb-2 flex flex-wrap gap-1.5" aria-label="Virtual date ideas">
           {VIRTUAL_IDEAS.map((idea) => (
@@ -510,7 +555,7 @@ export function DatesPanel({
                   onClick={() => setKind(option.id)}
                   className={`rounded-full px-3 py-1.5 text-xs font-bold transition ${
                     kind === option.id
-                      ? 'bg-gradient-to-r from-[#FF4D67] to-[#FF5CF0] text-white'
+                      ? 'bg-gradient-to-r from-[#ff2d55] to-[#1d7aff] text-white'
                       : 'text-white/55 hover:text-white'
                   }`}
                 >
@@ -623,7 +668,7 @@ export function DatesPanel({
                       ) : (
                         <span className={plan.status === 'done' ? 'line-through decoration-emerald-300/60' : ''}>{plan.title}</span>
                       )}
-                      {plan.surprise && !locked && <span className="rounded-full bg-[#FF5CF0]/20 px-2 py-0.5 text-[10px] font-bold text-pink-100">💝 surprise</span>}
+                      {plan.surprise && !locked && <span className="rounded-full bg-[#1d7aff]/20 px-2 py-0.5 text-[10px] font-bold text-pink-100">💝 surprise</span>}
                       {plan.status === 'done' && <span className="rounded-full bg-emerald-400/20 px-2 py-0.5 text-[10px] font-bold text-emerald-100">done ✓</span>}
                       {plan.status === 'cancelled' && <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-bold text-white/60">cancelled</span>}
                     </p>
@@ -666,7 +711,7 @@ export function DatesPanel({
                         onClick={() => toggleReminder(plan)}
                         className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
                           armed[plan.id]
-                            ? 'bg-gradient-to-r from-[#FF4D67] to-[#FF5CF0] text-white'
+                            ? 'bg-gradient-to-r from-[#ff2d55] to-[#1d7aff] text-white'
                             : 'border border-white/10 bg-white/5 text-white/70 hover:bg-white/10'
                         }`}
                         title="Remind me on this device when the date arrives"

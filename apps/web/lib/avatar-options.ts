@@ -21,7 +21,7 @@ import type {
 
 export const SKIN_TONES = [
   '#FFE9DA',
-  '#FFE6D2',
+  '#e3f0ff',
   '#FFD3B6',
   '#F7C6A3',
   '#F3C99B',
@@ -36,10 +36,10 @@ export const SKIN_TONES = [
 ];
 
 export const HAIR_COLORS = [
-  '#221621',
+  '#0a2148',
   '#2B2F45',
-  '#3B2331',
-  '#5B3148',
+  '#102c59',
+  '#123468',
   '#6B4A3A',
   '#8A4B33',
   '#C98B4B',
@@ -56,14 +56,14 @@ export const HAIR_COLORS = [
 ];
 
 export const EYE_COLORS = [
-  '#3E2A33', '#5B3646', '#3B6E8F', '#4E7A5A', '#7A5AA8', '#6B5A2E',
-  '#6E7A86', '#2A1622', '#3FA7A0', '#C98B4B', '#8A4B33', '#5CA7E8',
+  '#102c59', '#153463', '#3B6E8F', '#4E7A5A', '#7A5AA8', '#6B5A2E',
+  '#6E7A86', '#0a2148', '#3FA7A0', '#C98B4B', '#8A4B33', '#5CA7E8',
 ];
 
-export const ACCENTS = ['#FF4D67', '#FF5CF0', '#4DA6FF', '#7FFFD4', '#FFD93D', '#FF8A50', '#A855F7', '#F472B6'];
+export const ACCENTS = ['#ff2d55', '#1d7aff', '#3b82f6', '#7dd3fc', '#ffb020', '#FF8A50', '#A855F7', '#F472B6'];
 
 export const OUTFIT_COLORS = [
-  '#5A2A4A',
+  '#123468',
   '#2F3E6B',
   '#3E5B4A',
   '#6B3B2F',
@@ -77,7 +77,7 @@ export const OUTFIT_COLORS = [
   '#7C9A6D',
 ];
 
-export const SHOE_COLORS = ['#2A1622', '#FFFFFF', '#FF4D67', '#8A2B3E', '#3E5B4A', '#C98B4B', '#FFD93D'];
+export const SHOE_COLORS = ['#0a2148', '#ffffff', '#ff2d55', '#8A2B3E', '#3E5B4A', '#C98B4B', '#ffb020'];
 
 export const BODY_SHAPES: { id: BodyShape; label: string; emoji: string; hint: string }[] = [
   { id: 'chibi', label: 'Chibi', emoji: '🧸', hint: 'big head, tiny body' },
@@ -134,8 +134,8 @@ export const LIP_STYLES: { id: LipStyle; label: string }[] = [
 ];
 
 export const LIP_COLORS = [
-  '#B84A64', '#D95770', '#E86A82', '#C94F6D', '#A63A56', '#F08FA5',
-  '#8E2F4A', '#D98A7A', '#B25E6E', '#E8A0A8', '#7A2A42', '#FF9FB2',
+  '#c42d4f', '#D95770', '#E86A82', '#C94F6D', '#A63A56', '#F08FA5',
+  '#a51d3a', '#D98A7A', '#B25E6E', '#E8A0A8', '#7A2A42', '#FF9FB2',
 ];
 
 export const BLUSH_STYLES: { id: BlushStyle; label: string; emoji: string }[] = [
@@ -146,7 +146,7 @@ export const BLUSH_STYLES: { id: BlushStyle; label: string; emoji: string }[] = 
   { id: 'hearts', label: 'Heart cheeks', emoji: '💗' },
 ];
 
-export const BLUSH_COLORS = ['#FF6F91', '#FF8FA3', '#FFA3B5', '#F472B6', '#FF5C8A', '#FFB3C7', '#E85D8A', '#FF7A8A'];
+export const BLUSH_COLORS = ['#FF6F91', '#ff9db0', '#FFA3B5', '#F472B6', '#FF5C8A', '#ffc2ce', '#E85D8A', '#FF7A8A'];
 
 export const NOSE_STYLES: { id: NoseStyle; label: string }[] = [
   { id: 'button', label: 'Button' },
@@ -268,7 +268,7 @@ export function makeDefaultLook(presentation: Presentation, name = ''): Characte
     name,
     stylePack: 'cute' as StylePackId,
     bodyShape: 'chibi' as BodyShape,
-    shoeColor: '#2A1622',
+    shoeColor: '#0a2148',
   };
 
   if (presentation === 'masculine') {
@@ -277,15 +277,15 @@ export function makeDefaultLook(presentation: Presentation, name = ''): Characte
       presentation,
       skinTone: '#E3AF7E',
       hairStyle: 'short',
-      hairColor: '#221621',
-      eyeColor: '#3E2A33',
+      hairColor: '#0a2148',
+      eyeColor: '#102c59',
       faceShape: 'square',
       outfit: 'shirt',
       outfitColor: '#2F3E6B',
       outfitPattern: 'plain',
       accessory: 'none',
       personality: 'sassy',
-      accent: '#4DA6FF',
+      accent: '#3b82f6',
       browStyle: 'bold',
       lashStyle: 'none',
       eyeStyle: 'almond',
@@ -293,7 +293,7 @@ export function makeDefaultLook(presentation: Presentation, name = ''): Characte
       lipStyle: 'natural',
       lipColor: '#B25E6E',
       blushStyle: 'soft',
-      blushColor: '#FF8FA3',
+      blushColor: '#ff9db0',
       noseStyle: 'straight',
       facialHair: 'none',
     };
@@ -305,7 +305,7 @@ export function makeDefaultLook(presentation: Presentation, name = ''): Characte
       presentation,
       skinTone: '#F3C99B',
       hairStyle: 'bob',
-      hairColor: '#3B2331',
+      hairColor: '#102c59',
       eyeColor: '#3B6E8F',
       faceShape: 'oval',
       outfit: 'cozy-hoodie',
@@ -313,7 +313,7 @@ export function makeDefaultLook(presentation: Presentation, name = ''): Characte
       outfitPattern: 'stars',
       accessory: 'headphones',
       personality: 'calm',
-      accent: '#FF5CF0',
+      accent: '#1d7aff',
       browStyle: 'soft',
       lashStyle: 'natural',
       eyeStyle: 'almond',
@@ -321,7 +321,7 @@ export function makeDefaultLook(presentation: Presentation, name = ''): Characte
       lipStyle: 'soft',
       lipColor: '#C94F6D',
       blushStyle: 'soft',
-      blushColor: '#FF8FA3',
+      blushColor: '#ff9db0',
       noseStyle: 'button',
       facialHair: 'none',
     };
@@ -330,17 +330,17 @@ export function makeDefaultLook(presentation: Presentation, name = ''): Characte
   return {
     ...base,
     presentation,
-    skinTone: '#FFE6D2',
+    skinTone: '#e3f0ff',
     hairStyle: 'long-wave',
-    hairColor: '#5B3148',
-    eyeColor: '#5B3646',
+    hairColor: '#123468',
+    eyeColor: '#153463',
     faceShape: 'heart',
     outfit: 'dress',
-    outfitColor: '#5A2A4A',
+    outfitColor: '#123468',
     outfitPattern: 'hearts',
     accessory: 'bow',
     personality: 'sunny',
-    accent: '#FF4D67',
+    accent: '#ff2d55',
     browStyle: 'soft',
     lashStyle: 'natural',
     eyeStyle: 'round',

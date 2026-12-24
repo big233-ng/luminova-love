@@ -191,7 +191,7 @@ export function CharacterStudio({
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -6, scale: 0.94 }}
               transition={{ duration: 0.28 }}
-              className="relative mb-2 max-w-[160px] rounded-2xl rounded-bl-sm bg-white/90 px-3 py-2 text-center text-[11px] font-medium leading-snug text-[#3A1F33] shadow-lg"
+              className="relative mb-2 max-w-[160px] rounded-2xl rounded-bl-sm bg-white/90 px-3 py-2 text-center text-[11px] font-medium leading-snug text-[#0f2c5c] shadow-lg"
             >
               {personality.emoji} {personality.tagline}
             </motion.div>
@@ -219,7 +219,7 @@ export function CharacterStudio({
             onClick={() => setPreview3d((v) => !v)}
             aria-pressed={preview3d}
             aria-label={preview3d ? 'Switch preview to 2D' : 'Switch preview to 3D'}
-            className={`relative z-10 mt-1 rounded-full px-3 py-1 text-[10px] font-bold uppercase tracking-wider transition ${preview3d ? 'bg-[#FF5CF0]/30 text-pink-100' : 'bg-white/10 text-white/60 hover:bg-white/20'}`}
+            className={`relative z-10 mt-1 rounded-full px-3 py-1 text-[10px] font-bold uppercase tracking-wider transition ${preview3d ? 'bg-[#1d7aff]/30 text-pink-100' : 'bg-white/10 text-white/60 hover:bg-white/20'}`}
           >
             {preview3d ? 'Switch to 2D' : 'Switch to 3D'}
           </button>
@@ -227,7 +227,7 @@ export function CharacterStudio({
             type="button"
             onClick={() => setPhotoOpen((v) => !v)}
             aria-pressed={photoOpen}
-            className="mt-1 rounded-full bg-gradient-to-r from-[#FF4D67]/40 to-[#FF5CF0]/30 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-pink-100 transition hover:brightness-125"
+            className="mt-1 rounded-full bg-gradient-to-r from-[#ff2d55]/40 to-[#1d7aff]/30 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-pink-100 transition hover:brightness-125"
           >
             📸 Photo → 2D avatar
           </button>
@@ -342,7 +342,7 @@ export function CharacterStudio({
                 <Swatch
                   key={color}
                   color={color}
-                  active={(value.hairColor ?? '#5B3148') === color}
+                  active={(value.hairColor ?? '#123468') === color}
                   onClick={() => onChange({ hairColor: color })}
                   label={`Hair colour ${color}`}
                 />
@@ -399,7 +399,7 @@ export function CharacterStudio({
                   <Swatch
                     key={color}
                     color={color}
-                    active={(value.eyeColor ?? '#5B3646') === color}
+                    active={(value.eyeColor ?? '#153463') === color}
                     onClick={() => onChange({ eyeColor: color })}
                     label={`Eye colour ${color}`}
                   />
@@ -445,7 +445,7 @@ export function CharacterStudio({
                   <Swatch
                     key={color}
                     color={color}
-                    active={(value.lipColor ?? '#B84A64') === color}
+                    active={(value.lipColor ?? '#c42d4f') === color}
                     onClick={() => onChange({ lipColor: color })}
                     label={`Lip colour ${color}`}
                   />
@@ -473,7 +473,7 @@ export function CharacterStudio({
                   <Swatch
                     key={color}
                     color={color}
-                    active={(value.blushColor ?? '#FF8FA3') === color}
+                    active={(value.blushColor ?? '#ff9db0') === color}
                     onClick={() => onChange({ blushColor: color })}
                     label={`Blush colour ${color}`}
                   />
@@ -557,7 +557,7 @@ export function CharacterStudio({
                 <Swatch
                   key={color}
                   color={color}
-                  active={(value.outfitColor ?? '#5A2A4A') === color}
+                  active={(value.outfitColor ?? '#123468') === color}
                   onClick={() => onChange({ outfitColor: color })}
                   label={`Outfit colour ${color}`}
                 />
@@ -569,7 +569,7 @@ export function CharacterStudio({
                 <Swatch
                   key={color}
                   color={color}
-                  active={(value.shoeColor ?? '#2A1622') === color}
+                  active={(value.shoeColor ?? '#0a2148') === color}
                   onClick={() => onChange({ shoeColor: color })}
                   label={`Shoe colour ${color}`}
                 />

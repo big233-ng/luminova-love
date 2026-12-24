@@ -24,7 +24,7 @@ export function EditorsPanel({
 }: EditorsPanelProps) {
   const savedMotto = String(wave?.state?.motto ?? 'Together across every mile');
   const [motto, setMotto] = useState(savedMotto);
-  const [tint, setTint] = useState(world?.tint ?? '#FF4D67');
+  const [tint, setTint] = useState(world?.tint ?? '#ff2d55');
 
   const apply = useCallback(() => {
     onUpdate({

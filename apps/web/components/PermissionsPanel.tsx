@@ -394,7 +394,7 @@ export function PermissionsPanel({
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: 10, scale: 0.97 }}
                 transition={{ duration: 0.18 }}
-                className="scroll-thin relative flex max-h-[min(86dvh,720px)] w-full max-w-lg flex-col overflow-hidden rounded-3xl border border-white/15 bg-[#1a0f2b] text-left shadow-2xl outline-none"
+                className="scroll-thin relative flex max-h-[min(86dvh,720px)] w-full max-w-lg flex-col overflow-hidden rounded-3xl border border-white/15 bg-[#0a2148] text-left shadow-2xl outline-none"
               >
                 <div className="flex items-start justify-between gap-3 border-b border-white/10 px-4 py-3.5 sm:px-5">
                   <div className="min-w-0">

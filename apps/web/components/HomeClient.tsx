@@ -278,9 +278,9 @@ export default function HomeClient() {
   return (
     <main className="relative min-h-screen overflow-hidden px-4 py-6 sm:px-10 sm:py-9">
       <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
-        <div className="absolute -left-28 top-8 h-72 w-72 rounded-full bg-[#FF4D67]/20 blur-3xl" />
-        <div className="absolute -right-24 top-36 h-80 w-80 rounded-full bg-[#8A2BE2]/25 blur-3xl" />
-        <div className="absolute bottom-0 left-1/3 h-64 w-64 rounded-full bg-[#4DA6FF]/10 blur-3xl" />
+        <div className="absolute -left-28 top-8 h-72 w-72 rounded-full bg-[#ff2d55]/20 blur-3xl" />
+        <div className="absolute -right-24 top-36 h-80 w-80 rounded-full bg-[#1e40af]/25 blur-3xl" />
+        <div className="absolute bottom-0 left-1/3 h-64 w-64 rounded-full bg-[#3b82f6]/10 blur-3xl" />
         {Array.from({ length: 12 }).map((_, i) => (
           <motion.span
             key={i}
@@ -303,8 +303,8 @@ export default function HomeClient() {
         >
           <Link href="/" className="flex items-center gap-2.5" aria-label="Luminova home">
             <span
-              className="grid h-10 w-10 place-items-center rounded-2xl text-lg font-black text-white shadow-lg shadow-[#FF4D67]/30"
-              style={{ background: 'linear-gradient(135deg,#FF4D67,#FF5CF0 58%,#8A2BE2)' }}
+              className="grid h-10 w-10 place-items-center rounded-2xl text-lg font-black text-white shadow-lg shadow-[#ff2d55]/30"
+              style={{ background: 'linear-gradient(135deg,#ff2d55,#1d7aff 58%,#1e40af)' }}
               aria-hidden="true"
             >
               ♥
@@ -320,14 +320,14 @@ export default function HomeClient() {
                 connected
                   ? 'border-emerald-300/30 bg-emerald-300/10 text-emerald-100'
                   : connectionFailed
-                    ? 'border-[#FF8FAB]/40 bg-[#FF8FAB]/10 text-[#FFD3DE]'
+                    ? 'border-[#ff9db0]/40 bg-[#ff9db0]/10 text-[#FFD3DE]'
                     : 'border-white/10 bg-white/5 text-white/60'
               }`}
               role="status"
             >
               <span
                 className={`h-2 w-2 rounded-full ${
-                  connected ? 'animate-pulse bg-emerald-300' : connectionFailed ? 'bg-[#FF8FAB]' : 'bg-amber-300'
+                  connected ? 'animate-pulse bg-emerald-300' : connectionFailed ? 'bg-[#ff9db0]' : 'bg-amber-300'
                 }`}
               />
               {connected ? 'Connected' : connectionFailed ? 'Server unreachable' : 'Connecting…'}
@@ -397,7 +397,7 @@ export default function HomeClient() {
                     </button>
                   </div>
                   {serverError && (
-                    <p className="mt-2 text-xs text-[#FF8FAB]" role="alert">
+                    <p className="mt-2 text-xs text-[#ff9db0]" role="alert">
                       {serverError}
                     </p>
                   )}
@@ -434,7 +434,7 @@ export default function HomeClient() {
               )}
 
               <p className="eyebrow flex items-center gap-2">
-                <span className="h-px w-6 bg-gradient-to-r from-[#FF4D67] to-transparent" aria-hidden="true" />
+                <span className="h-px w-6 bg-gradient-to-r from-[#ff2d55] to-transparent" aria-hidden="true" />
                 A little universe for two
               </p>
               <h1
@@ -471,7 +471,7 @@ export default function HomeClient() {
                     aria-pressed={mode === item}
                     className={`rounded-xl py-2.5 text-sm font-semibold transition ${
                       mode === item
-                        ? 'bg-gradient-to-r from-[#FF4D67] to-[#FF5CF0] text-white shadow-lg shadow-[#FF4D67]/25'
+                        ? 'bg-gradient-to-r from-[#ff2d55] to-[#1d7aff] text-white shadow-lg shadow-[#ff2d55]/25'
                         : 'text-white/55 hover:bg-white/5 hover:text-white'
                     }`}
                   >
@@ -541,7 +541,7 @@ export default function HomeClient() {
               </AnimatePresence>
 
               {error && (
-                <p className="mt-4 rounded-xl border border-[#FF8FAB]/25 bg-[#FF8FAB]/10 px-3 py-2 text-sm text-[#FFC7D5]" role="alert">
+                <p className="mt-4 rounded-xl border border-[#ff9db0]/25 bg-[#ff9db0]/10 px-3 py-2 text-sm text-[#FFC7D5]" role="alert">
                   {error}
                 </p>
               )}
@@ -664,7 +664,7 @@ export default function HomeClient() {
             transition={{ duration: 0.7, delay: 0.15 }}
           >
             <div className="mb-3 flex w-full items-center justify-between gap-3">
-              <p className="font-hand text-2xl text-[#FFB3C7]">make them yours ♡</p>
+              <p className="font-hand text-2xl text-[#ffc2ce]">make them yours ♡</p>
               <span className="chip">✨ Live preview</span>
             </div>
             <div className="surface-card glow-violet w-full overflow-hidden p-2 sm:p-3">
@@ -691,12 +691,12 @@ export default function HomeClient() {
           </div>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {[
-              { icon: '🎬', title: 'Watch together', copy: 'Real movie & anime catalogs, one shared player, perfectly in sync — plus your imported watch shelf.', tint: 'from-[#FF4D67]/30 to-[#FF5CF0]/10' },
-              { icon: '💬', title: 'Chat that feels alive', copy: 'Instagram-style chat with replies, reactions, edits, voice notes, stickers and GIFs.', tint: 'from-[#FF5CF0]/30 to-[#8A2BE2]/10' },
-              { icon: '🎮', title: 'Couple games', copy: 'Adaptive truth-or-dare, question ladder, boards and your own invented games — no repeats.', tint: 'from-[#8A2BE2]/30 to-[#4DA6FF]/10' },
-              { icon: '🎵', title: 'Music room', copy: 'Queue songs and playlists together, take turns DJ-ing, and react in real time.', tint: 'from-[#34D399]/30 to-[#4DA6FF]/10' },
-              { icon: '🧸', title: 'Living avatars', copy: 'Cuddle modes, reactions and animations that mirror everything you both do.', tint: 'from-[#FFD93D]/25 to-[#FF4D67]/10' },
-              { icon: '🌍', title: 'A world of your own', copy: 'Decorate a shared space, keep a journal, send video notes and collect 70 little waves.', tint: 'from-[#4DA6FF]/30 to-[#8A2BE2]/10' },
+              { icon: '🎬', title: 'Watch together', copy: 'Real movie & anime catalogs, one shared player, perfectly in sync — plus your imported watch shelf.', tint: 'from-[#ff2d55]/30 to-[#1d7aff]/10' },
+              { icon: '💬', title: 'Chat that feels alive', copy: 'Instagram-style chat with replies, reactions, edits, voice notes, stickers and GIFs.', tint: 'from-[#1d7aff]/30 to-[#1e40af]/10' },
+              { icon: '🎮', title: 'Couple games', copy: 'Adaptive truth-or-dare, question ladder, boards and your own invented games — no repeats.', tint: 'from-[#1e40af]/30 to-[#3b82f6]/10' },
+              { icon: '🎵', title: 'Music room', copy: 'Queue songs and playlists together, take turns DJ-ing, and react in real time.', tint: 'from-[#38bdf8]/30 to-[#3b82f6]/10' },
+              { icon: '🧸', title: 'Living avatars', copy: 'Cuddle modes, reactions and animations that mirror everything you both do.', tint: 'from-[#ffb020]/25 to-[#ff2d55]/10' },
+              { icon: '🌍', title: 'A world of your own', copy: 'Decorate a shared space, keep a journal, send video notes and collect 70 little waves.', tint: 'from-[#3b82f6]/30 to-[#1e40af]/10' },
             ].map((card, i) => (
               <motion.div
                 key={card.title}

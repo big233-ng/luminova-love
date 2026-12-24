@@ -501,19 +501,42 @@ export async function GET(request: NextRequest) {
   }
 
   if (source === 'youtube') {
+    // Full-song search: prefer YouTube, but never dead-end the user when YouTube
+    // is rate-limited or blocked on the host — fall back to the open archive
+    // and finally to the 30-second preview catalogue.
     try {
       const hits = await searchYouTubeExpanded(query, limit);
       if (hits.length) return NextResponse.json({ ok: true, source: 'youtube', tracks: hits.map(youtubeTrack) });
-      return NextResponse.json(
-        { ok: false, source: 'youtube', tracks: [], error: 'No YouTube matches found. Try the artist name or paste a link.' },
-        { status: 404 },
-      );
     } catch {
-      return NextResponse.json(
-        { ok: false, source: 'youtube', tracks: [], error: 'YouTube search is unavailable right now.' },
-        { status: 502 },
-      );
+      // Fall through to the archive.
     }
+    try {
+      const tracks = await searchArchiveAudio(query, limit);
+      if (tracks.length) return NextResponse.json({ ok: true, source: 'archive', tracks });
+    } catch {
+      // Fall through to previews below.
+    }
+    try {
+      const tracks = await searchDeezer(resolvedQuery, limit);
+      if (tracks.length) return NextResponse.json({ ok: true, source: 'deezer', tracks });
+    } catch {
+      // Fall through to iTunes.
+    }
+    try {
+      const tracks = await searchITunes(resolvedQuery, limit);
+      if (tracks.length) return NextResponse.json({ ok: true, source: 'itunes', tracks });
+    } catch {
+      // Report the failure below.
+    }
+    return NextResponse.json(
+      {
+        ok: false,
+        source: 'youtube',
+        tracks: [],
+        error: 'No full songs matched that search right now. Try the artist name, the 30s preview shelf, or paste a track link.',
+      },
+      { status: 404 },
+    );
   }
 
   if (source === 'archive') {
