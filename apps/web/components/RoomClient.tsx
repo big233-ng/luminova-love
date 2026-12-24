@@ -64,6 +64,8 @@ import { ChatPanel, type SendableKind } from './ChatPanel';
 import type { SavedPlaylist } from './MusicPanel';
 import { PushSetup } from './PushSetup';
 import { PermissionsPanel } from './PermissionsPanel';
+import { PerfToggle } from './DeviceProfile';
+import { DailySpark } from './DailySpark';
 import { TimelinePanel } from './TimelinePanel';
 import { PICTIONARY_PROMPTS } from '@/lib/game-prompts';
 import { scrollToElement } from '@/lib/scroll';
@@ -1355,6 +1357,24 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
   const currentMeta = ACTIVITY_META[activity] ?? ACTIVITY_META.movie;
   const partnerOnlineNow = Boolean(partner && online[partner.id]);
   const partnerHere = Boolean(partner && partnerActivity === activity);
+  // The shared Music room's current song, handed to the Studio so either of
+  // you can load it as a backing track and sing/record over it together.
+  const studioSharedTrack = (() => {
+    const music = state.music;
+    if (!music) return null;
+    const queue = music.queue ?? [];
+    const index = typeof music.queueIndex === 'number' ? music.queueIndex : -1;
+    const item = index >= 0 ? queue[index] : undefined;
+    const url = item?.preview || music.url;
+    if (!url) return null;
+    return {
+      title: item?.title ?? 'Room song',
+      artist: item?.artist,
+      url,
+      kind: item?.kind ?? music.kind,
+      lyrics: music.lyrics ?? '',
+    };
+  })();
   const panelContent = (
     <>
               {activity === 'movie' || activity === 'anime' ? (
@@ -1498,6 +1518,9 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
                 </div>
               ) : activity === 'browse' ? (
                 <BrowsePanel
+                  roomId={activeRoomId}
+                  userId={session.id}
+                  onAction={emitAction}
                   onWatchTogether={(url, title) => {
                     loadMedia(url, 'movie', 'other', title);
                     gotoActivity('movie');
@@ -1522,7 +1545,11 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
                   }}
                 />
               ) : activity === 'studio' ? (
-                <StudioPanel onSendAudio={sendAudioBlob} />
+                <StudioPanel
+                  onSendAudio={sendAudioBlob}
+                  sharedTrack={studioSharedTrack}
+                  onSaveLyrics={saveLyrics}
+                />
               ) : activity === 'dates' ? (
                 <DatesPanel
                   wave={state.waves.find((wave) => wave.waveId === 71) ?? null}
@@ -1534,32 +1561,47 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
                 />
               ) : (
                 <div className="flex min-h-[400px] flex-col items-center justify-center gap-4 text-center">
-                  <span className="text-6xl">💬</span>
-                  <p className="font-hand text-3xl">just us</p>
-                  <button type="button" className="btn-primary px-5 py-2.5 text-sm md:hidden" onClick={() => setChatOpen(true)}>Open our chat</button>
-                  <div className="w-full max-w-md rounded-3xl border border-[#FF5CF0]/25 bg-gradient-to-br from-[#FF5CF0]/10 to-white/[0.03] p-5">
-                    <p className="text-[10px] uppercase tracking-[0.25em] text-white/40">Tonight&apos;s prompt</p>
-                    <p className="mt-2 text-lg font-medium leading-snug text-pink-50">
-                      {TONIGHT_PROMPTS[Math.abs(Math.floor(Date.now() / 86400000) + promptOffset) % TONIGHT_PROMPTS.length]}
+                  <div>
+                    <p className="font-hand text-3xl">just us</p>
+                    <p className="mt-1 text-xs text-white/50">
+                      {partnerOnlineNow && partner ? `${partner.name} is here with you right now 💞` : 'Your chat is always waiting on the right — start with tonight’s spark.'}
                     </p>
-                    <div className="mt-4 flex flex-wrap justify-center gap-2">
-                      <button
-                        type="button"
-                        className="btn-primary px-4 py-2 text-sm"
-                        onClick={() => {
-                          const prompt = TONIGHT_PROMPTS[Math.abs(Math.floor(Date.now() / 86400000) + promptOffset) % TONIGHT_PROMPTS.length];
-                          sendMessage(`Tonight's prompt: ${prompt}`, 'text');
-                          emitEmote('love');
-                        }}
-                      >
-                        Send to my love 💌
-                      </button>
-                      <button type="button" className="btn-ghost px-4 py-2 text-sm" onClick={() => setPromptOffset((v) => v + 1)}>
-                        Another prompt
-                      </button>
-                    </div>
                   </div>
-                  <p className="max-w-sm text-sm text-white/55">Use the chat on the right. Your characters will act out every message — cute, caring, flirty, all of it.</p>
+                  <button type="button" className="btn-primary px-5 py-2.5 text-sm md:hidden" onClick={() => setChatOpen(true)}>Open our chat</button>
+                  <div className="grid w-full gap-3 text-left sm:grid-cols-2">
+                    <div className="flex w-full flex-col rounded-3xl border border-[#FF5CF0]/25 bg-gradient-to-br from-[#FF5CF0]/10 to-white/[0.03] p-5">
+                      <p className="text-[10px] uppercase tracking-[0.25em] text-white/40">Tonight&apos;s prompt</p>
+                      <p className="mt-2 flex-1 text-lg font-medium leading-snug text-pink-50">
+                        {TONIGHT_PROMPTS[Math.abs(Math.floor(Date.now() / 86400000) + promptOffset) % TONIGHT_PROMPTS.length]}
+                      </p>
+                      <div className="mt-4 flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          className="btn-primary px-4 py-2 text-sm"
+                          onClick={() => {
+                            const prompt = TONIGHT_PROMPTS[Math.abs(Math.floor(Date.now() / 86400000) + promptOffset) % TONIGHT_PROMPTS.length];
+                            sendMessage(`Tonight's prompt: ${prompt}`, 'text');
+                            emitEmote('love');
+                          }}
+                        >
+                          Send to my love 💌
+                        </button>
+                        <button type="button" className="btn-ghost px-4 py-2 text-sm" onClick={() => setPromptOffset((v) => v + 1)}>
+                          Another prompt
+                        </button>
+                      </div>
+                    </div>
+                    <DailySpark
+                      roomId={activeRoomId}
+                      partnerName={partner?.name ?? null}
+                      onAction={emitAction}
+                      onSendMessage={(text, kind) => sendMessage(text, kind)}
+                      onGo={gotoActivity}
+                    />
+                  </div>
+                  <p className="max-w-md text-xs text-white/45">
+                    Your characters act out every message — cute, caring, flirty, all of it. Pick a spark above or wander into another room.
+                  </p>
                 </div>
               )}
   
@@ -1815,7 +1857,12 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
       </AnimatePresence>
 
       <div className="sticky top-0 z-30 -mx-3 mb-3 bg-gradient-to-b from-[#0d0818]/95 via-[#0d0818]/80 to-transparent px-3 pb-2.5 pt-2 backdrop-blur-md sm:-mx-7 sm:px-7">
-        <ActivityBar active={activity} partnerActivity={partnerActivity} onChange={gotoActivity} />
+        <div className="flex items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <ActivityBar active={activity} partnerActivity={partnerActivity} onChange={gotoActivity} />
+          </div>
+          <PerfToggle />
+        </div>
       </div>
 
       {/* Quick love dock — always one tap away (hidden over the chat drawer) */}

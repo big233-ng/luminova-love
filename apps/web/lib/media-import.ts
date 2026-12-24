@@ -335,26 +335,36 @@ function extractHtmlImport(html: string, items: ParsedShelfItem[], state: { skip
 function parsePlainText(raw: string, items: ParsedShelfItem[], state: { skipped: number }): void {
   const lines = raw.split(/\r?\n/);
   const seen = new Set(items.map((item) => item.url));
+  // M3U/M3U8 playlists carry "#EXTINF:duration,Artist - Title" right before
+  // each URL; keep that title instead of turning the directive into junk.
+  let pendingExtTitle = '';
   for (const rawLine of lines) {
     if (items.length >= MAX_IMPORT) return;
     const line = rawLine.trim();
     if (!line) continue;
+    if (/^#EXTINF:/i.test(line)) {
+      const comma = line.indexOf(',');
+      pendingExtTitle = (comma >= 0 ? line.slice(comma + 1) : line.replace(/^#EXTINF:\s*-?\d+(\.\d+)?/i, '')).trim();
+      continue;
+    }
+    if (line.startsWith('#')) continue;
     // Skip obvious header lines from CSV exports.
     if (/^(title|name|url|link|track|song)\s*[,|;]/i.test(line) && !/https?:\/\//i.test(line)) continue;
 
-    let title = '';
+    let title = pendingExtTitle;
     let urlPart = '';
     // "Title | URL" / "Title, URL" / "Title - URL"
-    const pair = line.match(/^(.+?)\s*[|,;\t]\s*(https?:\/\/\S+|spotify:[a-z]+:[A-Za-z0-9]+)\s*$/i);
+    const pair = line.match(/^(.+?)\s*[|,;\t]\s*(https?:\/\/\S+|spotify:[a-z]+:[a-z0-9]+)\s*$/i);
     if (pair) {
       title = pair[1].trim();
       urlPart = pair[2].trim();
     } else {
-      const urlMatch = line.match(/(https?:\/\/[^\s"'<>|,]+|spotify:[a-z]+:[A-Za-z0-9]+)/i);
+      const urlMatch = line.match(/(https?:\/\/[^\s"'<>|,]+|spotify:[a-z]+:[a-z0-9]+)/i);
       const bare = !urlMatch ? line.match(/^((?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be|open\.spotify\.com|soundcloud\.com|netflix\.com)\/\S+)$/i) : null;
       if (urlMatch) urlPart = urlMatch[1];
       else if (bare) urlPart = bare[1];
       else {
+        pendingExtTitle = '';
         // A bare song/title line: save a searchable music link if it looks like one.
         if (line.length >= 2 && line.length <= 160 && !/[{}<>]/.test(line)) {
           const synthetic: ParsedShelfItem = {
@@ -374,13 +384,14 @@ function parsePlainText(raw: string, items: ParsedShelfItem[], state: { skipped:
         continue;
       }
     }
+    pendingExtTitle = '';
 
     const parsed = classifyUrl(urlPart);
     if (!parsed) {
       state.skipped += 1;
       continue;
     }
-    if (title && !/https?:/i.test(title)) parsed.title = title.slice(0, 180);
+    if (title && !/^https?:/i.test(title) && !/^spotify:/i.test(title)) parsed.title = title.slice(0, 180);
     if (seen.has(parsed.url)) {
       state.skipped += 1;
       continue;

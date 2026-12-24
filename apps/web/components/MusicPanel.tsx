@@ -440,6 +440,11 @@ export function MusicPanel({
   const karaokeCtxRef = useRef<AudioContext | null>(null);
   const karaokeTimerRef = useRef<number | null>(null);
   const [resolving, setResolving] = useState(false);
+  // Resolved YouTube ids are cached per title/artist so a next-track switch
+  // never waits on (or fails because of) a repeated lookup.
+  const resolvedCacheRef = useRef<Map<string, string>>(new Map());
+  // Guards against an endless auto-skip loop when several tracks fail in a row.
+  const autoSkipRef = useRef({ at: 0, count: 0 });
   const [lyrics, setLyrics] = useState('');
   const lyricsEditingRef = useRef(false);
   const lyricsTimerRef = useRef<number | null>(null);
@@ -603,6 +608,10 @@ export function MusicPanel({
     const token = ++resolveTokenRef.current;
     let target = list[index];
     let youtubeId = target.youtubeId;
+    const cacheKey = `${target.title}|||${target.artist}`;
+    if (!youtubeId && !target.full && target.kind !== 'youtube') {
+      youtubeId = resolvedCacheRef.current.get(cacheKey);
+    }
     const needsResolve = !youtubeId && !target.full && target.kind !== 'youtube';
     if (needsResolve) setResolving(true);
     try {
@@ -619,7 +628,10 @@ export function MusicPanel({
           });
           const response = await fetch(`/api/music?${params.toString()}`);
           const data = (await response.json().catch(() => null)) as { ok?: boolean; youtubeId?: string } | null;
-          if (data?.ok && data.youtubeId) youtubeId = data.youtubeId;
+          if (data?.ok && data.youtubeId) {
+            youtubeId = data.youtubeId;
+            resolvedCacheRef.current.set(cacheKey, data.youtubeId);
+          }
         } catch {
           // Keep the 30s preview when YouTube cannot be reached.
         }
@@ -906,9 +918,35 @@ export function MusicPanel({
     }
   }, [sync]);
 
+  // When a track cannot be played (YouTube embedding disabled, region lock,
+  // broken audio link), skip to the next song by itself instead of stopping on
+  // an error and making both partners press play again.
+  const tryAutoSkip = useCallback((reason: string, force = false): boolean => {
+    const current = currentStateRef.current;
+    if (!current) return false;
+    const list = current.queue ?? [];
+    const index = typeof current.queueIndex === 'number' ? current.queueIndex : -1;
+    const hasNext = index >= 0 && (index + 1 < list.length || (current.repeat === 'all' && list.length > 0));
+    if (!hasNext) return false;
+    const now = Date.now();
+    if (!force && now - autoSkipRef.current.at < 1500) return true;
+    if (autoSkipRef.current.count >= 6) {
+      setError('Several songs could not be played in a row — pick another row or press play.');
+      return false;
+    }
+    autoSkipRef.current = { at: now, count: autoSkipRef.current.count + 1 };
+    const nextIndex = index + 1 < list.length ? index + 1 : 0;
+    setError('');
+    setShelfNote(`⏭ ${reason} — playing the next song: ${list[nextIndex]?.title ?? 'next'}`);
+    void launchAt(list, nextIndex, { fromIndex: index, fromUrl: current.url, autoplay: true });
+    return true;
+  }, [launchAt]);
+
   const handleYouTubeError = useCallback((code: number) => {
-    setError(`YouTube could not play this track (error ${code}). Open it in YouTube Music or try another link.`);
-  }, []);
+    // 2/5 = bad request/html5 issue, 100 = removed, 101/150 = owner disabled embedding.
+    if ([2, 5, 100, 101, 150].includes(code) && tryAutoSkip('That video cannot be embedded')) return;
+    setError(`YouTube could not play this track (error ${code}). Tap ⏭ next, or pick another song.`);
+  }, [tryAutoSkip]);
 
   useEffect(() => {
     if (!state) return;
@@ -917,7 +955,13 @@ export function MusicPanel({
     const trackKey = `${state.kind}:${state.url}`;
     const firstUpdateForTrack = appliedTrackRef.current !== trackKey;
     appliedTrackRef.current = trackKey;
-    if (firstUpdateForTrack) setDuration(0);
+    if (firstUpdateForTrack) {
+      setDuration(0);
+      // A fresh track arrived: clear the last track's error and reset the
+      // auto-skip storm guard.
+      setError('');
+      autoSkipRef.current.count = 0;
+    }
     if (state.kind === 'audio') {
       const audio = audioRef.current;
       if (!audio) return;
@@ -933,7 +977,9 @@ export function MusicPanel({
         if (audio.paused) {
           void audio.play().catch(() => {
             setPlaying(false);
-            setError('This audio source could not be played in your browser.');
+            if (!tryAutoSkip('This audio source could not be played')) {
+              setError('This audio source could not be played in your browser.');
+            }
           });
         }
       } else if (!audio.paused) {
@@ -957,7 +1003,7 @@ export function MusicPanel({
         /* track just switched; the fresh widget applies state on READY */
       }
     }
-  }, [commandYouTube, state]);
+  }, [commandYouTube, state, tryAutoSkip]);
 
   useEffect(() => {
     if (state?.kind !== 'soundcloud') return;
@@ -1166,6 +1212,11 @@ export function MusicPanel({
                   src={state.url}
                   onLoadedMetadata={(event) => setDuration(event.currentTarget.duration || 0)}
                   onTimeUpdate={(event) => setLocalTime(event.currentTarget.currentTime)}
+                  onError={() => {
+                    if (!tryAutoSkip('That audio link could not be played')) {
+                      setError('This audio source could not be played in your browser.');
+                    }
+                  }}
                   onEnded={() => {
                     setPlaying(false);
                     advanceRef.current();
@@ -1417,6 +1468,11 @@ export function MusicPanel({
               src={state.url}
               onLoadedMetadata={(event) => setDuration(event.currentTarget.duration || 0)}
               onTimeUpdate={(event) => setLocalTime(event.currentTarget.currentTime)}
+              onError={() => {
+                if (!tryAutoSkip('That audio link could not be played')) {
+                  setError('This audio source could not be played in your browser.');
+                }
+              }}
               onEnded={() => {
                 setPlaying(false);
                 advanceRef.current();
@@ -1856,7 +1912,16 @@ export function MusicPanel({
             })()}
           </p>
         )}
-        {error && <p className="mt-2 text-sm text-[#FF8FAB]" role="alert">{error}</p>}
+        {error && (
+          <div className="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-rose-300/25 bg-rose-400/10 px-3 py-2 text-xs text-rose-100" role="alert">
+            <span className="min-w-0 flex-1">{error}</span>
+            {queueIndex >= 0 && (queueIndex + 1 < queue.length || (repeat === 'all' && queue.length > 0)) && (
+              <button type="button" className="btn-ghost flex-none px-3 py-1 text-[11px]" onClick={() => playQueueIndex(queueIndex + 1)}>
+                Skip to next ⏭
+              </button>
+            )}
+          </div>
+        )}
         {visualizerError && (
           <p className="mt-2 text-xs text-white/45" role="status">{visualizerError}</p>
         )}

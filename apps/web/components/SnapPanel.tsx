@@ -33,23 +33,7 @@ type SnapSignal =
   | { type: 'filter'; filterId: string }
   | { type: 'setFilter'; filterId: string };
 
-const ICE_SERVERS: RTCIceServer[] = [
-  { urls: 'stun:stun.l.google.com:19302' },
-  { urls: 'stun:stun1.l.google.com:19302' },
-];
-if (process.env.NEXT_PUBLIC_TURN_URL) {
-  ICE_SERVERS.push({
-    urls: process.env.NEXT_PUBLIC_TURN_URL,
-    username: process.env.NEXT_PUBLIC_TURN_USERNAME,
-    credential: process.env.NEXT_PUBLIC_TURN_CREDENTIAL,
-  });
-} else {
-  ICE_SERVERS.push({
-    urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443', 'turn:openrelay.metered.ca:443?transport=tcp'],
-    username: 'openrelayproject',
-    credential: 'openrelayproject',
-  });
-}
+import { iceServersNow } from '@/lib/ice';
 
 function mediaError(error: unknown): string {
   const name = error instanceof DOMException ? error.name : '';
@@ -133,7 +117,28 @@ export function SnapPanel({
   const [offerReady, setOfferReady] = useState(false);
   // Filter tray search + custom filter creator
   const [filterQuery, setFilterQuery] = useState('');
-  const [trayWindow, setTrayWindow] = useState(60);
+  const [trayWindow, setTrayWindow] = useState(24);
+  const [favOnly, setFavOnly] = useState(false);
+  const [favs, setFavs] = useState<string[]>(() => {
+    try {
+      const raw = window.localStorage.getItem('luminova.snapFavorites.v1');
+      const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+      return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
+    } catch {
+      return [];
+    }
+  });
+  const toggleFav = useCallback((id: string) => {
+    setFavs((prev) => {
+      const next = prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id];
+      try {
+        window.localStorage.setItem('luminova.snapFavorites.v1', JSON.stringify(next));
+      } catch {
+        /* storage blocked: favorites last for this session */
+      }
+      return next;
+    });
+  }, []);
   const [customVersion, setCustomVersion] = useState(0);
   const [showCreator, setShowCreator] = useState(false);
   const [creatorName, setCreatorName] = useState('');
@@ -186,17 +191,21 @@ export function SnapPanel({
     return all.filter(
       (f) =>
         (category === 'all' || f.category === category) &&
-        (!query || f.label.toLowerCase().includes(query) || f.id.includes(query)),
+        (!favOnly || favs.includes(f.id)) &&
+        (!query ||
+          f.label.toLowerCase().includes(query) ||
+          f.id.includes(query) ||
+          f.category.includes(query)),
     );
     // customVersion re-runs this after the creator saves a new filter.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [category, filterQuery, customVersion]);
+  }, [category, filterQuery, customVersion, favOnly, favs]);
   // The catalogue has 1,100+ looks: render a window, search/load-more the rest.
   const visibleTrayFilters = useMemo(() => filters.slice(0, trayWindow), [filters, trayWindow]);
 
   useEffect(() => {
-    setTrayWindow(60);
-  }, [category, customVersion, filterQuery]);
+    setTrayWindow(24);
+  }, [category, customVersion, filterQuery, favOnly]);
   const activeFilter = getSnapFilter(filterId);
   // Status stories: snaps flagged &status=1, visible for 24 hours.
   const statusStories = useMemo(() => {
@@ -283,8 +292,8 @@ export function SnapPanel({
       const audioConstraint = withAudio
         ? { echoCancellation: true, noiseSuppression: true }
         : false;
-      const attempt = (video: MediaTrackConstraints | boolean) =>
-        navigator.mediaDevices.getUserMedia({ video, audio: audioConstraint });
+      const attempt = (video: MediaTrackConstraints | boolean, audio: boolean | MediaTrackConstraints = withAudio ? audioConstraint : false) =>
+        navigator.mediaDevices.getUserMedia({ video, audio });
       let stream: MediaStream;
       try {
         stream = await attempt({
@@ -294,11 +303,39 @@ export function SnapPanel({
         });
       } catch (firstError) {
         const firstName = firstError instanceof DOMException ? firstError.name : '';
-        if (firstName === 'OverconstrainedError' || firstName === 'NotFoundError' || firstName === 'DevicesNotFoundError') {
+        // If the mic was blocked but the camera is allowed, still open the
+        // camera (snaps don't need audio until "Snap together").
+        if (withAudio && (firstName === 'NotAllowedError' || firstName === 'SecurityError')) {
+          try {
+            stream = await attempt(true, false);
+          } catch {
+            throw firstError;
+          }
+        } else if (
+          firstName === 'OverconstrainedError' ||
+          firstName === 'NotFoundError' ||
+          firstName === 'DevicesNotFoundError' ||
+          firstName === 'TypeError'
+        ) {
+          // Constraint ladder: facing-only → any camera → explicit deviceId
+          // (some Android WebViews only honour an exact deviceId).
           try {
             stream = await attempt({ facingMode: nextFacing });
           } catch {
-            stream = await attempt(true);
+            try {
+              stream = await attempt(true);
+            } catch (thirdError) {
+              const devices = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+              const cameras = devices.filter((device) => device.kind === 'videoinput' && device.deviceId);
+              const pick =
+                cameras.find((camera) =>
+                  nextFacing === 'environment'
+                    ? /back|rear|environment|world/i.test(camera.label)
+                    : /front|user|face|selfie/i.test(camera.label),
+                ) ?? cameras[0];
+              if (!pick) throw thirdError;
+              stream = await attempt({ deviceId: { exact: pick.deviceId } });
+            }
           }
         } else {
           throw firstError;
@@ -631,7 +668,7 @@ export function SnapPanel({
   // ------------------------------------------------------- co-host (WebRTC) --
   const ensurePeer = useCallback((targetId: string) => {
     if (pcRef.current) return pcRef.current;
-    const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+    const pc = new RTCPeerConnection({ iceServers: iceServersNow() });
     pcRef.current = pc;
     pc.onicecandidate = (event) => {
       if (event.candidate) sendSignal(targetId, { type: 'ice', candidate: event.candidate.toJSON() });
@@ -1077,11 +1114,28 @@ export function SnapPanel({
             <button
               type="button"
               className="btn-primary mx-auto flex items-center gap-2 px-6 py-3 text-sm"
-              onClick={() => void startCamera()}
+              onClick={() => void startCamera(facing, false)}
               disabled={cameraBusy}
             >
-              {cameraBusy ? 'Opening camera…' : '📷 Open camera'}
+              {cameraBusy ? 'Opening camera…' : error ? '🔁 Try camera again' : '📷 Open camera'}
             </button>
+            {error && (
+              <div className="mx-auto flex max-w-sm flex-col gap-2 rounded-2xl border border-rose-300/30 bg-rose-400/10 px-3 py-2.5 text-left text-xs text-rose-100" role="alert">
+                <span>{error}</span>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className="btn-primary px-3 py-1.5 text-[11px]" onClick={() => void startCamera(facing, false)}>
+                    Retry camera
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-ghost px-3 py-1.5 text-[11px]"
+                    onClick={() => openPermissionsPanel('Allow camera access for snaps and live video.')}
+                  >
+                    🔐 Check permissions
+                  </button>
+                </div>
+              </div>
+            )}
             <div className="flex flex-wrap justify-center gap-2">
               <button
                 type="button"
@@ -1353,12 +1407,25 @@ export function SnapPanel({
             </div>
             <div className="mb-2.5 flex flex-wrap items-center gap-2">
               <input
-                className="input h-9 min-w-[150px] flex-1 py-1 text-xs sm:max-w-[220px]"
+                className="input h-9 min-w-[150px] flex-1 py-1 text-xs sm:max-w-[240px]"
                 value={filterQuery}
                 onChange={(event) => setFilterQuery(event.target.value)}
-                placeholder="🔍 Search 1,100+ filters…"
+                placeholder="🔍 Search 1,100+ looks…"
                 aria-label="Search snap filters"
               />
+              <button
+                type="button"
+                aria-pressed={favOnly}
+                onClick={() => setFavOnly((value) => !value)}
+                className={`flex-none rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                  favOnly
+                    ? 'bg-gradient-to-r from-amber-400 to-pink-500 text-white shadow-lg shadow-amber-500/20'
+                    : 'border border-white/10 bg-white/5 text-white/60 hover:bg-white/10 hover:text-white'
+                }`}
+                title="Show only filters you starred"
+              >
+                ⭐ Favorites {favs.length ? `(${favs.length})` : ''}
+              </button>
               <button
                 type="button"
                 className="btn-ghost flex-none px-3 py-1.5 text-xs"
@@ -1371,25 +1438,65 @@ export function SnapPanel({
                 {filters.length.toLocaleString()} looks · showing {visibleTrayFilters.length}
               </span>
             </div>
-            <div className="scroll-thin flex gap-2 overflow-x-auto pb-2">
+            <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6 xl:grid-cols-8">
               {visibleTrayFilters.map((filter) => {
                 const selected = liveTargetFilter === filter.id;
                 const isCustom = filter.id.startsWith('custom-');
+                const isFav = favs.includes(filter.id);
                 return (
-                  <div key={filter.id} className="relative shrink-0">
+                  <div key={filter.id} className="group relative">
                     <button
                       type="button"
                       onClick={() => chooseFilter(filter.id)}
                       aria-pressed={selected}
-                      className={`relative flex w-[84px] flex-col items-center gap-1 rounded-2xl border px-2 py-2.5 text-center transition ${
+                      aria-label={`Apply ${filter.label} filter`}
+                      className={`relative flex w-full flex-col gap-1 rounded-2xl border p-1.5 text-left transition ${
                         selected
                           ? 'border-[#FF5CF0] bg-[#FF5CF0]/15 shadow-[0_10px_30px_-12px_rgba(255,92,240,0.8)]'
                           : 'border-white/10 bg-white/[0.04] hover:border-white/25 hover:bg-white/[0.08]'
                       }`}
                     >
-                      <span className="text-2xl" aria-hidden="true">{filter.emoji}</span>
-                      <span className="text-[11px] font-semibold leading-tight text-white/85">{filter.label}</span>
-                      {isCustom && <span className="text-[9px] font-bold uppercase tracking-wide text-[#FF8FAB]">mine</span>}
+                      {/* Live look preview: a synthetic portrait run through the
+                          filter's real grade + overlay so you see the look before applying it. */}
+                      <span className="relative block aspect-[3/4] w-full overflow-hidden rounded-xl bg-[#1a0f2b]">
+                        <span
+                          className="absolute inset-0 block"
+                          style={{
+                            background:
+                              'radial-gradient(circle at 50% 36%, rgba(255,214,196,0.98) 0 16%, rgba(255,214,196,0) 17%), radial-gradient(ellipse at 50% 100%, rgba(255,110,170,0.9) 0 38%, rgba(255,110,170,0) 39%), linear-gradient(160deg, #3d2360 0%, #241335 55%, #140b22 100%)',
+                            filter: filterVideoStyle(filter.id),
+                          }}
+                        />
+                        <SnapFilterOverlay filterId={filter.id} compact />
+                        {selected && (
+                          <span className="absolute bottom-1 left-1 rounded-full bg-[#FF5CF0] px-1.5 py-0.5 text-[9px] font-bold text-white">
+                            ON
+                          </span>
+                        )}
+                      </span>
+                      <span className="flex items-center gap-1 px-0.5 pb-0.5">
+                        <span className="text-sm leading-none" aria-hidden="true">{filter.emoji}</span>
+                        <span className="min-w-0 flex-1 truncate text-[11px] font-semibold text-white/85">{filter.label}</span>
+                      </span>
+                      {isCustom && (
+                        <span className="absolute -left-1 -top-1 rounded-full bg-[#FF8FAB] px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wide text-[#2a1020]">
+                          mine
+                        </span>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        toggleFav(filter.id);
+                      }}
+                      aria-label={isFav ? `Remove ${filter.label} from favorites` : `Add ${filter.label} to favorites`}
+                      title={isFav ? 'Remove from favorites' : 'Add to favorites'}
+                      className={`absolute right-1 top-1 grid h-6 w-6 place-items-center rounded-full text-[11px] backdrop-blur transition ${
+                        isFav ? 'bg-amber-400 text-amber-950' : 'bg-black/55 text-white/60 hover:bg-black/80 hover:text-amber-200'
+                      }`}
+                    >
+                      {isFav ? '★' : '☆'}
                     </button>
                     {isCustom && (
                       <button
@@ -1397,7 +1504,7 @@ export function SnapPanel({
                         onClick={() => removeCustomFilter(filter.id)}
                         aria-label={`Delete my filter ${filter.label}`}
                         title="Delete this custom filter"
-                        className="absolute -right-1 -top-1 grid h-5 w-5 place-items-center rounded-full bg-black/70 text-[10px] text-white/70 transition hover:bg-rose-500 hover:text-white"
+                        className="absolute left-1 top-1 grid h-5 w-5 place-items-center rounded-full bg-black/70 text-[10px] text-white/70 transition hover:bg-rose-500 hover:text-white"
                       >
                         ✕
                       </button>
@@ -1405,15 +1512,19 @@ export function SnapPanel({
                   </div>
                 );
               })}
-              {visibleTrayFilters.length === 0 && (
-                <p className="px-2 py-3 text-xs text-white/45">No filters match “{filterQuery}” — try “glow”, “kitty” or “rose”.</p>
-              )}
             </div>
+            {visibleTrayFilters.length === 0 && (
+              <p className="px-2 py-3 text-xs text-white/45">
+                {favOnly
+                  ? 'No favorites yet — tap ☆ on any look to keep it here.'
+                  : `No filters match “${filterQuery}” — try “glow”, “kitty” or “rose”.`}
+              </p>
+            )}
             {filters.length > trayWindow && (
               <button
                 type="button"
-                className="btn-ghost mt-1 w-full px-3 py-2 text-xs"
-                onClick={() => setTrayWindow((windowSize) => windowSize + 120)}
+                className="btn-ghost mt-2 w-full px-3 py-2 text-xs"
+                onClick={() => setTrayWindow((windowSize) => windowSize + 24)}
               >
                 Load more looks · showing {visibleTrayFilters.length} of {filters.length.toLocaleString()}
               </button>

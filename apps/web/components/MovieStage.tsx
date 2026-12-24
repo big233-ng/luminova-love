@@ -231,20 +231,46 @@ export function MovieStage({
   const hlsRef = useRef<Hls | null>(null);
   const lastStateRef = useRef<MovieSyncState | null>(null);
   const lastEmitRef = useRef(0);
+  const pendingEmitRef = useRef<{ playing: boolean; time: number } | null>(null);
+  const emitTimerRef = useRef<number | null>(null);
   const ytLastTimeRef = useRef<number | null>(null);
 
   /**
    * Broadcast a local player change (seek / native play controls) to the
-   * partner, throttled so a drag does not flood the socket.
+   * partner, throttled so a drag does not flood the socket. Throttled events
+   * are NOT dropped: the latest state is sent on a trailing timer, so a quick
+   * play→pause or drag never leaves the partner stuck on the wrong state.
    */
   const emitSync = useCallback(
     (nextPlaying: boolean, time: number) => {
       const now = Date.now();
-      if (now - lastEmitRef.current < 800) return;
-      lastEmitRef.current = now;
-      onSync(nextPlaying, time);
+      const wait = 800 - (now - lastEmitRef.current);
+      if (wait <= 0) {
+        lastEmitRef.current = now;
+        pendingEmitRef.current = null;
+        onSync(nextPlaying, time);
+        return;
+      }
+      pendingEmitRef.current = { playing: nextPlaying, time };
+      if (emitTimerRef.current === null) {
+        emitTimerRef.current = window.setTimeout(() => {
+          emitTimerRef.current = null;
+          const pending = pendingEmitRef.current;
+          if (!pending) return;
+          pendingEmitRef.current = null;
+          lastEmitRef.current = Date.now();
+          onSync(pending.playing, pending.time);
+        }, wait);
+      }
     },
     [onSync],
+  );
+
+  useEffect(
+    () => () => {
+      if (emitTimerRef.current !== null) window.clearTimeout(emitTimerRef.current);
+    },
+    [],
   );
 
   /**
@@ -263,6 +289,7 @@ export function MovieStage({
   const onSyncRef = useRef(onSync);
   const [ytReady, setYtReady] = useState(false);
   const [ytFailed, setYtFailed] = useState(false);
+  const [ytBlocked, setYtBlocked] = useState(false);
   const [videoReloadKey, setVideoReloadKey] = useState(0);
   const [ytTick, setYtTick] = useState(0);
   const [pageOrigin, setPageOrigin] = useState('');
@@ -339,6 +366,7 @@ export function MovieStage({
   useEffect(() => {
     if (!youtubeId) return;
     setYtFailed(false);
+    setYtBlocked(false);
     const timer = window.setTimeout(() => {
       if (!ytPlayerRef.current) setYtFailed(true);
     }, 10000);
@@ -388,9 +416,14 @@ export function MovieStage({
           },
           onError: (event: { data: number }) => {
             // 100 = not found/private, 101/150 = embedding disabled by owner.
-            setYtFailed(true);
             if ([100, 101, 150].includes(event.data)) {
-              setError('This trailer cannot be embedded by its owner. Use Share screen above to watch together, or pick another title.');
+              setYtBlocked(true);
+              setYtFailed(true);
+              setError('This video cannot be embedded by its owner. Watch it together via Share screen above, or pick another title.');
+            } else {
+              // A transient embed hiccup (e.g. 2/5) — fall back to the plain
+              // iframe embed instead of giving up on the title.
+              setYtFailed(true);
             }
           },
           onStateChange: (event: { data: number; target: YTPlayer }) => {
@@ -760,7 +793,10 @@ export function MovieStage({
         hls.attachMedia(video);
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
           setHlsLevels(hls.levels.map((level) => ({ height: level.height, bitrate: level.bitrate })));
-          if (state?.playing) void video.play().catch(() => setPlaying(false));
+          // Use the latest shared state instead of re-running this effect on
+          // every play/pause (which would reload the stream from 0 and break
+          // sync). The state effect below drives play/pause/seek after mount.
+          if (lastStateRef.current?.playing) void video.play().catch(() => undefined);
         });
         hls.on(Hls.Events.ERROR, (_event, data) => {
           if (data.fatal) setError('The HLS stream failed. Check the URL and CORS policy.');
@@ -787,7 +823,7 @@ export function MovieStage({
       setError('This stream could not start in the player. Try another title, or watch it via screen share.');
       return undefined;
     }
-  }, [source?.kind, source?.embedUrl, state?.playing]);
+  }, [source?.kind, source?.embedUrl]);
 
   // Keep volume in sync with the element and the YouTube player.
   useEffect(() => {
@@ -1023,10 +1059,23 @@ export function MovieStage({
     if (document.fullscreenElement) {
       void document.exitFullscreen().catch(() => undefined);
     } else {
-      void node.requestFullscreen?.().catch(() => undefined);
+      void node.requestFullscreen?.().catch(() => {
+        // Fullscreen API blocked (iOS Safari / WebView): use theater overlay.
+        setTheater(true);
+      });
     }
     onAction('TAP');
   }, [onAction]);
+
+  // Escape exits theater mode even when focus is on body / the video.
+  useEffect(() => {
+    if (!theater) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setTheater(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [theater]);
 
   const handleLoadMedia = useCallback(() => {
     const trimmedUrl = url.trim();
@@ -1281,9 +1330,22 @@ export function MovieStage({
           else if (event.key.toLowerCase() === 'c') setCaptionsOn((value) => !value);
           else if (event.key.toLowerCase() === 't') setTheater((value) => !value);
         }}
-        className={`relative w-full overflow-hidden rounded-2xl border border-white/15 bg-black shadow-2xl ${theater ? 'h-[68vh]' : 'aspect-video'}`}
+        className={`relative w-full overflow-hidden border border-white/15 bg-black shadow-2xl ${
+          theater
+            ? 'fixed inset-0 z-[90] h-[100dvh] w-screen rounded-none border-0'
+            : 'aspect-video rounded-2xl sm:aspect-[16/9]'
+        }`}
       >
         <style>{cueStyle}</style>
+        {theater && (
+          <button
+            type="button"
+            className="absolute right-3 top-3 z-50 rounded-full border border-white/20 bg-black/70 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur transition hover:bg-black/90"
+            onClick={() => setTheater(false)}
+          >
+            ✕ Exit theater
+          </button>
+        )}
         {state && isNativeVideo && source?.embedUrl ? (
           <video
             key={`${source.embedUrl}-${videoReloadKey}`}
@@ -1333,6 +1395,32 @@ export function MovieStage({
           </video>
         ) : state && isYouTube && !ytFailed ? (
           <div key={youtubeId ?? 'yt'} ref={ytHostRef} className="h-full w-full" />
+        ) : state && isYouTube && ytFailed && ytBlocked ? (
+          <div className="flex h-full flex-col items-center justify-center gap-3 overflow-y-auto bg-[radial-gradient(circle_at_50%_20%,rgba(255,92,240,0.18),transparent_65%)] p-6 text-center">
+            <span className="text-5xl" aria-hidden="true">🎬</span>
+            <div>
+              <p className="text-sm font-semibold text-white/90">This video cannot be embedded by its owner</p>
+              <p className="mt-1 max-w-sm text-xs leading-relaxed text-white/60">
+                YouTube blocks third-party players for this upload. Watch it together via screen share, or open it on
+                YouTube — the room, call and chat stay right here.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                className="btn-primary px-4 py-2 text-sm"
+                onClick={() => {
+                  window.dispatchEvent(new Event('luminova:share-screen'));
+                  onAction('TAP');
+                }}
+              >
+                📺 Watch together via screen share
+              </button>
+              <a href={state.url} target="_blank" rel="noreferrer" className="btn-ghost px-4 py-2 text-sm">
+                Open on YouTube ↗
+              </a>
+            </div>
+          </div>
         ) : state && source?.embedUrl ? (
           <iframe
             ref={frameRef}

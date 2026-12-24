@@ -429,6 +429,24 @@ async function searchYouTubeExpanded(query: string, limit: number): Promise<YouT
     .map((entry) => entry.hit);
 }
 
+function youtubeEmbeddable(videoId: string): Promise<boolean> {
+  return new Promise((resolveEmbed) => {
+    let settled = false;
+    const done = (value: boolean) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolveEmbed(value);
+    };
+    const timer = setTimeout(() => done(true), 3500);
+    fetch(
+      `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${videoId}`)}&format=json`,
+    )
+      .then((response) => done(response.ok))
+      .catch(() => done(true)); // network wobble: don't discard the match
+  });
+}
+
 export async function GET(request: NextRequest) {
   const rawQuery = (request.nextUrl.searchParams.get('q') ?? '').trim().slice(0, 120);
   const limit = Math.min(100, Math.max(1, Number.parseInt(request.nextUrl.searchParams.get('limit') ?? '12', 10) || 12));
@@ -453,10 +471,22 @@ export async function GET(request: NextRequest) {
     const duration = Number.parseInt(request.nextUrl.searchParams.get('duration') ?? '0', 10) || 0;
     try {
       const hits = await searchYouTube(`${title} ${artist}`.trim(), 6);
-      const best = hits
+      const ranked = hits
         .map((hit) => ({ hit, score: scoreYouTubeHit(hit, title, artist, duration) }))
-        .sort((a, b) => b.score - a.score)[0];
-      if (!best) return NextResponse.json({ ok: false, error: 'No YouTube match found.' }, { status: 404 });
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 5)
+        .filter((candidate) => !candidate.hit.duration || candidate.hit.duration > 35); // skip 30s teasers
+      if (!ranked.length) return NextResponse.json({ ok: false, error: 'No YouTube match found.' }, { status: 404 });
+      // Full song candidates whose owner disabled embedding would throw a
+      // player error 150 on every partner's screen. Check the top matches via
+      // oEmbed and pick the first one that is actually embeddable.
+      let best = ranked[0];
+      for (const candidate of ranked) {
+        if (await youtubeEmbeddable(candidate.hit.videoId)) {
+          best = candidate;
+          break;
+        }
+      }
       return NextResponse.json({
         ok: true,
         youtubeId: best.hit.videoId,

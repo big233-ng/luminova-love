@@ -43,33 +43,7 @@ type CallSignal =
 
 type CallStatus = 'idle' | 'calling' | 'incoming' | 'connected';
 
-const ICE_SERVERS: RTCIceServer[] = [
-  { urls: 'stun:stun.l.google.com:19302' },
-  { urls: 'stun:stun1.l.google.com:19302' },
-];
-
-// Optional TURN relay (set NEXT_PUBLIC_TURN_URL / _USERNAME / _CREDENTIAL) for strict NATs.
-// Without one, fall back to the public Open Relay so calls still connect on
-// mobile carriers. TURN only carries traffic when a direct path fails, and the
-// media itself stays DTLS-encrypted end to end.
-const TURN_URL = process.env.NEXT_PUBLIC_TURN_URL;
-if (TURN_URL) {
-  ICE_SERVERS.push({
-    urls: TURN_URL,
-    username: process.env.NEXT_PUBLIC_TURN_USERNAME,
-    credential: process.env.NEXT_PUBLIC_TURN_CREDENTIAL,
-  });
-} else {
-  ICE_SERVERS.push({
-    urls: [
-      'turn:openrelay.metered.ca:80',
-      'turn:openrelay.metered.ca:443',
-      'turn:openrelay.metered.ca:443?transport=tcp',
-    ],
-    username: 'openrelayproject',
-    credential: 'openrelayproject',
-  });
-}
+import { iceServersNow } from '@/lib/ice';
 
 /** Friendly, actionable copy for the browser's permission/device errors. */
 function mediaErrorMessage(error: unknown): string {
@@ -210,7 +184,7 @@ export function CallPanel({
 
   const ensurePeerConnection = useCallback((remoteUserId: string) => {
     if (pcRef.current) return pcRef.current;
-    const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+    const pc = new RTCPeerConnection({ iceServers: iceServersNow() });
     pcRef.current = pc;
     pc.onicecandidate = (event) => {
       if (event.candidate) sendSignal(remoteUserId, { type: 'ice', candidate: event.candidate.toJSON() });

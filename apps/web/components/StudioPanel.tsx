@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { openPermissionsPanel } from './PermissionsPanel';
 
 // ---------------------------------------------------------------------------
@@ -67,14 +67,88 @@ const PRESET_PATTERN: boolean[][] = SEQ_NOTES.map((_, row) =>
 
 type GraphNodes = { gain: GainNode; pan: StereoPannerNode };
 
+/** The song currently playing in the shared Music room, handed to the studio. */
+export interface StudioSharedTrack {
+  title: string;
+  artist?: string;
+  url: string;
+  kind: string;
+  lyrics?: string;
+}
+
+type StudioSongHit = {
+  id: string;
+  title: string;
+  artist: string;
+  url: string;
+  kind: 'archive' | 'preview';
+  duration?: number;
+};
+
+function formatSeconds(seconds?: number): string {
+  if (!seconds || !Number.isFinite(seconds)) return '';
+  const m = Math.floor(seconds / 60);
+  const s = Math.round(seconds % 60);
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+/** Try full songs on the Internet Archive first, then 30-second previews. */
+async function searchStudioSongs(query: string): Promise<StudioSongHit[]> {
+  const hits: StudioSongHit[] = [];
+  for (const source of ['archive', 'preview'] as const) {
+    try {
+      const response = await fetch(`/api/music?q=${encodeURIComponent(query)}&source=${source}&limit=10`);
+      const data = (await response.json().catch(() => null)) as {
+        ok?: boolean;
+        tracks?: Array<{
+          id?: number | string;
+          title?: string;
+          artist?: { name?: string } | string;
+          preview?: string;
+          kind?: string;
+          duration?: number;
+        }>;
+      } | null;
+      if (!data?.ok || !Array.isArray(data.tracks)) continue;
+      for (const track of data.tracks) {
+        if (!track || typeof track.preview !== 'string' || !track.preview || !track.title) continue;
+        // YouTube tracks are streaming pages, not audio the studio can mix.
+        if (track.kind === 'youtube') continue;
+        hits.push({
+          id: `${source}-${track.id ?? track.preview}`,
+          title: track.title,
+          artist: typeof track.artist === 'string' ? track.artist : track.artist?.name ?? '',
+          url: track.preview,
+          kind: source === 'archive' && track.kind === 'archive' ? 'archive' : 'preview',
+          duration: track.duration,
+        });
+        if (hits.length >= 8) break;
+      }
+      // Full archive tracks beat 30-second previews — only fall through when
+      // nothing playable came back.
+      if (hits.length) break;
+    } catch {
+      /* try the next source */
+    }
+  }
+  return hits;
+}
+
 export function StudioPanel({
   onSendAudio,
+  sharedTrack,
+  onSaveLyrics,
 }: {
   /** Sends the exported mix into the room chat as an audio message. */
   onSendAudio?: (blob: Blob, filename: string) => void;
+  /** The track currently loaded in the shared Music room. */
+  sharedTrack?: StudioSharedTrack | null;
+  /** Saves lyrics into the shared Music room (wave/state) for both partners. */
+  onSaveLyrics?: (lyrics: string) => void;
 }) {
   const [backingName, setBackingName] = useState('');
   const [backingUrl, setBackingUrl] = useState<string | null>(null);
+  const [backingDirect, setBackingDirect] = useState(false);
   const [vocalUrl, setVocalUrl] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -89,6 +163,14 @@ export function StudioPanel({
   const [vocalPan, setVocalPan] = useState(0);
   const [vocalOffset, setVocalOffset] = useState(0);
 
+  // Song deck + sing-together stage
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searching, setSearching] = useState(false);
+  const [searchResults, setSearchResults] = useState<StudioSongHit[]>([]);
+  const [singLyrics, setSingLyrics] = useState('');
+  const [autoPrompter, setAutoPrompter] = useState(true);
+  const [prompterIndex, setPrompterIndex] = useState(0);
+
   // Sequencer
   const [bpm, setBpm] = useState(96);
   const [pattern, setPattern] = useState<boolean[][]>(PRESET_PATTERN);
@@ -97,10 +179,14 @@ export function StudioPanel({
   const [recordingBeats, setRecordingBeats] = useState(false);
 
   const backingAudioRef = useRef<HTMLAudioElement>(null);
+  const backingDirectAudioRef = useRef<HTMLAudioElement>(null);
   const vocalAudioRef = useRef<HTMLAudioElement>(null);
   const backingFileRef = useRef<HTMLInputElement>(null);
   const backingBlobRef = useRef<Blob | null>(null);
+  const backingDirectRef = useRef(false);
+  const backingUrlRef = useRef<string | null>(null);
   const vocalBlobRef = useRef<Blob | null>(null);
+  const vocalUrlRef = useRef<string | null>(null);
   const ctxRef = useRef<AudioContext | null>(null);
   const backingGraphRef = useRef<GraphNodes | null>(null);
   const vocalGraphRef = useRef<GraphNodes | null>(null);
@@ -109,6 +195,8 @@ export function StudioPanel({
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const meterCanvasRef = useRef<HTMLCanvasElement>(null);
+  const prompterBoxRef = useRef<HTMLDivElement>(null);
+  const prompterLineRefs = useRef<Array<HTMLParagraphElement | null>>([]);
   const rafRef = useRef(0);
   const recordTimerRef = useRef<number | null>(null);
   // Sequencer internals
@@ -123,6 +211,48 @@ export function StudioPanel({
   const beatsRecorderRef = useRef<MediaRecorder | null>(null);
   const beatsChunksRef = useRef<Blob[]>([]);
   const beatsDestRef = useRef<MediaStreamAudioDestinationNode | null>(null);
+  const lastSharedLyricsRef = useRef('');
+
+  backingDirectRef.current = backingDirect;
+  backingUrlRef.current = backingUrl;
+  vocalUrlRef.current = vocalUrl;
+
+  // Bring in lyrics already saved in the Music room.
+  const sharedLyrics = sharedTrack?.lyrics ?? '';
+  useEffect(() => {
+    if (sharedLyrics && sharedLyrics !== lastSharedLyricsRef.current) {
+      lastSharedLyricsRef.current = sharedLyrics;
+      setSingLyrics(sharedLyrics);
+    }
+  }, [sharedLyrics]);
+
+  const prompterLines = useMemo(
+    () => singLyrics.split(/\r?\n/).map((line) => line.trim()).filter(Boolean),
+    [singLyrics],
+  );
+
+  useEffect(() => {
+    setPrompterIndex(0);
+  }, [singLyrics]);
+
+  // Advance the teleprompter while the backing plays.
+  useEffect(() => {
+    if (!playing || !autoPrompter || prompterLines.length <= 1) return;
+    const timer = window.setInterval(() => {
+      setPrompterIndex((index) => (index + 1) % prompterLines.length);
+    }, 6000);
+    return () => window.clearInterval(timer);
+  }, [autoPrompter, playing, prompterLines.length]);
+
+  // Keep the highlighted line centred in the prompter box.
+  useEffect(() => {
+    if (!autoPrompter) return;
+    const box = prompterBoxRef.current;
+    const line = prompterLineRefs.current[prompterIndex];
+    if (!box || !line) return;
+    const top = line.offsetTop - box.clientHeight / 2 + line.clientHeight / 2;
+    box.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+  }, [autoPrompter, prompterIndex]);
 
   const ensureCtx = useCallback((): AudioContext => {
     if (!ctxRef.current) ctxRef.current = new AudioContext();
@@ -155,13 +285,19 @@ export function StudioPanel({
   // Slider changes drive the live graph (or the element volume pre-graph).
   useEffect(() => {
     const graph = backingGraphRef.current;
-    if (graph) graph.gain.gain.value = backingVol;
-    else if (backingAudioRef.current) backingAudioRef.current.volume = backingVol;
+    if (backingDirectRef.current) {
+      // Streamed cross-origin media plays through a plain element (no Web Audio).
+      if (backingDirectAudioRef.current) backingDirectAudioRef.current.volume = Math.min(1, backingVol);
+    } else if (graph) {
+      graph.gain.gain.value = backingVol;
+    } else if (backingAudioRef.current) {
+      backingAudioRef.current.volume = Math.min(1, backingVol);
+    }
   }, [backingVol]);
   useEffect(() => {
     const graph = vocalGraphRef.current;
     if (graph) graph.gain.gain.value = vocalVol;
-    else if (vocalAudioRef.current) vocalAudioRef.current.volume = vocalVol;
+    else if (vocalAudioRef.current) vocalAudioRef.current.volume = Math.min(1, vocalVol);
   }, [vocalVol]);
   useEffect(() => {
     if (backingGraphRef.current) backingGraphRef.current.pan.pan.value = backingPan;
@@ -180,11 +316,91 @@ export function StudioPanel({
     }
     setError('');
     backingBlobRef.current = file;
+    backingDirectRef.current = false;
+    setBackingDirect(false);
     setBackingName(file.name);
-    if (backingUrl) URL.revokeObjectURL(backingUrl);
-    setBackingUrl(URL.createObjectURL(file));
-    setNotice('Instrumental loaded 🎧 — record your vocal over it below.');
+    setBackingUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return URL.createObjectURL(file);
+    });
+    setSearchResults([]);
+    setNotice(`🎧 Instrumental loaded — “${file.name}”. Record your vocal or sing together below.`);
   };
+
+  /** Stream fallback: CORS blocks reading bytes, but an audio element can play them. */
+  const loadBackingFromUrl = useCallback(async (url: string, title: string) => {
+    setError('');
+    setNotice('Loading backing track…');
+    stopAll();
+    setSearchResults([]);
+    setBackingName(title);
+    try {
+      const response = await fetch(url, { mode: 'cors' });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const blob = await response.blob();
+      if (!blob.size) throw new Error('Empty audio file');
+      backingBlobRef.current = blob;
+      backingDirectRef.current = false;
+      setBackingDirect(false);
+      setBackingUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return URL.createObjectURL(blob);
+      });
+      setNotice(`🎧 “${title}” loaded — record your voice or sing along below.`);
+    } catch {
+      // The CDN may allow streaming playback but not reading the bytes.
+      backingBlobRef.current = null;
+      backingDirectRef.current = true;
+      setBackingDirect(true);
+      setBackingUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return url;
+      });
+      setNotice(
+        `🎧 “${title}” loaded for singing along (streamed). To export a mixed WAV, upload the audio file from your device instead — streamed tracks can’t be read into the mixer.`,
+      );
+    }
+    // stopAll is stable (useCallback with no deps)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const searchSongs = useCallback(async () => {
+    const query = searchQuery.trim();
+    if (!query) return;
+    setError('');
+    setSearching(true);
+    try {
+      const hits = await searchStudioSongs(query);
+      setSearchResults(hits);
+      if (!hits.length) {
+        setNotice('No audio backing tracks matched that search — try another song/artist or upload an audio file.');
+      }
+    } catch {
+      setError('Search failed — check your connection and try again.');
+    } finally {
+      setSearching(false);
+    }
+  }, [searchQuery]);
+
+  const sharedPlayable = Boolean(
+    sharedTrack &&
+      sharedTrack.kind === 'audio' &&
+      !/youtube\.com|youtu\.be|soundcloud\.com|spotify\.com|music\.apple\.com/i.test(sharedTrack.url),
+  );
+
+  const useSharedTrack = useCallback(() => {
+    if (!sharedTrack) return;
+    if (!sharedPlayable) {
+      setError(
+        'The room song is playing from a streaming page (YouTube / Spotify / SoundCloud), which can’t be used as a studio backing track. Search the same title above or upload an audio file.',
+      );
+      return;
+    }
+    void loadBackingFromUrl(
+      sharedTrack.url,
+      `${sharedTrack.title}${sharedTrack.artist ? ` — ${sharedTrack.artist}` : ''}`,
+    );
+  }, [loadBackingFromUrl, sharedPlayable, sharedTrack]);
 
   // ------------------------------------------------------------- recording --
   const drawMeter = useCallback((analyser: AnalyserNode) => {
@@ -268,7 +484,7 @@ export function StudioPanel({
           if (prev) URL.revokeObjectURL(prev);
           return URL.createObjectURL(blob);
         });
-        setNotice('Vocal recorded 🎙️ — press Play together to hear it over the beat.');
+        setNotice('Vocal recorded 🎙️ — press Play together to hear it over the backing track, then export the mix.');
       };
       recorder.start(400);
       setRecording(true);
@@ -293,6 +509,8 @@ export function StudioPanel({
     try {
       backingAudioRef.current?.pause();
       if (backingAudioRef.current) backingAudioRef.current.currentTime = 0;
+      backingDirectAudioRef.current?.pause();
+      if (backingDirectAudioRef.current) backingDirectAudioRef.current.currentTime = 0;
     } catch {
       /* element mid-load */
     }
@@ -309,15 +527,26 @@ export function StudioPanel({
     setError('');
     const ctx = ensureCtx();
     await ctx.resume().catch(() => undefined);
-    const backing = connectElement(backingAudioRef.current, backingGraphRef);
+    const direct = backingDirectRef.current;
+    const backing = direct ? null : connectElement(backingAudioRef.current, backingGraphRef);
     const vocal = connectElement(vocalAudioRef.current, vocalGraphRef);
-    if (backing) backing.gain.gain.value = backingVol;
-    if (vocal) vocal.gain.gain.value = vocalVol;
-    if (backing) backing.pan.pan.value = backingPan;
-    if (vocal) vocal.pan.pan.value = vocalPan;
+    if (backing) {
+      backing.gain.gain.value = backingVol;
+      backing.pan.pan.value = backingPan;
+    }
+    if (vocal) {
+      vocal.gain.gain.value = vocalVol;
+      vocal.pan.pan.value = vocalPan;
+    }
     stopAll();
+    setPrompterIndex(0);
     try {
-      if (backingAudioRef.current && backingUrl) {
+      if (direct && backingDirectAudioRef.current && backingUrl) {
+        const element = backingDirectAudioRef.current;
+        element.volume = Math.min(1, backingVol);
+        element.currentTime = 0;
+        await element.play().catch(() => undefined);
+      } else if (backingAudioRef.current && backingUrl && !direct) {
         backingAudioRef.current.currentTime = 0;
         await backingAudioRef.current.play().catch(() => undefined);
       }
@@ -340,10 +569,26 @@ export function StudioPanel({
 
   // ---------------------------------------------------------------- export --
   const exportMix = useCallback(async () => {
-    const backingBlob = backingBlobRef.current;
     const vocalBlob = vocalBlobRef.current;
+    let backingBlob = backingBlobRef.current;
+    // A streamed backing track has no read bytes; try once more via fetch
+    // (CORS may block it — then say so plainly instead of exporting a vocal-only file).
+    if (!backingBlob && backingUrl && !backingDirectRef.current) {
+      try {
+        const response = await fetch(backingUrl);
+        if (response.ok) backingBlob = await response.blob();
+      } catch {
+        /* ignore */
+      }
+    }
+    if (backingDirectRef.current && !backingBlob) {
+      setError(
+        'The streamed backing track can’t be pulled into the mixer (that server blocks browser reads). Upload the song file from your device to export a full mix — or record beats / a vocal and export that on its own.',
+      );
+      return;
+    }
     if (!backingBlob && !vocalBlob) {
-      setError('Add an instrumental and/or record a vocal first, then export your mix.');
+      setError('Add a backing track and/or record a vocal first, then export your mix.');
       return;
     }
     setExporting(true);
@@ -387,7 +632,7 @@ export function StudioPanel({
     } finally {
       setExporting(false);
     }
-  }, [backingPan, backingVol, ensureCtx, onSendAudio, vocalOffset, vocalPan, vocalVol]);
+  }, [backingPan, backingUrl, backingVol, ensureCtx, onSendAudio, vocalOffset, vocalPan, vocalVol]);
 
   // ------------------------------------------------------------- sequencer --
   const ensureSeqGain = useCallback((): GainNode => {
@@ -537,16 +782,22 @@ export function StudioPanel({
       }
       micStreamRef.current?.getTracks().forEach((track) => track.stop());
       cancelAnimationFrame(rafRef.current);
-      if (backingUrl) URL.revokeObjectURL(backingUrl);
-      if (vocalUrl) URL.revokeObjectURL(vocalUrl);
+      if (backingUrlRef.current && !backingDirectRef.current) URL.revokeObjectURL(backingUrlRef.current);
+      if (vocalUrlRef.current) URL.revokeObjectURL(vocalUrlRef.current);
     },
-    // URLs intentionally read at unmount only.
+    // Stop everything on unmount only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
 
+  // Derived meter/level labels
+  const panLabel = (value: number) =>
+    value === 0 ? 'C' : value < 0 ? `L${Math.round(-value * 100)}` : `R${Math.round(value * 100)}`;
+  const hasSource = Boolean(backingUrl || vocalUrl);
+
   return (
     <div className="space-y-4">
+      {/* Heading */}
       <div>
         <p className="eyebrow flex items-center gap-2">
           <span className="h-px w-6 bg-gradient-to-r from-emerald-300 to-transparent" aria-hidden="true" />
@@ -556,9 +807,8 @@ export function StudioPanel({
           Record <span className="gradient-text">your song</span> together.
         </h2>
         <p className="mt-1 max-w-xl text-sm text-white/55">
-          Upload an instrumental, record your voice over it, mix the levels, tap out beats on the sequencer — then
-          export one song file for both of you. Everything is made on your device; only the finished mix can be sent
-          to your chat.
+          Load a backing track (search, the room song, or your own file), sing over it with the big lyrics prompter,
+          record your vocals, mix, tap beats on the sequencer, and export one WAV for both of you — straight to your chat.
         </p>
       </div>
 
@@ -573,172 +823,530 @@ export function StudioPanel({
         </p>
       )}
 
-      <audio ref={backingAudioRef} src={backingUrl ?? undefined} loop={loopBacking} preload="auto" className="hidden" />
+      {/* Hidden audio engines: graph path for blob audio, plain element for CORS streams */}
+      <audio
+        ref={backingAudioRef}
+        src={!backingDirect ? backingUrl ?? undefined : undefined}
+        loop={loopBacking}
+        preload="auto"
+        className="hidden"
+      />
+      <audio
+        ref={backingDirectAudioRef}
+        src={backingDirect ? backingUrl ?? undefined : undefined}
+        loop={loopBacking}
+        preload="auto"
+        className="hidden"
+      />
       <audio ref={vocalAudioRef} src={vocalUrl ?? undefined} preload="auto" className="hidden" />
 
-      {/* Track 1 — instrumental */}
-      <section className="rounded-3xl border border-white/10 bg-white/[0.04] p-4" aria-label="Instrumental track">
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold">
-            🎧 Track 1 · Instrumental{' '}
-            <span className="font-normal text-white/45">{backingName || '— upload an MP3/WAV beat —'}</span>
-          </h3>
-          <button type="button" className="btn-ghost px-3 py-1.5 text-xs" onClick={() => backingFileRef.current?.click()}>
-            ⬆️ Upload instrumental
-          </button>
-          <input
-            ref={backingFileRef}
-            type="file"
-            accept="audio/*"
-            className="hidden"
-            onChange={onBackingChosen}
-            aria-label="Upload instrumental audio"
-          />
+      {/* DAW console */}
+      <div className="overflow-hidden rounded-[28px] border border-white/10 bg-[#0b0714]/85 shadow-[0_30px_90px_-45px_rgba(0,0,0,0.95)]">
+        {/* Window chrome */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-gradient-to-r from-white/[0.07] via-white/[0.02] to-transparent px-4 py-2.5">
+          <div className="flex items-center gap-2.5">
+            <span className="flex gap-1.5" aria-hidden="true">
+              <span className="h-2.5 w-2.5 rounded-full bg-[#FF4D67]" />
+              <span className="h-2.5 w-2.5 rounded-full bg-amber-300" />
+              <span className="h-2.5 w-2.5 rounded-full bg-emerald-400" />
+            </span>
+            <span className="font-mono text-[10px] uppercase tracking-[0.28em] text-white/45">
+              luminova studio · our song
+            </span>
+          </div>
+          <span
+            className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-[10px] tracking-wide ${
+              recording
+                ? 'border-rose-400/50 bg-rose-500/15 text-rose-200'
+                : playing
+                  ? 'border-emerald-300/40 bg-emerald-400/10 text-emerald-200'
+                  : 'border-white/10 bg-white/5 text-white/45'
+            }`}
+          >
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                recording ? 'animate-pulse bg-rose-400' : playing ? 'animate-pulse bg-emerald-400' : 'bg-white/30'
+              }`}
+            />
+            {recording ? `REC ${recordSeconds}s` : playing ? 'PLAYING' : 'IDLE'} · 44.1kHz
+          </span>
         </div>
-        <div className="grid grid-cols-2 gap-3 text-[11px] text-white/60">
-          <label>
-            Volume · {Math.round(backingVol * 100)}%
-            <input type="range" min={0} max={1.5} step={0.01} value={backingVol} onChange={(event) => setBackingVol(Number(event.target.value))} className="mt-1 w-full accent-emerald-300" aria-label="Instrumental volume" />
-          </label>
-          <label>
-            Pan · {backingPan === 0 ? 'centre' : backingPan < 0 ? `L${Math.round(-backingPan * 100)}` : `R${Math.round(backingPan * 100)}`}
-            <input type="range" min={-1} max={1} step={0.01} value={backingPan} onChange={(event) => setBackingPan(Number(event.target.value))} className="mt-1 w-full accent-emerald-300" aria-label="Instrumental pan" />
-          </label>
-        </div>
-        {backingUrl && (
-          <audio src={backingUrl} controls className="mt-2 w-full" aria-label="Preview instrumental" />
-        )}
-      </section>
 
-      {/* Track 2 — vocals */}
-      <section className="rounded-3xl border border-white/10 bg-white/[0.04] p-4" aria-label="Vocal track">
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold">
-            🎙️ Track 2 · Your voice{' '}
-            <span className="font-normal text-white/45">{vocalUrl ? '— take recorded ✓' : '— record a take —'}</span>
-          </h3>
-          {recording ? (
-            <button type="button" className="rounded-full bg-[#FF4D67] px-4 py-1.5 text-xs font-semibold text-white transition hover:brightness-110" onClick={stopRecording}>
-              ⏹ Stop · {recordSeconds}s
-            </button>
-          ) : (
-            <button type="button" className="btn-primary px-4 py-1.5 text-xs" onClick={() => void startRecording()}>
-              ⏺ Record vocal
-            </button>
-          )}
-        </div>
-        <canvas ref={meterCanvasRef} width={480} height={56} className="mb-2 h-14 w-full rounded-xl bg-black/40" aria-label="Microphone level meter" />
-        <div className="grid grid-cols-2 gap-3 text-[11px] text-white/60 sm:grid-cols-3">
-          <label>
-            Volume · {Math.round(vocalVol * 100)}%
-            <input type="range" min={0} max={1.5} step={0.01} value={vocalVol} onChange={(event) => setVocalVol(Number(event.target.value))} className="mt-1 w-full accent-pink-400" aria-label="Vocal volume" />
-          </label>
-          <label>
-            Pan · {vocalPan === 0 ? 'centre' : vocalPan < 0 ? `L${Math.round(-vocalPan * 100)}` : `R${Math.round(vocalPan * 100)}`}
-            <input type="range" min={-1} max={1} step={0.01} value={vocalPan} onChange={(event) => setVocalPan(Number(event.target.value))} className="mt-1 w-full accent-pink-400" aria-label="Vocal pan" />
-          </label>
-          <label>
-            Start after · {vocalOffset.toFixed(1)}s
-            <input type="range" min={0} max={15} step={0.1} value={vocalOffset} onChange={(event) => setVocalOffset(Number(event.target.value))} className="mt-1 w-full accent-pink-400" aria-label="Vocal start offset in seconds" />
-          </label>
-        </div>
-        {vocalUrl && <audio src={vocalUrl} controls className="mt-2 w-full" aria-label="Preview recorded vocal" />}
-        <p className="mt-1.5 text-[11px] text-white/40">
-          Tip: press Play together with the instrumental playing and sing along — or record first, then nudge the vocal
-          start until it sits on the beat.
-        </p>
-      </section>
+        <div className="space-y-4 p-3 sm:p-5">
+          {/* Song deck + sing-together stage */}
+          <div className="grid gap-3 lg:grid-cols-2">
+            {/* 1. Backing track source */}
+            <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-3.5" aria-label="Backing track search">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <h3 className="font-mono text-[11px] uppercase tracking-[0.2em] text-emerald-200/70">
+                  ① Backing track
+                </h3>
+                <span className="min-w-0 truncate text-[11px] text-white/45">
+                  {backingName ? `loaded · ${backingName}` : 'nothing loaded yet'}
+                </span>
+              </div>
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void searchSongs();
+                }}
+                className="flex gap-1.5"
+              >
+                <input
+                  className="input h-9 min-w-0 flex-1 py-1 text-xs"
+                  value={searchQuery}
+                  onChange={(event) => setSearchQuery(event.target.value)}
+                  placeholder="Search a song or artist…"
+                  aria-label="Search backing tracks"
+                />
+                <button
+                  type="submit"
+                  className="btn-primary flex-none px-3 py-1.5 text-xs"
+                  disabled={searching || !searchQuery.trim()}
+                >
+                  {searching ? '…' : '🔍 Search'}
+                </button>
+              </form>
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                {sharedTrack && (
+                  <button
+                    type="button"
+                    onClick={useSharedTrack}
+                    title={
+                      sharedPlayable
+                        ? `Load “${sharedTrack.title}” as your backing track`
+                        : 'Room song is a streaming page, not a direct audio file'
+                    }
+                    className={`max-w-full truncate rounded-full border px-3 py-1.5 text-[11px] font-semibold transition ${
+                      sharedPlayable
+                        ? 'border-pink-300/40 bg-pink-400/15 text-pink-100 hover:bg-pink-400/25'
+                        : 'border-white/10 bg-white/5 text-white/40'
+                    }`}
+                  >
+                    🎵 Use room song · {sharedTrack.title}
+                  </button>
+                )}
+                <button type="button" className="btn-ghost px-3 py-1.5 text-xs" onClick={() => backingFileRef.current?.click()}>
+                  ⬆️ Upload audio file
+                </button>
+                <input
+                  ref={backingFileRef}
+                  type="file"
+                  accept="audio/*"
+                  className="hidden"
+                  onChange={onBackingChosen}
+                  aria-label="Upload instrumental audio"
+                />
+              </div>
+              {sharedTrack && !sharedPlayable && (
+                <p className="mt-1.5 text-[10px] leading-relaxed text-white/35">
+                  Room song “{sharedTrack.title}” is playing from a streaming page (YouTube / Spotify / SoundCloud) — search
+                  the same title above for an audio backing track, or upload a file.
+                </p>
+              )}
+              {searchResults.length > 0 && (
+                <ul className="mt-2.5 space-y-1.5">
+                  {searchResults.map((hit) => (
+                    <li
+                      key={hit.id}
+                      className="flex items-center gap-2 rounded-xl border border-white/10 bg-black/25 px-2.5 py-2"
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-xs font-semibold text-white/90">{hit.title}</span>
+                        <span className="block truncate text-[10px] text-white/45">
+                          {hit.artist || 'Unknown artist'} ·{' '}
+                          {hit.kind === 'archive'
+                            ? `full track${hit.duration ? ` · ${formatSeconds(hit.duration)}` : ''}`
+                            : `30s preview${hit.duration ? ` · ${formatSeconds(hit.duration)}` : ''}`}
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        className="flex-none rounded-full bg-white/90 px-2.5 py-1 text-[10px] font-bold text-[#1a0b24] transition hover:bg-white active:scale-95"
+                        onClick={() =>
+                          void loadBackingFromUrl(hit.url, `${hit.title}${hit.artist ? ` — ${hit.artist}` : ''}`)
+                        }
+                      >
+                        🎧 Use
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
 
-      {/* Transport + export */}
-      <section className="flex flex-wrap items-center gap-2 rounded-3xl border border-white/10 bg-gradient-to-r from-emerald-400/10 to-pink-400/10 p-4" aria-label="Playback and export">
-        {playing ? (
-          <button type="button" className="btn-primary px-5 py-2.5 text-sm" onClick={stopAll}>
-            ⏹ Stop
-          </button>
-        ) : (
-          <button type="button" className="btn-primary px-5 py-2.5 text-sm" onClick={() => void playAll()} disabled={!backingUrl && !vocalUrl}>
-            ▶ Play together
-          </button>
-        )}
-        <button
-          type="button"
-          aria-pressed={loopBacking}
-          onClick={() => setLoopBacking((value) => !value)}
-          className={`rounded-full px-3.5 py-2 text-xs font-semibold transition ${loopBacking ? 'bg-white/20 text-white' : 'border border-white/10 bg-white/5 text-white/60 hover:bg-white/10'}`}
-        >
-          🔁 Loop beat
-        </button>
-        <button
-          type="button"
-          className="btn-primary flex-1 px-5 py-2.5 text-sm sm:flex-none"
-          onClick={() => void exportMix()}
-          disabled={exporting || (!backingUrl && !vocalUrl)}
-          title="Render instrumental + vocal into one WAV song file"
-        >
-          {exporting ? 'Mixing…' : '⬇️ Export our song (WAV)'}
-        </button>
-        <span className="text-[11px] text-white/45">The mix downloads to your device and appears in your chat as a playable song.</span>
-      </section>
+            {/* 2. Sing-together stage */}
+            <section
+              className="rounded-2xl border border-pink-300/20 bg-gradient-to-br from-[#FF4D67]/10 via-[#FF5CF0]/[0.06] to-transparent p-3.5"
+              aria-label="Sing together stage"
+            >
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-mono text-[11px] uppercase tracking-[0.2em] text-pink-100/70">② Sing together</h3>
+                <div className="flex items-center gap-1.5">
+                  <label className="flex items-center gap-1 text-[10px] text-white/55">
+                    <input
+                      type="checkbox"
+                      checked={autoPrompter}
+                      onChange={(event) => setAutoPrompter(event.target.checked)}
+                      className="accent-pink-400"
+                    />
+                    Auto-scroll
+                  </label>
+                  {onSaveLyrics && (
+                    <button
+                      type="button"
+                      className="btn-ghost px-2.5 py-1 text-[10px]"
+                      onClick={() => {
+                        onSaveLyrics(singLyrics);
+                        setNotice('Lyrics synced to the Music room for both of you 💞');
+                      }}
+                      disabled={!singLyrics.trim()}
+                    >
+                      Sync lyrics
+                    </button>
+                  )}
+                </div>
+              </div>
+              <textarea
+                className="input min-h-[56px] w-full resize-y py-1.5 text-xs"
+                value={singLyrics}
+                onChange={(event) => setSingLyrics(event.target.value)}
+                placeholder="Paste or type the lyrics — one line per bar…"
+                aria-label="Lyrics for the sing-along prompter"
+              />
+              <div
+                ref={prompterBoxRef}
+                className="relative mt-2 h-40 overflow-y-auto rounded-xl border border-white/10 bg-black/50 p-3 text-center"
+                aria-live="polite"
+              >
+                {prompterLines.length > 0 ? (
+                  prompterLines.map((line, index) => (
+                    <p
+                      key={`${index}-${line}`}
+                      ref={(node) => {
+                        prompterLineRefs.current[index] = node;
+                      }}
+                      className={`py-1 text-sm font-semibold leading-snug transition sm:text-base ${
+                        playing && index === prompterIndex
+                          ? 'scale-[1.04] text-white drop-shadow-[0_0_14px_rgba(255,92,240,0.85)]'
+                          : 'text-white/40'
+                      }`}
+                    >
+                      {line}
+                    </p>
+                  ))
+                ) : (
+                  <p className="pt-12 text-xs text-white/35">Lyrics appear here big and bright while you sing.</p>
+                )}
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  className="btn-primary px-3.5 py-1.5 text-xs"
+                  onClick={() => {
+                    if (!backingUrl) {
+                      setError('Load a backing track first — search above, use the room song, or upload an audio file.');
+                      return;
+                    }
+                    if (playing) stopAll();
+                    else void playAll();
+                  }}
+                >
+                  {playing ? '⏹ Stop' : '▶ Play backing + sing'}
+                </button>
+                {recording ? (
+                  <button
+                    type="button"
+                    className="rounded-full bg-[#FF4D67] px-3.5 py-1.5 text-xs font-semibold text-white"
+                    onClick={stopRecording}
+                  >
+                    ⏹ Stop vocal · {recordSeconds}s
+                  </button>
+                ) : (
+                  <button type="button" className="btn-ghost px-3.5 py-1.5 text-xs" onClick={() => void startRecording()}>
+                    ⏺ Record my vocal
+                  </button>
+                )}
+                <span className="text-[10px] leading-relaxed text-white/40">
+                  🎧 Headphones while recording keep the backing out of your mic. Record a take each → export your mixes to
+                  chat.
+                </span>
+              </div>
+            </section>
+          </div>
 
-      {/* Step sequencer */}
-      <section className="rounded-3xl border border-white/10 bg-white/[0.04] p-4" aria-label="Beat sequencer">
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold">🥁 Beat sequencer</h3>
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="flex items-center gap-1.5 text-[11px] text-white/60">
-              Tempo {bpm} BPM
-              <input type="range" min={60} max={160} value={bpm} onChange={(event) => setBpm(Number(event.target.value))} className="w-24 accent-amber-300" aria-label="Sequencer tempo" />
-            </label>
-            {seqPlaying ? (
-              <button type="button" className="btn-primary px-3.5 py-1.5 text-xs" onClick={stopSequencer}>
-                ⏹ Stop beats
+          {/* Mixer channel strips */}
+          <div className="grid gap-3 md:grid-cols-2">
+            {/* Channel 1 — backing */}
+            <section
+              className="relative overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-b from-emerald-400/[0.07] to-white/[0.02] p-3.5"
+              aria-label="Instrumental channel"
+            >
+              <span className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-emerald-300 via-teal-300 to-transparent" aria-hidden="true" />
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-mono text-[11px] uppercase tracking-[0.2em] text-emerald-200/80">
+                  CH 1 · Instrumental
+                </h3>
+                <span className="truncate text-[10px] text-white/40">{backingName || 'empty slot'}</span>
+              </div>
+              <label className="block text-[10px] uppercase tracking-wider text-white/45">
+                <span className="flex justify-between">
+                  <span>Volume</span>
+                  <span className="font-mono text-emerald-200/80">{Math.round(backingVol * 100)}%</span>
+                </span>
+                <input
+                  type="range"
+                  min={0}
+                  max={1.5}
+                  step={0.01}
+                  value={backingVol}
+                  onChange={(event) => setBackingVol(Number(event.target.value))}
+                  className="mt-1 w-full accent-emerald-300"
+                  aria-label="Instrumental volume"
+                />
+              </label>
+              <label className="mt-2 block text-[10px] uppercase tracking-wider text-white/45">
+                <span className="flex justify-between">
+                  <span>Pan</span>
+                  <span className="font-mono text-emerald-200/80">{panLabel(backingPan)}</span>
+                </span>
+                <input
+                  type="range"
+                  min={-1}
+                  max={1}
+                  step={0.01}
+                  value={backingPan}
+                  onChange={(event) => setBackingPan(Number(event.target.value))}
+                  className="mt-1 w-full accent-emerald-300"
+                  aria-label="Instrumental pan"
+                />
+              </label>
+              {backingUrl && (
+                <audio src={backingUrl} controls className="mt-2.5 h-9 w-full" aria-label="Preview instrumental" />
+              )}
+              {backingDirect && (
+                <p className="mt-1.5 text-[10px] text-amber-200/70">
+                  Streamed source — volume works, pan &amp; mix export need an uploaded file.
+                </p>
+              )}
+            </section>
+
+            {/* Channel 2 — vocal */}
+            <section
+              className="relative overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-b from-pink-400/[0.08] to-white/[0.02] p-3.5"
+              aria-label="Vocal channel"
+            >
+              <span className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#FF4D67] via-[#FF5CF0] to-transparent" aria-hidden="true" />
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-mono text-[11px] uppercase tracking-[0.2em] text-pink-100/80">CH 2 · Your voice</h3>
+                <div className="flex items-center gap-1.5">
+                  {recording ? (
+                    <button
+                      type="button"
+                      className="rounded-full bg-[#FF4D67] px-3 py-1 text-[11px] font-semibold text-white transition hover:brightness-110"
+                      onClick={stopRecording}
+                    >
+                      ⏹ Stop · {recordSeconds}s
+                    </button>
+                  ) : (
+                    <button type="button" className="btn-primary px-3 py-1 text-[11px]" onClick={() => void startRecording()}>
+                      ⏺ Record vocal
+                    </button>
+                  )}
+                </div>
+              </div>
+              <canvas
+                ref={meterCanvasRef}
+                width={480}
+                height={48}
+                className="mb-2.5 h-12 w-full rounded-lg border border-white/5 bg-black/50"
+                aria-label="Microphone level meter"
+              />
+              <div className="grid grid-cols-3 gap-3">
+                <label className="block text-[10px] uppercase tracking-wider text-white/45">
+                  <span className="flex justify-between">
+                    <span>Vol</span>
+                    <span className="font-mono text-pink-200/80">{Math.round(vocalVol * 100)}%</span>
+                  </span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1.5}
+                    step={0.01}
+                    value={vocalVol}
+                    onChange={(event) => setVocalVol(Number(event.target.value))}
+                    className="mt-1 w-full accent-pink-400"
+                    aria-label="Vocal volume"
+                  />
+                </label>
+                <label className="block text-[10px] uppercase tracking-wider text-white/45">
+                  <span className="flex justify-between">
+                    <span>Pan</span>
+                    <span className="font-mono text-pink-200/80">{panLabel(vocalPan)}</span>
+                  </span>
+                  <input
+                    type="range"
+                    min={-1}
+                    max={1}
+                    step={0.01}
+                    value={vocalPan}
+                    onChange={(event) => setVocalPan(Number(event.target.value))}
+                    className="mt-1 w-full accent-pink-400"
+                    aria-label="Vocal pan"
+                  />
+                </label>
+                <label className="block text-[10px] uppercase tracking-wider text-white/45">
+                  <span className="flex justify-between">
+                    <span>Offset</span>
+                    <span className="font-mono text-pink-200/80">{vocalOffset.toFixed(1)}s</span>
+                  </span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={15}
+                    step={0.1}
+                    value={vocalOffset}
+                    onChange={(event) => setVocalOffset(Number(event.target.value))}
+                    className="mt-1 w-full accent-pink-400"
+                    aria-label="Vocal start offset in seconds"
+                  />
+                </label>
+              </div>
+              {vocalUrl && (
+                <audio src={vocalUrl} controls className="mt-2.5 h-9 w-full" aria-label="Preview recorded vocal" />
+              )}
+              <p className="mt-2 text-[10px] leading-relaxed text-white/40">
+                {vocalUrl
+                  ? 'Take ready ✓ — nudge the start offset until your voice sits on the beat.'
+                  : 'Record with the backing playing, or record first and align the offset after.'}
+              </p>
+            </section>
+          </div>
+
+          {/* Master transport */}
+          <section
+            className="flex flex-wrap items-center gap-2 rounded-2xl border border-white/10 bg-gradient-to-r from-emerald-400/10 via-[#0b0714]/40 to-pink-400/10 p-3.5"
+            aria-label="Playback and export"
+          >
+            {playing ? (
+              <button type="button" className="btn-primary px-5 py-2.5 text-sm" onClick={stopAll}>
+                ⏹ Stop
               </button>
             ) : (
-              <button type="button" className="btn-primary px-3.5 py-1.5 text-xs" onClick={() => void startSequencer()}>
-                ▶ Play beats
+              <button
+                type="button"
+                className="btn-primary px-5 py-2.5 text-sm"
+                onClick={() => void playAll()}
+                disabled={!hasSource}
+              >
+                ▶ Play together
               </button>
             )}
             <button
               type="button"
-              aria-pressed={recordingBeats}
-              onClick={toggleBeatsRecord}
-              className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${recordingBeats ? 'bg-[#FF4D67] text-white' : 'border border-white/10 bg-white/5 text-white/60 hover:bg-white/10 hover:text-white'}`}
-              title="Record the sequencer pattern as your vocal-track audio"
+              aria-pressed={loopBacking}
+              onClick={() => setLoopBacking((value) => !value)}
+              className={`rounded-full px-3.5 py-2 text-xs font-semibold transition ${
+                loopBacking
+                  ? 'border border-emerald-300/40 bg-emerald-400/15 text-emerald-100'
+                  : 'border border-white/10 bg-white/5 text-white/55 hover:bg-white/10'
+              }`}
             >
-              {recordingBeats ? '⏹ Stop recording' : '⏺ Record beats'}
+              🔁 Loop beat
             </button>
-          </div>
-        </div>
-        <div className="overflow-x-auto">
-          <div className="min-w-[520px] space-y-1">
-            {pattern.map((row, rowIndex) => (
-              <div key={SEQ_NOTES[rowIndex].name} className="flex items-center gap-1">
-                <span className="w-8 flex-none text-right text-[10px] font-bold text-white/50">{SEQ_NOTES[rowIndex].name}</span>
-                <div className="grid flex-1 gap-1" style={{ gridTemplateColumns: 'repeat(16, minmax(0,1fr))' }}>
-                  {row.map((on, step) => (
-                    <button
-                      key={step}
-                      type="button"
-                      aria-pressed={on}
-                      aria-label={`${SEQ_NOTES[rowIndex].name} step ${step + 1}`}
-                      onClick={() => toggleCell(rowIndex, step)}
-                      className={`h-7 rounded-md transition ${
-                        on
-                          ? 'bg-gradient-to-br from-amber-300 to-pink-400 shadow-[0_0_10px_-2px_rgba(251,191,36,0.8)]'
-                          : 'bg-white/[0.06] hover:bg-white/[0.12]'
-                      } ${currentStep === step ? 'ring-2 ring-white/70' : ''} ${step % 4 === 0 && !on ? 'bg-white/[0.1]' : ''}`}
-                    />
-                  ))}
-                </div>
+            <button
+              type="button"
+              className="btn-primary flex-1 px-5 py-2.5 text-sm sm:flex-none"
+              onClick={() => void exportMix()}
+              disabled={exporting || !hasSource}
+              title="Render instrumental + vocal into one WAV song file"
+            >
+              {exporting ? 'Mixing…' : '⬇️ Export our song (WAV)'}
+            </button>
+            <span className="text-[10px] leading-relaxed text-white/40">
+              Mix downloads to your device and lands in your chat as a playable song.
+            </span>
+          </section>
+
+          {/* Beat sequencer */}
+          <section className="rounded-2xl border border-white/10 bg-black/30 p-3.5" aria-label="Beat sequencer">
+            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-mono text-[11px] uppercase tracking-[0.2em] text-amber-200/75">
+                ③ Beat sequencer · C major
+              </h3>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="flex items-center gap-1.5 font-mono text-[10px] text-white/55">
+                  {bpm} BPM
+                  <input
+                    type="range"
+                    min={60}
+                    max={160}
+                    value={bpm}
+                    onChange={(event) => setBpm(Number(event.target.value))}
+                    className="w-24 accent-amber-300"
+                    aria-label="Sequencer tempo"
+                  />
+                </label>
+                {seqPlaying ? (
+                  <button type="button" className="btn-primary px-3.5 py-1.5 text-xs" onClick={stopSequencer}>
+                    ⏹ Stop beats
+                  </button>
+                ) : (
+                  <button type="button" className="btn-primary px-3.5 py-1.5 text-xs" onClick={() => void startSequencer()}>
+                    ▶ Play beats
+                  </button>
+                )}
+                <button
+                  type="button"
+                  aria-pressed={recordingBeats}
+                  onClick={toggleBeatsRecord}
+                  className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                    recordingBeats
+                      ? 'bg-[#FF4D67] text-white'
+                      : 'border border-white/10 bg-white/5 text-white/60 hover:bg-white/10 hover:text-white'
+                  }`}
+                  title="Record the sequencer pattern as your vocal-track audio"
+                >
+                  {recordingBeats ? '⏹ Stop recording' : '⏺ Record beats'}
+                </button>
               </div>
-            ))}
-          </div>
+            </div>
+            <div className="overflow-x-auto rounded-xl border border-white/5 bg-black/35 p-2.5">
+              <div className="min-w-[520px] space-y-1">
+                {pattern.map((row, rowIndex) => (
+                  <div key={SEQ_NOTES[rowIndex].name} className="flex items-center gap-1.5">
+                    <span className="w-8 flex-none text-right font-mono text-[10px] font-bold text-white/45">
+                      {SEQ_NOTES[rowIndex].name}
+                    </span>
+                    <div className="grid flex-1 gap-1" style={{ gridTemplateColumns: 'repeat(16, minmax(0,1fr))' }}>
+                      {row.map((on, step) => (
+                        <button
+                          key={step}
+                          type="button"
+                          aria-pressed={on}
+                          aria-label={`${SEQ_NOTES[rowIndex].name} step ${step + 1}`}
+                          onClick={() => toggleCell(rowIndex, step)}
+                          className={`h-7 rounded-[5px] transition ${
+                            on
+                              ? 'bg-gradient-to-br from-amber-300 to-pink-400 shadow-[0_0_12px_-2px_rgba(251,191,36,0.85)]'
+                              : step % 4 === 0
+                                ? 'bg-white/[0.1] hover:bg-white/[0.18]'
+                                : 'bg-white/[0.05] hover:bg-white/[0.12]'
+                          } ${currentStep === step ? 'ring-2 ring-white/80' : ''}`}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <p className="mt-2 text-[10px] leading-relaxed text-white/40">
+              Tap cells to place notes. Play it, sing over it, record it as a track — or use it as a warm-up before karaoke
+              night in the Music room.
+            </p>
+          </section>
         </div>
-        <p className="mt-2 text-[11px] text-white/40">
-          Tap cells to place notes (C major). Play it, sing over it, record it as a track — or use it to warm up before
-          a karaoke night in the Music room.
-        </p>
-      </section>
+      </div>
     </div>
   );
 }

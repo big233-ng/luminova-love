@@ -42,6 +42,7 @@ import {
   webPushPublicKey,
 } from './push';
 import { issueUploadToken } from './upload-token';
+import { startReminderScheduler } from './reminders';
 import { askCompanion, CompanionProviderError } from './ai';
 import {
   BillingProviderError,
@@ -2351,6 +2352,10 @@ const presenceSweep = setInterval(async () => {
   }
 }, SWEEP_INTERVAL_MS);
 presenceSweep.unref?.();
+
+// Background date reminders: sweep wave 71 plans every 20s and push even when
+// neither partner has the app open.
+startReminderScheduler();
 
 // No sockets survive a restart, so any "online" row is a ghost that would
 // otherwise hold a room seat forever. Clear them before accepting clients.

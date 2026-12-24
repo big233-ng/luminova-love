@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import type { InteractionAction, WaveState } from '@luminova/types';
+import { downloadIcs, googleCalendarUrl } from '@/lib/calendar';
 
 /**
  * Date planner & organiser (wave 71).
@@ -147,6 +148,29 @@ export function DatesPanel({
     return () => window.clearInterval(timer);
   }, []);
 
+  // Merge reminders armed on the partner's device / other browser from the
+  // shared wave state, so server-scheduled pushes cover both of you.
+  const serverRemindersRaw = wave?.state?.reminders;
+  useEffect(() => {
+    if (!serverRemindersRaw || typeof serverRemindersRaw !== 'object') return;
+    const server = serverRemindersRaw as Record<string, unknown>;
+    const serverOn = Object.keys(server).filter((id) => server[id] === true);
+    if (!serverOn.length) return;
+    setArmed((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const id of serverOn) {
+        if (next[id] !== true) {
+          next[id] = true;
+          changed = true;
+        }
+      }
+      if (!changed) return prev;
+      writeReminders(next);
+      return next;
+    });
+  }, [serverRemindersRaw]);
+
   const plans = useMemo<DatePlan[]>(() => {
     const raw = wave?.state?.plans;
     if (!Array.isArray(raw)) return [];
@@ -235,16 +259,34 @@ export function DatesPanel({
     };
   }, [armed, plans]);
 
-  const toggleReminder = useCallback((plan: DatePlan) => {
-    setArmed((prev) => {
-      const next = { ...prev, [plan.id]: !prev[plan.id] };
+  const toggleReminder = useCallback(
+    (plan: DatePlan) => {
+      const next = { ...armed, [plan.id]: !armed[plan.id] };
+      setArmed(next);
       writeReminders(next);
-      return next;
-    });
-    if ('Notification' in window && Notification.permission === 'default') {
-      void Notification.requestPermission().catch(() => undefined);
-    }
-  }, []);
+      // Persist on the server so the background scheduler can push even when
+      // the app is closed.
+      onUpdate({ reminders: next });
+      if (!armed[plan.id] && 'Notification' in window && Notification.permission === 'default') {
+        void Notification.requestPermission().catch(() => undefined);
+      }
+    },
+    [armed, onUpdate],
+  );
+
+  const calendarEvent = useCallback(
+    (plan: DatePlan) => ({
+      id: plan.id,
+      title: `${plan.kind === 'virtual' ? '🌐' : '📍'} ${plan.title}`,
+      when: plan.when,
+      where: plan.where,
+      notes: plan.notes,
+      budget: plan.budget,
+      kindLabel: plan.kind === 'virtual' ? 'Virtual date planned on Luminova Love 💞' : 'Real-life date planned on Luminova Love 💞',
+      durationMinutes: plan.kind === 'virtual' ? 120 : 150,
+    }),
+    [],
+  );
 
   // ----------------------------------------------------------------- plans --
   const createPlan = useCallback(() => {
@@ -319,6 +361,8 @@ export function DatesPanel({
   );
 
   const doneCount = todos.filter((todo) => todo.done).length;
+  const upcomingCount = plans.filter((plan) => plan.status === 'planned').length;
+  const surpriseCount = plans.filter((plan) => plan.surprise && plan.status === 'planned').length;
   const partnerLabel = partnerName ?? 'your partner';
   const assigneeLabel = (todo: DateTodo) =>
     todo.assignee === 'me' ? 'You' : todo.assignee === 'partner' ? partnerLabel : 'Both of you';
@@ -342,6 +386,24 @@ export function DatesPanel({
           Virtual movie nights or real dinners across the distance — plan them together, keep surprises secret until
           the reveal, and organise every little thing in one shared list.
         </p>
+        <div className="mt-3 flex flex-wrap gap-1.5" aria-label="Date planner summary">
+          <span className="rounded-full border border-pink-300/25 bg-pink-400/10 px-2.5 py-1 text-[11px] font-medium text-pink-100/90">
+            💘 {upcomingCount} upcoming {upcomingCount === 1 ? 'date' : 'dates'}
+          </span>
+          {nextPlan && (
+            <span className="rounded-full border border-[#FF5CF0]/30 bg-[#FF5CF0]/10 px-2.5 py-1 text-[11px] font-medium text-white/80">
+              ⏳ next {countdownLabel(nextPlan.when, now)}
+            </span>
+          )}
+          {surpriseCount > 0 && (
+            <span className="rounded-full border border-amber-200/25 bg-amber-300/10 px-2.5 py-1 text-[11px] font-medium text-amber-100/85">
+              🎁 {surpriseCount} {surpriseCount === 1 ? 'surprise' : 'surprises'} in the works
+            </span>
+          )}
+          <span className="rounded-full border border-emerald-300/25 bg-emerald-400/10 px-2.5 py-1 text-[11px] font-medium text-emerald-100/85">
+            ✅ {doneCount}/{todos.length} organiser {todos.length === 1 ? 'item' : 'items'} done
+          </span>
+        </div>
       </div>
 
       <AnimatePresence>
@@ -614,6 +676,29 @@ export function DatesPanel({
                       <button
                         type="button"
                         className="btn-ghost px-3 py-1.5 text-xs"
+                        onClick={() => {
+                          const event = calendarEvent(plan);
+                          window.open(googleCalendarUrl(event), '_blank', 'noopener,noreferrer');
+                          onAction('TAP');
+                        }}
+                        title="Add this date to Google Calendar"
+                      >
+                        📆 Google Calendar
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-ghost px-3 py-1.5 text-xs"
+                        onClick={() => {
+                          downloadIcs(calendarEvent(plan));
+                          onAction('TAP');
+                        }}
+                        title="Download an .ics file for Apple Calendar, Outlook or your phone calendar"
+                      >
+                        ⬇️ .ics
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-ghost px-3 py-1.5 text-xs"
                         onClick={() => patchPlan(plan.id, { status: 'done' })}
                       >
                         ✓ We did it
@@ -745,8 +830,9 @@ export function DatesPanel({
           </ul>
         )}
         <p className="mt-2 text-[11px] leading-relaxed text-white/35">
-          ⏰ Reminders fire on this device while Luminova is open (enable notifications for a system popup too). True
-          background push reminders need a server scheduler — on the roadmap, not faked here.
+          ⏰ Reminders are scheduled on Luminova&apos;s server and sent as push notifications — they still arrive when
+          the app is closed. Enable notifications (🔔) on each device to get them as system alerts; while Luminova is
+          open you also get an in-app banner. Export any date to Google Calendar or .ics above.
         </p>
       </section>
 
