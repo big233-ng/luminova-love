@@ -1276,6 +1276,42 @@ export function SnapPanel({
                       )}
                     </div>
 
+                    {/* Snapchat-style horizontal filter carousel */}
+                    {!recording && (
+                      <div className="absolute inset-x-0 bottom-[92px] px-3">
+                        <div className="scroll-thin flex snap-x snap-mandatory gap-2 overflow-x-auto pb-1" aria-label="Filter carousel">
+                          {visibleTrayFilters.slice(0, 24).map((filter) => {
+                            const selected = liveTargetFilter === filter.id;
+                            return (
+                              <button
+                                key={filter.id}
+                                type="button"
+                                onClick={() => chooseFilter(filter.id)}
+                                aria-pressed={selected}
+                                aria-label={`Apply ${filter.label} filter`}
+                                className={`relative flex w-[58px] shrink-0 snap-center flex-col items-center gap-1 rounded-2xl p-1 transition ${
+                                  selected ? 'bg-white/15 ring-2 ring-[#ff2d55]' : 'bg-black/25 hover:bg-black/40'
+                                }`}
+                              >
+                                <span className="relative block h-12 w-12 overflow-hidden rounded-full border-2 border-white/30 bg-[#0a2148]">
+                                  <span
+                                    className="absolute inset-0 block"
+                                    style={{
+                                      background:
+                                        'radial-gradient(circle at 50% 36%, rgba(255,214,196,0.98) 0 18%, rgba(255,214,196,0) 19%), linear-gradient(160deg, #3d2360 0%, #241335 55%, #0a2148 100%)',
+                                      filter: filterVideoStyle(filter.id),
+                                    }}
+                                  />
+                                  <SnapFilterOverlay filterId={filter.id} compact />
+                                </span>
+                                <span className="max-w-full truncate text-[9px] font-semibold text-white/90">{filter.label}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
                     <div className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-4 bg-gradient-to-t from-black/70 to-transparent px-4 pb-4 pt-10">
                       <button
                         type="button"
