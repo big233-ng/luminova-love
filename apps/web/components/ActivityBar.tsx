@@ -41,7 +41,7 @@ export function ActivityBar({
 
   return (
     <nav
-      className="scroll-thin flex gap-1 overflow-x-auto rounded-[22px] border border-white/10 bg-[#140b22]/75 p-1.5 shadow-[0_18px_50px_-22px_rgba(0,0,0,0.9)] backdrop-blur-md sm:gap-1.5 sm:p-2"
+      className="scroll-thin activity-dock flex gap-1 overflow-x-auto rounded-[22px] border border-white/10 bg-[#140b22]/75 p-1.5 shadow-[0_18px_50px_-22px_rgba(0,0,0,0.9)] backdrop-blur-md sm:gap-1.5 sm:p-2"
       style={{
         WebkitMaskImage:
           'linear-gradient(90deg, transparent, black 20px, black calc(100% - 20px), transparent)',

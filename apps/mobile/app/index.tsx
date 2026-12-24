@@ -159,32 +159,55 @@ export default function LuminovaApp() {
   }, []);
 
   return (
-    <View style={[styles.root, { paddingTop: insets.top }]}>
+    <View
+      style={[
+        styles.root,
+        {
+          paddingTop: insets.top,
+          paddingBottom: insets.bottom,
+          paddingLeft: insets.left,
+          paddingRight: insets.right,
+        },
+      ]}
+    >
       <View style={styles.bar}>
         <TouchableOpacity
-          style={styles.barBtn}
+          style={[styles.barBtn, !canGoBack && styles.dim]}
           onPress={() => {
             if (canGoBack) webRef.current?.goBack();
           }}
           disabled={!canGoBack}
           accessibilityLabel="Back"
+          activeOpacity={0.65}
         >
-          <Text style={[styles.barBtnText, !canGoBack && styles.dim]}>‹</Text>
+          <Text style={styles.barBtnText}>‹</Text>
         </TouchableOpacity>
-        <Text style={styles.barTitle} numberOfLines={1}>
-          💗 Luminova Love
-        </Text>
+        <View style={styles.brand}>
+          <View style={styles.brandBadge}>
+            <Text style={styles.brandHeart}>♥</Text>
+          </View>
+          <Text style={styles.barTitle} numberOfLines={1}>
+            Luminova Love
+          </Text>
+        </View>
         <TouchableOpacity
           style={styles.barBtn}
           onPress={() => setEditing((value) => !value)}
           accessibilityLabel="Change server"
+          activeOpacity={0.65}
         >
-          <Text style={styles.barBtnText}>⚙ Server</Text>
+          <Text style={styles.barBtnText}>☰ Server</Text>
         </TouchableOpacity>
+        <View pointerEvents="none" style={styles.barAccent}>
+          <View style={[styles.barAccentSeg, { backgroundColor: '#FF4D67' }]} />
+          <View style={[styles.barAccentSeg, { backgroundColor: '#FF5CF0' }]} />
+          <View style={[styles.barAccentSeg, { backgroundColor: '#8A2BE2' }]} />
+        </View>
       </View>
 
       {editing && (
         <View style={styles.editor}>
+          <Text style={styles.editorTitle}>Server address</Text>
           <Text style={styles.editorHint}>
             Luminova web address (Render URL or your own server). External sites open in the browser so this room and
             call stay connected.
@@ -198,17 +221,18 @@ export default function LuminovaApp() {
             keyboardType="url"
             placeholder="https://luminova-love.onrender.com"
             placeholderTextColor="rgba(255,255,255,0.3)"
+            selectionColor="#FF5CF0"
             returnKeyType="go"
             onSubmitEditing={() => void applyServer(draft)}
           />
           <View style={styles.editorRow}>
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => void applyServer(draft)}>
+            <TouchableOpacity style={styles.primaryBtn} onPress={() => void applyServer(draft)} activeOpacity={0.8}>
               <Text style={styles.primaryBtnText}>Load server</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={styles.ghostBtn} onPress={() => void applyServer(DEFAULT_SERVER)}>
+            <TouchableOpacity style={styles.ghostBtn} onPress={() => void applyServer(DEFAULT_SERVER)} activeOpacity={0.75}>
               <Text style={styles.ghostBtnText}>Use Luminova cloud</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={styles.ghostBtn} onPress={() => setEditing(false)}>
+            <TouchableOpacity style={styles.ghostBtn} onPress={() => setEditing(false)} activeOpacity={0.75}>
               <Text style={styles.ghostBtnText}>Close</Text>
             </TouchableOpacity>
           </View>
@@ -221,6 +245,7 @@ export default function LuminovaApp() {
             ref={webRef}
             source={{ uri: url }}
             style={styles.web}
+            containerStyle={styles.web}
             originWhitelist={['*']}
             javaScriptEnabled
             domStorageEnabled
@@ -231,6 +256,10 @@ export default function LuminovaApp() {
             mixedContentMode="always"
             allowFileAccess
             setSupportMultipleWindows={false}
+            overScrollMode="never"
+            setBuiltInZoomControls={false}
+            textZoom={100}
+            androidLayerType="hardware"
             onShouldStartLoadWithRequest={onShouldStartLoadWithRequest}
             onLoadStart={() => {
               setLoading(true);
@@ -256,25 +285,40 @@ export default function LuminovaApp() {
 
         {loading && !error && (
           <View pointerEvents="none" style={styles.overlay}>
-            <ActivityIndicator size="large" color="#FF5CF0" />
-            <Text style={styles.overlayText}>
-              {progress > 0 && progress < 1 ? `Loading Luminova… ${Math.round(progress * 100)}%` : 'Opening your room…'}
-            </Text>
+            <View style={styles.loadingCard}>
+              <View style={styles.loadingLogo}>
+                <Text style={styles.loadingHeart}>♥</Text>
+              </View>
+              <ActivityIndicator size="large" color="#FF5CF0" />
+              <Text style={styles.overlayText}>
+                {progress > 0 && progress < 1 ? `Loading Luminova… ${Math.round(progress * 100)}%` : 'Opening your room…'}
+              </Text>
+              <View style={styles.progressTrack}>
+                <View
+                  style={[
+                    styles.progressFill,
+                    { width: `${Math.max(6, Math.min(100, Math.round(progress * 100)))}%` as `${number}%` },
+                  ]}
+                />
+              </View>
+            </View>
           </View>
         )}
 
         {error ? (
           <View style={styles.overlay}>
-            <Text style={styles.errorEmoji}>💔</Text>
-            <Text style={styles.errorTitle}>Couldn&apos;t open Luminova</Text>
-            <Text style={styles.errorText}>{error}</Text>
-            <View style={styles.editorRow}>
-              <TouchableOpacity style={styles.primaryBtn} onPress={reload}>
-                <Text style={styles.primaryBtnText}>Try again</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={styles.ghostBtn} onPress={() => setEditing(true)}>
-                <Text style={styles.ghostBtnText}>Change server</Text>
-              </TouchableOpacity>
+            <View style={styles.errorCard}>
+              <Text style={styles.errorEmoji}>💔</Text>
+              <Text style={styles.errorTitle}>Couldn&apos;t open Luminova</Text>
+              <Text style={styles.errorText}>{error}</Text>
+              <View style={styles.editorRow}>
+                <TouchableOpacity style={styles.primaryBtn} onPress={reload} activeOpacity={0.8}>
+                  <Text style={styles.primaryBtnText}>Try again</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.ghostBtn} onPress={() => setEditing(true)} activeOpacity={0.75}>
+                  <Text style={styles.ghostBtnText}>Change server</Text>
+                </TouchableOpacity>
+              </View>
             </View>
           </View>
         ) : null}
@@ -284,63 +328,167 @@ export default function LuminovaApp() {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#150B26' },
+  root: { flex: 1, backgroundColor: '#0d0818' },
   bar: {
-    height: 36,
-    paddingHorizontal: 6,
+    height: 48,
+    paddingHorizontal: 10,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#1B1030',
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: 'rgba(255,255,255,0.12)',
-  },
-  barBtn: { paddingHorizontal: 10, paddingVertical: 6, minWidth: 42, alignItems: 'center' },
-  barBtnText: { color: 'rgba(255,255,255,0.72)', fontSize: 13, fontWeight: '600' },
-  barTitle: { flex: 1, textAlign: 'center', color: '#FFF6FA', fontSize: 13, fontWeight: '700' },
-  dim: { opacity: 0.25 },
-  body: { flex: 1, backgroundColor: '#120B22' },
-  web: { flex: 1, backgroundColor: '#120B22' },
-  editor: {
-    backgroundColor: '#1B1030',
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: 'rgba(255,255,255,0.12)',
     gap: 8,
+    backgroundColor: '#150B26',
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: 'rgba(255,255,255,0.1)',
+    overflow: 'hidden',
   },
-  editorHint: { color: 'rgba(255,255,255,0.55)', fontSize: 11, lineHeight: 16 },
-  input: {
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.18)',
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    color: '#FFF6FA',
-    backgroundColor: 'rgba(0,0,0,0.25)',
-    fontSize: 13,
+  barAccent: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 2,
+    flexDirection: 'row',
   },
-  editorRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' },
-  primaryBtn: { backgroundColor: '#FF4D67', borderRadius: 999, paddingHorizontal: 16, paddingVertical: 9 },
-  primaryBtnText: { color: '#fff', fontSize: 13, fontWeight: '700' },
-  ghostBtn: {
-    borderRadius: 999,
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.2)',
-  },
-  ghostBtnText: { color: 'rgba(255,255,255,0.8)', fontSize: 13, fontWeight: '600' },
-  overlay: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(18,11,34,0.94)',
+  barAccentSeg: { flex: 1, opacity: 0.75 },
+  brand: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  brandBadge: {
+    width: 26,
+    height: 26,
+    borderRadius: 9,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 28,
+    backgroundColor: '#FF4D67',
+    shadowColor: '#FF4D67',
+    shadowOpacity: 0.55,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 2,
+  },
+  brandHeart: { color: '#fff', fontSize: 14, fontWeight: '900', marginTop: -1 },
+  barBtn: {
+    minWidth: 42,
+    height: 34,
+    paddingHorizontal: 12,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
+    backgroundColor: 'rgba(255,255,255,0.06)',
+  },
+  barBtnText: { color: 'rgba(255,246,250,0.86)', fontSize: 12.5, fontWeight: '700', letterSpacing: 0.2 },
+  barTitle: { color: '#FFF6FA', fontSize: 14.5, fontWeight: '800', letterSpacing: 0.2 },
+  dim: { opacity: 0.3 },
+  body: { flex: 1, backgroundColor: '#0d0818' },
+  web: { flex: 1, backgroundColor: '#0d0818' },
+  editor: {
+    margin: 10,
+    marginBottom: 6,
+    padding: 14,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
+    backgroundColor: '#170e2a',
+    gap: 8,
+    shadowColor: '#000',
+    shadowOpacity: 0.4,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 10 },
+    elevation: 6,
+  },
+  editorTitle: { color: '#FFF6FA', fontSize: 14, fontWeight: '800', letterSpacing: 0.2 },
+  editorHint: { color: 'rgba(255,246,250,0.55)', fontSize: 11.5, lineHeight: 17 },
+  input: {
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.14)',
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    height: 46,
+    color: '#FFF6FA',
+    backgroundColor: 'rgba(6,3,14,0.55)',
+    fontSize: 14,
+  },
+  editorRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' },
+  primaryBtn: {
+    minHeight: 42,
+    backgroundColor: '#FF4D67',
+    borderRadius: 999,
+    paddingHorizontal: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#FF4D67',
+    shadowOpacity: 0.5,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 4,
+  },
+  primaryBtnText: { color: '#fff', fontSize: 13.5, fontWeight: '800', letterSpacing: 0.2 },
+  ghostBtn: {
+    minHeight: 42,
+    borderRadius: 999,
+    paddingHorizontal: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.18)',
+    backgroundColor: 'rgba(255,255,255,0.06)',
+  },
+  ghostBtnText: { color: 'rgba(255,246,250,0.85)', fontSize: 13, fontWeight: '700' },
+  overlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(10,6,20,0.94)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 26,
+  },
+  loadingCard: {
+    width: '100%',
+    maxWidth: 300,
+    borderRadius: 26,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
+    backgroundColor: '#150d27',
+    paddingVertical: 28,
+    paddingHorizontal: 22,
+    alignItems: 'center',
+    gap: 12,
+  },
+  loadingLogo: {
+    width: 54,
+    height: 54,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FF4D67',
+    shadowColor: '#FF4D67',
+    shadowOpacity: 0.65,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 6,
+  },
+  loadingHeart: { color: '#fff', fontSize: 26, fontWeight: '900', marginTop: -2 },
+  overlayText: { color: 'rgba(255,246,250,0.7)', fontSize: 13, fontWeight: '600', textAlign: 'center' },
+  progressTrack: {
+    width: '100%',
+    height: 5,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    overflow: 'hidden',
+  },
+  progressFill: { height: '100%', borderRadius: 999, backgroundColor: '#FF5CF0' },
+  errorCard: {
+    width: '100%',
+    maxWidth: 340,
+    borderRadius: 26,
+    borderWidth: 1,
+    borderColor: 'rgba(255,92,240,0.3)',
+    backgroundColor: '#150d27',
+    paddingVertical: 24,
+    paddingHorizontal: 20,
+    alignItems: 'center',
     gap: 10,
   },
-  overlayText: { color: 'rgba(255,255,255,0.6)', fontSize: 13 },
   errorEmoji: { fontSize: 40 },
-  errorTitle: { color: '#FFF6FA', fontSize: 18, fontWeight: '700' },
-  errorText: { color: 'rgba(255,255,255,0.6)', fontSize: 13, textAlign: 'center', lineHeight: 19, marginBottom: 6 },
+  errorTitle: { color: '#FFF6FA', fontSize: 18, fontWeight: '800' },
+  errorText: { color: 'rgba(255,246,250,0.6)', fontSize: 13, textAlign: 'center', lineHeight: 19, marginBottom: 4 },
 });

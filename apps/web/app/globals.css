@@ -536,3 +536,346 @@ html[data-saver='1'] .skeleton-bar {
     background-position: -120% 0;
   }
 }
+
+/* ==========================================================================
+   Android / touch advanced shell
+   --------------------------------------------------------------------------
+   DeviceProfile tags <html> with:
+     data-platform="android|ios|web"  data-touch="1|0"
+     data-screen="xs|sm|md|lg|xl"     data-orientation="portrait|landscape"
+     data-standalone="1|0"            data-keyboard="1|0"
+   Everything below is progressive enhancement: desktop browsers are untouched,
+   Android WebView (the APK) gets native-feeling press feedback, edge-to-edge
+   glass, snap-scrolling docks, keyboard-aware drawers and gesture-bar safe
+   areas. Heavy effects stay gated behind data-perf / data-saver.
+   ========================================================================== */
+
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --android-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --android-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ripple-ink: rgba(255, 255, 255, 0.32);
+}
+
+html[data-platform='android'] {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  font-optical-sizing: auto;
+}
+
+/* Android WebView overlay scrollbars are chunky and flash on scroll: hide
+   them and rely on the fade masks / content affordances instead. */
+html[data-platform='android']::-webkit-scrollbar,
+html[data-platform='android'] *::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+html[data-platform='android'] * {
+  scrollbar-width: none;
+}
+
+/* Chrome text should not be selectable on long-press; messages & inputs stay
+   copyable. */
+html[data-platform='android'] button,
+html[data-platform='android'] nav,
+html[data-platform='android'] [role='tab'],
+html[data-platform='android'] [role='radio'],
+html[data-platform='android'] [role='switch'],
+html[data-platform='android'] label {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* Native-feeling pressed states replace sticky hover on touch screens. */
+@media (hover: none) {
+  .card-lift:hover,
+  .btn-primary:hover:not(:disabled),
+  .btn-ghost:hover {
+    transform: none;
+  }
+  .btn-primary:hover:not(:disabled) {
+    background-position: 0% 50%;
+  }
+}
+
+html[data-touch='1'] .card-lift:active {
+  transform: scale(0.985);
+  transition-duration: 90ms;
+}
+
+/* Material-style radial ripple on the two button primitives. */
+html[data-touch='1'] .btn-primary,
+html[data-touch='1'] .btn-ghost {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  transform: translateZ(0);
+  -webkit-transform: translateZ(0);
+}
+html[data-touch='1'] .btn-primary::after,
+html[data-touch='1'] .btn-ghost::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  background: radial-gradient(circle at 50% 50%, var(--ripple-ink), transparent 68%);
+  opacity: 0;
+  transform: scale(0.35);
+  transition:
+    transform 0.5s var(--android-ease),
+    opacity 0.55s ease;
+  pointer-events: none;
+}
+html[data-touch='1'] .btn-ghost::after {
+  --ripple-ink: rgba(255, 255, 255, 0.18);
+}
+html[data-touch='1'] .btn-primary:active:not(:disabled)::after,
+html[data-touch='1'] .btn-ghost:active:not(:disabled)::after {
+  opacity: 1;
+  transform: scale(2.2);
+  transition:
+    transform 0.07s linear,
+    opacity 0.07s linear;
+}
+html[data-touch='1'] .btn-primary:active:not(:disabled),
+html[data-touch='1'] .btn-ghost:active:not(:disabled) {
+  transform: scale(0.965);
+  transition-duration: 70ms;
+}
+html[data-touch='1'] .btn-primary:not(:disabled) {
+  background-size: 180% 180%;
+}
+
+/* Inputs: luminous focus + caret that matches the brand, no zoom on focus. */
+html[data-platform='android'] .input {
+  caret-color: #ff5cf0;
+  border-color: rgba(255, 255, 255, 0.13);
+  background: rgba(7, 4, 16, 0.56);
+  -webkit-appearance: none;
+  appearance: none;
+}
+html[data-platform='android'] textarea.input {
+  resize: none;
+}
+html[data-standalone='1'] textarea.input {
+  resize: vertical;
+}
+html[data-platform='android'] .input:focus {
+  border-color: rgba(255, 92, 240, 0.9);
+  background: rgba(10, 6, 22, 0.72);
+  box-shadow:
+    0 0 0 3px rgba(255, 92, 240, 0.18),
+    0 0 26px -8px rgba(255, 92, 240, 0.65);
+}
+html[data-platform='android'] select.input {
+  background-image: linear-gradient(45deg, transparent 50%, rgba(255, 255, 255, 0.55) 50%),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.55) 50%, transparent 50%);
+  background-position:
+    calc(100% - 16px) calc(50% - 2px),
+    calc(100% - 11px) calc(50% - 2px);
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+  padding-right: 2rem;
+}
+
+/* Range sliders get a fingertip-sized hit area. */
+html[data-touch='1'] input[type='range'] {
+  min-height: 34px;
+  touch-action: pan-x;
+}
+html[data-touch='1'] input[type='checkbox'] {
+  min-width: 20px;
+  min-height: 20px;
+}
+
+/* Android edge-to-edge glass: tighter radius, layered inner highlight, less
+   blur so mid-range GPUs stay at 60fps. */
+html[data-platform='android'] .glass {
+  border-radius: 22px;
+  border-color: rgba(255, 255, 255, 0.12);
+  background:
+    linear-gradient(165deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.02) 42%, rgba(255, 255, 255, 0.045));
+  box-shadow:
+    0 18px 46px -24px rgba(0, 0, 0, 0.9),
+    0 1px 0 rgba(255, 255, 255, 0.09) inset,
+    0 -1px 0 rgba(255, 255, 255, 0.03) inset;
+}
+html[data-platform='android'] .glass::selection,
+html[data-platform='android'] .glass *::selection {
+  background: rgba(255, 92, 240, 0.45);
+}
+
+/* Room top bar: compact glass header with a warm bottom light line. */
+html[data-platform='android'] .room-topbar {
+  position: relative;
+  border-radius: 20px;
+  border-color: rgba(255, 255, 255, 0.11);
+  background:
+    radial-gradient(120% 140% at 0% 0%, rgba(255, 77, 103, 0.16), transparent 55%),
+    radial-gradient(120% 140% at 100% 0%, rgba(138, 43, 226, 0.18), transparent 55%),
+    linear-gradient(180deg, rgba(27, 16, 48, 0.92), rgba(17, 10, 32, 0.86));
+  box-shadow:
+    0 14px 34px -20px rgba(0, 0, 0, 0.95),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+html[data-platform='android'] .room-topbar::after {
+  content: '';
+  position: absolute;
+  left: 14%;
+  right: 14%;
+  bottom: -1px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(255, 92, 240, 0.55), rgba(255, 77, 103, 0.55), transparent);
+  pointer-events: none;
+}
+
+/* Activity dock: horizontal scroll-snap with momentum + edge fade mask. */
+html[data-touch='1'] .activity-dock {
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: 28px;
+  border-radius: 20px;
+  border-color: rgba(255, 255, 255, 0.1);
+  background: linear-gradient(180deg, rgba(22, 12, 38, 0.94), rgba(13, 8, 24, 0.9));
+  box-shadow:
+    0 14px 34px -18px rgba(0, 0, 0, 0.95),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  overscroll-behavior-x: contain;
+}
+html[data-touch='1'] .activity-dock > button {
+  scroll-snap-align: center;
+  scroll-snap-stop: always;
+}
+html[data-touch='1'] .activity-dock > button:active {
+  transform: scale(0.94);
+}
+
+/* Mobile chat launcher: lifted above the Android gesture bar, with one soft
+   halo ring (skipped in low-power / data-saver / reduced motion). */
+.mobile-chat-fab {
+  bottom: calc(1rem + var(--safe-bottom)) !important;
+  box-shadow:
+    0 18px 40px -10px rgba(255, 77, 103, 0.78),
+    0 8px 22px -8px rgba(255, 92, 240, 0.6),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+.mobile-chat-fab::before {
+  content: '';
+  position: absolute;
+  inset: -5px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 92, 240, 0.42);
+  animation: fab-halo 2.8s var(--android-ease) infinite;
+  pointer-events: none;
+}
+@keyframes fab-halo {
+  0% {
+    transform: scale(0.94);
+    opacity: 0.75;
+  }
+  70%,
+  100% {
+    transform: scale(1.22);
+    opacity: 0;
+  }
+}
+html[data-perf='low'] .mobile-chat-fab::before,
+html[data-saver='1'] .mobile-chat-fab::before {
+  animation: none;
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .mobile-chat-fab::before {
+    animation: none;
+    display: none;
+  }
+}
+
+/* Android keyboard open: hide floating launcher and pin the chat sheet to the
+   visible visual viewport instead of letting it slide under the keyboard. */
+html[data-keyboard='1'] .mobile-chat-fab {
+  display: none;
+}
+html[data-keyboard='1'] .chat-drawer {
+  top: var(--vv-top, 0px) !important;
+  height: var(--vvh, 100dvh) !important;
+}
+
+/* Full-screen mobile chat drawer gets a top glow and a soft sheet shadow. */
+.chat-drawer {
+  background:
+    radial-gradient(120% 46% at 50% 0%, rgba(255, 77, 103, 0.16), transparent 62%),
+    radial-gradient(90% 36% at 100% 0%, rgba(255, 92, 240, 0.1), transparent 60%),
+    linear-gradient(180deg, #130b24 0%, #0a0613 100%);
+  box-shadow: 0 -26px 70px rgba(0, 0, 0, 0.7);
+}
+.chat-drawer::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(255, 92, 240, 0.6), transparent);
+  pointer-events: none;
+}
+
+/* Bottom safe-area breathing room for scrolling pages inside the APK. */
+html[data-platform='android'] body {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+html[data-platform='android'] main {
+  padding-left: max(12px, var(--safe-left));
+  padding-right: max(12px, var(--safe-right));
+}
+@media (min-width: 640px) {
+  html[data-platform='android'] main {
+    padding-left: max(1.75rem, var(--safe-left));
+    padding-right: max(1.75rem, var(--safe-right));
+  }
+}
+
+/* Landscape phones: give the scene/chat as much height as possible. */
+html[data-orientation='landscape'][data-screen='xs'] .mobile-chat-fab {
+  height: 48px;
+  bottom: calc(0.6rem + var(--safe-bottom)) !important;
+}
+html[data-orientation='landscape'][data-screen='xs'] .room-topbar {
+  padding-top: 0.4rem;
+  padding-bottom: 0.4rem;
+  margin-bottom: 0.6rem;
+}
+html[data-orientation='landscape'][data-screen='xs'] .glass {
+  border-radius: 18px;
+}
+
+/* Android PWA / APK standalone: no text inflation, tighter nav chips. */
+html[data-standalone='1'][data-screen='xs'] .activity-dock {
+  padding: 0.3rem;
+  gap: 0.2rem;
+}
+
+/* Tablet / foldable (short side >= 640px): roomier cards & comfortable grids. */
+@media (min-width: 640px) and (max-width: 1023px) {
+  html[data-touch='1'] .glass {
+    border-radius: 26px;
+  }
+  html[data-touch='1'] .btn-primary,
+  html[data-touch='1'] .btn-ghost {
+    min-height: 46px;
+  }
+}
+
+/* Edge glow on active tab pills inside the Android dock. */
+html[data-platform='android'] .activity-dock [role='tab'][aria-selected='true'] {
+  filter: saturate(1.08);
+}
+html[data-perf='low'] .activity-dock [role='tab'][aria-selected='true'] {
+  filter: none;
+}
+

@@ -46,6 +46,17 @@ export function DeviceProfile() {
       root.dataset.screen = screen;
       root.dataset.touch = window.matchMedia?.('(pointer: coarse)').matches ? '1' : '0';
       root.dataset.orientation = width >= height ? 'landscape' : 'portrait';
+      // Platform hint lets CSS lean into Android WebView ergonomics without
+      // shipping Android-only hacks to iPhone or desktop browsers.
+      const ua = navigator.userAgent || '';
+      root.dataset.platform = /Android/i.test(ua)
+        ? 'android'
+        : /iPhone|iPad|iPod/i.test(ua)
+          ? 'ios'
+          : 'web';
+      const standalone = window.matchMedia?.('(display-mode: standalone)').matches ||
+        Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
+      root.dataset.standalone = standalone ? '1' : '0';
       const nav = navigator as Navigator & {
         deviceMemory?: number;
         connection?: { saveData?: boolean; effectiveType?: string };
@@ -71,6 +82,23 @@ export function DeviceProfile() {
     window.addEventListener('orientationchange', onResize);
     window.addEventListener('storage', onStorage);
     window.addEventListener(CHANGE_EVENT, onToggle);
+
+    // Visual viewport: tells the Android WebView keyboard apart from a normal
+    // resize so floating chrome (chat launcher, drawers) can hide or shrink to
+    // the visible area instead of hiding behind the keyboard.
+    const vv = window.visualViewport;
+    const onViewport = () => {
+      Apply();
+      const height = vv?.height ?? window.innerHeight;
+      const top = vv?.offsetTop ?? 0;
+      root.style.setProperty('--vvh', `${height}px`);
+      root.style.setProperty('--vv-top', `${top}px`);
+      root.dataset.keyboard =
+        vv && window.innerHeight - vv.height > 150 && window.matchMedia?.('(pointer: coarse)').matches ? '1' : '0';
+    };
+    vv?.addEventListener('resize', onViewport);
+    vv?.addEventListener('scroll', onViewport);
+    onViewport();
 
     // FPS probe: only runs on devices not already known to be low-end, and
     // stops after it decides. Two consecutive slow windows (~5s) is not a
@@ -123,6 +151,8 @@ export function DeviceProfile() {
       window.removeEventListener('orientationchange', onResize);
       window.removeEventListener('storage', onStorage);
       window.removeEventListener(CHANGE_EVENT, onToggle);
+      vv?.removeEventListener('resize', onViewport);
+      vv?.removeEventListener('scroll', onViewport);
     };
   }, []);
 

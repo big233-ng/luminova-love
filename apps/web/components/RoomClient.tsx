@@ -2018,7 +2018,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
       <button
         type="button"
         onClick={() => setChatOpen(true)}
-        className="fixed bottom-5 right-4 z-40 flex h-14 items-center gap-2 rounded-full px-4 text-sm font-semibold text-white shadow-2xl transition active:scale-95 md:hidden"
+        className="mobile-chat-fab fixed bottom-5 right-4 z-40 flex h-14 items-center gap-2 rounded-full px-4 text-sm font-semibold text-white shadow-2xl transition active:scale-95 md:hidden"
         style={{ background: 'linear-gradient(135deg, #FF4D67, #FF5CF0)' }}
         aria-label="Open chat"
       >
@@ -2032,7 +2032,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
       </button>
       {chatOpen && (
         <div
-          className="fixed inset-x-0 z-50 flex flex-col bg-[#0d0818]/95 backdrop-blur-md md:hidden"
+          className="chat-drawer fixed inset-x-0 z-50 flex flex-col bg-[#0d0818]/95 backdrop-blur-md md:hidden"
           style={{
             top: 'var(--luminova-viewport-top, 0px)',
             height: 'var(--luminova-viewport-height, 100dvh)',
