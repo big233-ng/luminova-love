@@ -913,7 +913,7 @@ html[data-perf='low'] .activity-dock [role='tab'][aria-selected='true'] {
 .room-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
 @media (min-width: 1180px) {
   .room-layout { grid-template-columns: 232px minmax(0, 1fr); align-items: start; }
-  .room-layout.has-dock { grid-template-columns: 224px minmax(0, 1fr) 372px; }
+  .room-layout.has-dock { grid-template-columns: 220px minmax(0, 1fr) minmax(380px, 440px); }
 }
 
 .room-sidebar {

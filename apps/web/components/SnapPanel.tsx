@@ -1219,8 +1219,8 @@ export function SnapPanel({
               </div>
             </div>
           ) : (
-            <div className="relative mx-auto w-full max-w-[440px]">
-              <div className="relative aspect-[3/4] overflow-hidden rounded-[28px] border border-white/15 bg-black shadow-[0_30px_80px_-30px_rgba(0,0,0,0.9)]">
+            <div className="relative mx-auto w-full max-w-[min(100%,560px)]">
+              <div className="relative aspect-[3/4] overflow-hidden rounded-[28px] border border-white/10 bg-black shadow-[0_30px_80px_-30px_rgba(0,0,0,0.9)] sm:aspect-[4/5]">
                 {preview ? (
                   preview.kind === 'photo' ? (
                     <img src={preview.url} alt="Captured snap preview" className="h-full w-full object-cover" />

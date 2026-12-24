@@ -2113,12 +2113,9 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
           </div>
 
           <aside id="chat-dock" className="hidden min-w-0 md:block">
-            <div className="space-y-3 md:sticky md:top-4">
-              <div className="h-[min(640px,calc(100dvh-16rem))] min-h-[440px] overflow-hidden rounded-3xl">
+            <div className="md:sticky md:top-4">
+              <div className="h-[calc(100dvh-7.5rem)] min-h-[600px] overflow-hidden rounded-3xl shadow-[0_24px_70px_-30px_rgba(0,0,0,0.85)]">
                 {renderChat('dock')}
-              </div>
-              <div className="min-h-[220px] overflow-hidden">
-                <TimelinePanel entries={state.timeline} />
               </div>
             </div>
           </aside>
