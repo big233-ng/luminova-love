@@ -798,7 +798,7 @@ export function ChatPanel({
           />
         </div>
         <div className="min-w-0 flex-1">
-          <p className="text-[9px] font-bold uppercase tracking-[0.24em] text-white/45">OUR MESSAGES</p>
+          <p className="hidden text-[9px] font-bold uppercase tracking-[0.24em] text-white/45 sm:block">OUR MESSAGES</p>
           <div className="flex items-baseline gap-2">
             <h3 className="truncate text-sm font-semibold">{partnerName}</h3>
             <p className={`truncate text-[11px] ${typing ? 'text-[#ff9db0]' : 'text-white/50'}`}>{status}</p>
@@ -806,19 +806,19 @@ export function ChatPanel({
         </div>
         <button
           type="button"
-          className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-white/10 bg-white/[0.06] text-lg transition hover:bg-white/15 active:scale-90"
-          aria-label="Start a call"
-          title="Start a call"
+          className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-white/10 bg-white/[0.06] text-white transition hover:bg-white/15 active:scale-90"
+          aria-label="Start a video call"
+          title="Video call"
         >
-          ??
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m22 8-6 4 6 4V8Z"/><rect width="14" height="12" x="2" y="6" rx="2" ry="2"/></svg>
         </button>
         <button
           type="button"
-          className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-white/10 bg-white/[0.06] text-lg transition hover:bg-white/15 active:scale-90"
+          className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-white/10 bg-white/[0.06] text-white transition hover:bg-white/15 active:scale-90"
           aria-label="Start a voice call"
           title="Voice call"
         >
-          ??
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07A19.5 19.5 0 0 1 4.15 12.81 19.79 19.79 0 0 1 1.08 4.16 2 2 0 0 1 3.06 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L7.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
         </button>
         <button
           type="button"
@@ -1728,7 +1728,7 @@ export function ChatPanel({
           )}
         </AnimatePresence>
 
-        <div className="flex items-end gap-2">
+        <div className="flex flex-col gap-2">
           <input
             ref={fileRef}
             type="file"
@@ -1741,13 +1741,13 @@ export function ChatPanel({
             }}
           />
           {recording ? (
-            <>
+            <div className="flex items-center gap-2">
               <span className="flex h-10 shrink-0 items-center gap-2 rounded-full bg-red-500/20 px-3 text-xs font-semibold text-red-100">
                 <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-red-400" />
                 {formatDuration(recordSeconds)}
               </span>
               <span className="min-w-0 flex-1 truncate text-[11px] text-white/45">
-                Recording a voice note…
+                Recording a voice note.
               </span>
               <button
                 type="button"
@@ -1765,115 +1765,118 @@ export function ChatPanel({
               >
                 ➤
               </button>
-            </>
+            </div>
           ) : (
             <>
-              <button
-                type="button"
-                onClick={() => fileRef.current?.click()}
-                disabled={uploading}
-                className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/10 bg-white/[0.06] text-base transition hover:bg-white/15 disabled:opacity-40"
-                aria-label="Send a photo, video or audio file"
-                title="Send a photo, video or song file (MP3)"
-              >
-                {uploading ? '⏳' : '📷'}
-              </button>
-              <button
-                type="button"
-                onClick={() => { setSongOpen((value) => !value); setPicker(null); }}
-                aria-pressed={songOpen}
-                className={`grid h-10 w-10 shrink-0 place-items-center rounded-full border text-base transition ${
-                  songOpen
-                    ? 'border-emerald-300/50 bg-emerald-400/20'
-                    : 'border-white/10 bg-white/[0.06] hover:bg-white/15'
-                }`}
-                aria-label="Share a song"
-                title="Share a song — listen together in sync"
-              >
-                🎵
-              </button>
-              <button
-                type="button"
-                onClick={() => void startRecording()}
-                disabled={uploading}
-                className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/10 bg-white/[0.06] text-base transition hover:bg-white/15 disabled:opacity-40"
-                aria-label="Record a voice note"
-                title="Voice note"
-              >
-                🎤
-              </button>
-              <button
-                type="button"
-                onClick={() => { setPicker('emoji'); setChatMenuOpen(false); }}
-                className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/10 bg-white/[0.06] text-base transition hover:bg-white/15 active:scale-90"
-                aria-label="Open emoji"
-                title="Emoji"
-              >
-                😀
-              </button>
-              <button
-                type="button"
-                onClick={() => { setPicker('stickers'); setChatMenuOpen(false); }}
-                className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/10 bg-white/[0.06] text-base transition hover:bg-white/15 active:scale-90"
-                aria-label="Open stickers"
-                title="Stickers"
-              >
-                🏻
-              </button>
-              <textarea
-                ref={inputRef}
-                rows={1}
-                className="input max-h-[132px] min-h-[40px] flex-1 resize-none !rounded-[22px] !py-2.5 text-sm"
-                style={{ fontFamily: fonts.body }}
-                value={draft}
-                onChange={(event) => handleChange(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Escape') {
-                    setEditing(null);
-                    setReplyTo(null);
-                    setPicker(null);
-                    return;
+              <div className="flex items-end gap-2">
+                <textarea
+                  ref={inputRef}
+                  rows={1}
+                  className="input max-h-[132px] min-h-[44px] min-w-0 flex-1 resize-none !rounded-[22px] !py-2.5 text-sm"
+                  style={{ fontFamily: fonts.body }}
+                  value={draft}
+                  onChange={(event) => handleChange(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Escape') {
+                      setEditing(null);
+                      setReplyTo(null);
+                      setPicker(null);
+                      return;
+                    }
+                    if (event.key === 'Enter' && !event.shiftKey && !isTouch) {
+                      event.preventDefault();
+                      sendPayload(draft, 'text');
+                    }
+                  }}
+                  onBlur={stopTyping}
+                  onFocus={() => {
+                    stickRef.current = true;
+                    requestAnimationFrame(() => pinToLatest(false));
+                    window.setTimeout(() => pinToLatest(false), 260);
+                  }}
+                  placeholder={
+                    editing
+                      ? 'Edit your message.'
+                      : replyTo
+                        ? `Reply to ${replyTo.senderName}.`
+                        : `Message ${partnerName}.`
                   }
-                  if (event.key === 'Enter' && !event.shiftKey && !isTouch) {
-                    event.preventDefault();
-                    sendPayload(draft, 'text');
-                  }
-                }}
-                onBlur={stopTyping}
-                onFocus={() => {
-                  stickRef.current = true;
-                  requestAnimationFrame(() => pinToLatest(false));
-                  window.setTimeout(() => pinToLatest(false), 260);
-                }}
-                placeholder={
-                  editing
-                    ? 'Edit your message…'
-                    : replyTo
-                      ? `Reply to ${replyTo.senderName}…`
-                      : `Message ${partnerName}…`
-                }
-                maxLength={2000}
-              />
-              {draft.trim() ? (
+                  maxLength={2000}
+                />
                 <button
                   type="button"
                   onClick={() => sendPayload(draft, 'text')}
-                  className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-lg text-white shadow-lg transition hover:scale-105 active:scale-95"
+                  disabled={!draft.trim() && !editing}
+                  className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-lg text-white shadow-lg transition hover:scale-105 active:scale-95 disabled:opacity-40"
                   style={{ background: 'linear-gradient(135deg, #ff2d55, #1d7aff)' }}
                   aria-label={editing ? 'Save edit' : 'Send message'}
                 >
                   {editing ? '✓' : '➤'}
                 </button>
-              ) : (
+              </div>
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none]">
                 <button
                   type="button"
-                  onClick={() => setPicker((value) => (value ? null : 'emoji'))}
-                  className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/10 bg-white/[0.06] text-base transition hover:bg-white/15"
-                  aria-label="Open picker"
+                  onClick={() => fileRef.current?.click()}
+                  disabled={uploading}
+                  className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-white/10 bg-white/[0.06] text-base transition hover:bg-white/15 disabled:opacity-40"
+                  aria-label="Send a photo, video or audio file"
+                  title="Send a photo, video or song file"
                 >
-                  ✨
+                  {uploading ? '…' : '📎'}
                 </button>
-              )}
+                <button
+                  type="button"
+                  onClick={() => { setSongOpen((value) => !value); setPicker(null); }}
+                  aria-pressed={songOpen}
+                  className={`grid h-9 w-9 shrink-0 place-items-center rounded-full border text-base transition ${
+                    songOpen
+                      ? 'border-emerald-300/50 bg-emerald-400/20'
+                      : 'border-white/10 bg-white/[0.06] hover:bg-white/15'
+                  }`}
+                  aria-label="Share a song"
+                  title="Share a song"
+                >
+                  🎵
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void startRecording()}
+                  disabled={uploading}
+                  className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-white/10 bg-white/[0.06] text-base transition hover:bg-white/15 disabled:opacity-40"
+                  aria-label="Record a voice note"
+                  title="Voice note"
+                >
+                  🎙️
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setPicker('emoji'); setChatMenuOpen(false); }}
+                  className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-white/10 bg-white/[0.06] text-base transition hover:bg-white/15 active:scale-90"
+                  aria-label="Open emoji"
+                  title="Emoji"
+                >
+                  😊
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setPicker('stickers'); setChatMenuOpen(false); }}
+                  className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-white/10 bg-white/[0.06] text-base transition hover:bg-white/15 active:scale-90"
+                  aria-label="Open stickers"
+                  title="Stickers"
+                >
+                  🪄
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setPicker('gifs'); setChatMenuOpen(false); }}
+                  className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-white/10 bg-white/[0.06] text-[11px] font-bold transition hover:bg-white/15 active:scale-90"
+                  aria-label="Open GIFs"
+                  title="GIFs"
+                >
+                  GIF
+                </button>
+              </div>
             </>
           )}
         </div>

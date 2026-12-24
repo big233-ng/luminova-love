@@ -193,9 +193,9 @@ export function CharacterStage({
 
       <div className="relative flex items-center justify-center gap-4 sm:gap-12">
         <motion.div
-          className="absolute inset-y-1/2 left-[26%] right-[26%] h-px"
-          style={{ background: `linear-gradient(90deg, ${emotionColors.love}, ${emotionColors.longing})` }}
-          animate={{ opacity: cuddling ? [0.5, 1, 0.5] : [0.3, 0.7, 0.3] }}
+          className="absolute bottom-8 left-[22%] right-[22%] h-px sm:bottom-10"
+          style={{ background: `linear-gradient(90deg, transparent, ${emotionColors.love}, ${emotionColors.longing}, transparent)` }}
+          animate={{ opacity: cuddling ? [0.5, 1, 0.5] : [0.2, 0.5, 0.2] }}
           transition={{ duration: cuddling ? 1.4 : 3, repeat: Infinity }}
           aria-hidden="true"
         />
@@ -285,14 +285,14 @@ export function CharacterStage({
       )}
 
       {onEmote && (
-        <div className="relative mt-3 flex flex-wrap items-center justify-center gap-1.5" aria-label="Avatar emotes">
-          <span className="text-[10px] uppercase tracking-wider text-white/35 mr-1">Emote</span>
+        <div className="relative mt-3 flex items-center gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none]" aria-label="Avatar emotes">
+          <span className="shrink-0 text-[10px] uppercase tracking-wider text-white/35 mr-1">Emote</span>
           <button
             type="button"
             onClick={() => setShow3d((v) => !v)}
             aria-pressed={show3d}
             aria-label={show3d ? 'Switch avatars to 2D' : 'Switch avatars to 3D'}
-            className={`relative z-10 rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider transition ${show3d ? 'bg-[#1d7aff]/30 text-pink-100' : 'bg-white/10 text-white/60 hover:bg-white/20'}`}
+            className={`relative z-10 shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider transition ${show3d ? 'bg-[#1d7aff]/30 text-pink-100' : 'bg-white/10 text-white/60 hover:bg-white/20'}`}
             title={show3d ? 'Switch to the 2D avatars' : 'Switch to the 3D avatars'}
           >
             {show3d ? 'Switch to 2D' : 'Switch to 3D'}
@@ -301,7 +301,7 @@ export function CharacterStage({
             type="button"
             onClick={() => { setLiveFace((v) => !v); setLiveFaceError(''); if (!show3d) setShow3d(true); }}
             aria-pressed={liveFace}
-            className={`rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider transition ${liveFace ? 'bg-[#1d7aff]/30 text-pink-100' : 'bg-white/10 text-white/60 hover:bg-white/20'}`}
+            className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider transition ${liveFace ? 'bg-[#1d7aff]/30 text-pink-100' : 'bg-white/10 text-white/60 hover:bg-white/20'}`}
             title="Drive your own 3D avatar from your webcam face (MediaPipe, on-device)"
           >
             🪞 Live face
@@ -313,7 +313,7 @@ export function CharacterStage({
               whileHover={{ scale: 1.15, rotate: -3 }}
               whileTap={{ scale: 0.9 }}
               onClick={() => onEmote(emote.id)}
-              className="grid h-10 w-10 place-items-center rounded-full border border-white/15 bg-white/10 text-lg transition hover:bg-white/20 sm:h-9 sm:w-9"
+              className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/15 bg-white/10 text-lg transition hover:bg-white/20 sm:h-9 sm:w-9"
               aria-label={`${emote.label} emote`}
               title={emote.label}
             >

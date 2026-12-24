@@ -1612,7 +1612,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
               ) : activity === 'chats' ? (
                 <ChatsPanel onNavigate={(id) => gotoActivity(id as ActivityType)} />
               ) : activity === 'snaps' ? (
-                <SnapsReel onMakeSnap={() => gotoActivity('snap')} />
+                <SnapsReel messages={state.messages} myId={session.id} onMakeSnap={() => gotoActivity('snap')} />
               ) : activity === 'status' ? (
                 <StatusHub />
               ) : (
@@ -1936,7 +1936,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
       </AnimatePresence>
 
       {/* Quick love dock — always one tap away (hidden over the chat drawer) */}
-      {!chatOpen && !menuOpen && (
+      {!chatOpen && !menuOpen && narrow && (
         <div className="quick-love-dock fixed bottom-[max(0.9rem,env(safe-area-inset-bottom))] right-4 z-40 flex flex-col items-center gap-2">
           <AnimatePresence>
             {loveBursts.map((burst) => (
@@ -2099,7 +2099,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
                   }}
                 />
 
-                <div className="scroll-thin min-w-0 overflow-x-auto pb-1">
+                <div className="scroll-thin min-w-0 overflow-x-auto pb-1 md:hidden">
                   <ActivityBar active={activity} partnerActivity={partnerActivity} onChange={gotoActivity} />
                 </div>
 

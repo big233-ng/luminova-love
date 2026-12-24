@@ -1474,7 +1474,7 @@ export function SnapPanel({
                 {filters.length.toLocaleString()} looks · showing {visibleTrayFilters.length}
               </span>
             </div>
-            <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6 xl:grid-cols-8">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
               {visibleTrayFilters.map((filter) => {
                 const selected = liveTargetFilter === filter.id;
                 const isCustom = filter.id.startsWith('custom-');
