@@ -1793,6 +1793,7 @@ export default function RoomClient({ roomCode }: { roomCode: string }) {
             onSendRecording={(blob) => void sendAudioBlob(blob, `call-recording-${Date.now()}.webm`)}
             savedPlaylists={savedPlaylists}
             onSavedPlaylistsChange={savePlaylists}
+            onInvite={() => { setChatOpen(true); setShowInvite(true); }}
           />
           <PermissionsPanel />
           <button className="btn-ghost hidden !rounded-full px-3 py-1.5 text-xs sm:inline-flex" onClick={copyInvite}>

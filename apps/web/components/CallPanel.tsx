@@ -78,6 +78,7 @@ export function CallPanel({
   onSendRecording,
   savedPlaylists,
   onSavedPlaylistsChange,
+  onInvite,
 }: {
   roomId: string | null;
   myId: string;
@@ -95,6 +96,8 @@ export function CallPanel({
   onSendRecording?: (blob: Blob) => void;
   savedPlaylists?: SavedPlaylist[];
   onSavedPlaylistsChange?: (list: SavedPlaylist[]) => void;
+  /** Open invite/chat so the user can add a new caller. */
+  onInvite?: () => void;
 }) {
   const [status, setStatus] = useState<CallStatus>('idle');
   const [error, setError] = useState('');
@@ -915,6 +918,17 @@ export function CallPanel({
                       ⧉
                     </button>
                   </>
+                )}
+                {onInvite && (
+                  <button
+                    type="button"
+                    onClick={onInvite}
+                    className="grid h-10 w-10 place-items-center rounded-full bg-white/10 text-lg transition hover:bg-white/20"
+                    title="Add a new caller from chat"
+                    aria-label="Add a new caller from chat"
+                  >
+                    ➕
+                  </button>
                 )}
                 <button type="button" onClick={hangUp} className="grid h-10 w-10 place-items-center rounded-full bg-[#ff2d55] text-lg text-white transition hover:brightness-110" title="End call">
                   📞
