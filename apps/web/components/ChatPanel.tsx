@@ -233,6 +233,7 @@ export function ChatPanel({
   const [chatTheme, setChatTheme] = useState<'ocean' | 'ember' | 'royal'>('ocean');
   const [disappearingHint, setDisappearingHint] = useState(false);
   const [pinnedId, setPinnedId] = useState<string | null>(null);
+  const [viewOnceId, setViewOnceId] = useState<string | null>(null);
   const [lightbox, setLightbox] = useState<{ src: string; kind: 'image' | 'gif' } | null>(null);
   const [songOpen, setSongOpen] = useState(false);
   const [songQuery, setSongQuery] = useState('');
@@ -809,7 +810,15 @@ export function ChatPanel({
           aria-label="Start a call"
           title="Start a call"
         >
-          U0001F4F1
+          ??
+        </button>
+        <button
+          type="button"
+          className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-white/10 bg-white/[0.06] text-lg transition hover:bg-white/15 active:scale-90"
+          aria-label="Start a voice call"
+          title="Voice call"
+        >
+          ??
         </button>
         <button
           type="button"
@@ -1183,6 +1192,9 @@ export function ChatPanel({
                           className="block text-left"
                           aria-label={message.kind === 'gif' ? 'Open GIF' : 'Open photo'}
                         >
+                          {viewOnceId === message.id ? (
+                            <span className="block text-xs text-white/50">View once</span>
+                          ) : (
                           <SecureMedia
                             src={message.text}
                             kind={message.kind === 'gif' ? 'gif' : 'image'}
@@ -1190,6 +1202,7 @@ export function ChatPanel({
                             alt={message.kind === 'gif' ? 'GIF' : 'Photo'}
                             className="max-h-64 w-auto max-w-full rounded-xl object-contain"
                           />
+                          )}
                           {snapBadge && (
                             <span className="mt-1 inline-block rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-medium text-white/85">
                               📸 {snapBadge}
@@ -1410,6 +1423,35 @@ export function ChatPanel({
                       >
                         Copy
                       </button>
+                      {!deleted && (message.kind === 'image' || message.kind === 'gif' || message.kind === 'video' || message.kind === 'audio') && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setViewOnceId((value) => (value === message.id ? null : message.id));
+                            setMenuFor(null);
+                          }}
+                          className="rounded-full px-2 py-1 text-xs text-white/75 transition hover:bg-white/10"
+                        >
+                          {viewOnceId === message.id ? 'Unview' : 'View once'}
+                        </button>
+                      )}
+                      {!deleted && (message.kind === 'image' || message.kind === 'gif' || message.kind === 'video' || message.kind === 'audio') && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (message.text) {
+                              const link = document.createElement('a');
+                              link.href = message.text;
+                              link.download = message.kind === 'audio' ? 'voice-note' : 'snap';
+                              link.click();
+                            }
+                            setMenuFor(null);
+                          }}
+                          className="rounded-full px-2 py-1 text-xs text-white/75 transition hover:bg-white/10"
+                        >
+                          Download
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => {
