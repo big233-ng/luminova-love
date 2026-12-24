@@ -2,19 +2,19 @@
 
 Source of truth: `docs/layout-prototype.html` (structure only). Implement in this order so each screen has its dependencies ready.
 
-## Phase 0 - shell navigation (already started)
+## Phase 0 - shell navigation
 - [x] Main Room Home top bar: hamburger -> Room Controls drawer, avatar row (Avatar 1/2), profile icon.
-- [ ] Main Room Home bottom nav: Movie | Anime | CUDDLE (center primary) | Games | Music | ... More (opens More Tabs menu).
-- [ ] More Tabs Menu: `< BACK` header + list Tab 5..12 (Draw together, Our World, Avatars, Couple Snap, Waves, Browse together, Music Studio, Dates & Surprise).
+- [x] Main Room Home bottom nav: Movie | Anime | CUDDLE (center primary) | Games | Music | ... More (opens More Tabs menu).
+- [x] More Tabs Menu: `< BACK` header + list Tab 5..12 (Draw together, Our World, Avatars, Couple Snap, Waves, Browse together, Music Studio, Dates & Surprise).
 
 ## Phase 1 - invite flow completion
 - [x] Invite Others (three cards).
-- [ ] Share modal: Messages / WhatsApp / Copy.
-- [ ] Join flow steps: Live camera QR scanner -> Verifying Link -> Onboarding (Name, Avatar, Status) -> Store profile preview -> Verified (both avatars + Add to chat).
+- [x] Share modal: Messages / WhatsApp / Copy.
+- [x] Join flow steps: Live camera QR scanner -> Verifying Link -> Onboarding (Name, Avatar, Status) -> Store profile preview -> Verified (both avatars + Add to chat).
 
 ## Phase 2 - chat list & snaps reel
-- [ ] Couples Chat List (`/chats`): header COUPLES + search/profile, + menu (Create group chat, Linked devices, Create Event, Chat Settings, Group Snap Photo), filter tabs GROUPS / FAMILY / LOVERS / FRIENDS, rows Owner / Partner / Invited Couple 1 / Invited Couple 2.
-- [ ] Shared Snaps Reel (`/snaps`): top story ring row (... swipe for more), masonry/grid feed grouped by day (YESTERDAY etc.) with saved snaps (Snap from [Couple], You Made A Snap) + view/like/comment; bottom CTA Make a new snap.
+- [x] Couples Chat List (`/chats`): header COUPLES + search/profile, + menu (Create group chat, Linked devices, Create Event, Chat Settings, Group Snap Photo), filter tabs GROUPS / FAMILY / LOVERS / FRIENDS, rows Owner / Partner / Invited Couple 1 / Invited Couple 2.
+- [x] Shared Snaps Reel (`/snaps`): top story ring row (... swipe for more profiles with weekly snaps), masonry/grid feed grouped by day (YESTERDAY etc.) with saved snaps (Snap from [Couple], You Made A Snap) + view, like, and comment actions. Bottom CTA: Make a new snap.
 
 ## Phase 3 - camera & preview
 - [ ] Make a New Snap / Camera Feed: top-left Back, full-screen getUserMedia feed (mirrored), right vertical rail (Invite partner/couple, Share/Send snap, View location on map, Watch others' snaps), bottom bar (Past snaps gallery left, center shutter circle (click = photo, hold = video), horizontal scrollable filter carousel).
@@ -28,7 +28,7 @@ Source of truth: `docs/layout-prototype.html` (structure only). Implement in thi
 - [ ] Upload & Privacy: circular progress ring, Who to see? (Make public vs Selected people checkbox modal listing chat contacts + Save).
 
 ## Phase 5 - calls
-- [ ] Video call: full-screen Host feed + PiP Guest; dynamic grid when 3+ callers.
+- [ ] Video call: full-screen Host feed + PiP Guest; dynamic grid when 3+ callers join.
 - [ ] Bottom controls: Add a new caller from chat, Add filters (live for both callers), Add music, Mute, End Call.
 - [ ] Alternate modes: Split-screen Live Filters; Stacked Avatar Emote mode.
 
@@ -67,6 +67,5 @@ Source of truth: `docs/layout-prototype.html` (structure only). Implement in thi
 
 ## Notes
 - Each phase depends on the previous shell changes; the layout prototype gives the block structure for each screen.
-- After each phase, run:
-  `$env:Path = 'C:\Users\Admin\AppData\Local\Temp\opencode\node-v24.24.0-win-x64;' + $env:Path; cd C:\Users\Admin\Desktop\MyStudio\luminova-love; npx.cmd tsc --noEmit -p apps/web/tsconfig.json`
+- After each phase, run the root typecheck (`npx tsc --noEmit -p tsconfig.json`).
 - Then push via the usual subtree/commit-tree/gh-push3.ps1 flow.
